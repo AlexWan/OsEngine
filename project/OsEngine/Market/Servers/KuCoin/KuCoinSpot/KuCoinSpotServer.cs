@@ -116,6 +116,15 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinSpot
 
                 IRestResponse responseMessage = client.Execute(requestRest);
 
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (responseMessage.ResponseStatus != ResponseStatus.Completed || responseMessage.ErrorException != null)
+                {
+                    SendLogMessage("Connect error. Url: " + requestRest.Resource + ". ResponseStatus: "
+                        + responseMessage.ResponseStatus + ". StatusCode: " + responseMessage.StatusCode + ". Error: "
+                        + (responseMessage.ErrorException != null ? responseMessage.ErrorException.ToString() : responseMessage.ErrorMessage),
+                        LogMessageType.Error);
+                }
+
                 if (responseMessage.StatusCode == HttpStatusCode.OK)
                 {
 
@@ -223,6 +232,15 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinSpot
                 }
 
                 IRestResponse responseMessage = client.Execute(requestRest);
+
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (responseMessage.ResponseStatus != ResponseStatus.Completed || responseMessage.ErrorException != null)
+                {
+                    SendLogMessage("GetSecurities error. Url: " + requestStr + ". ResponseStatus: "
+                        + responseMessage.ResponseStatus + ". StatusCode: " + responseMessage.StatusCode + ". Error: "
+                        + (responseMessage.ErrorException != null ? responseMessage.ErrorException.ToString() : responseMessage.ErrorMessage),
+                        LogMessageType.Error);
+                }
 
                 if (responseMessage.StatusCode == HttpStatusCode.OK)
                 {
@@ -477,6 +495,15 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinSpot
                 }
 
                 IRestResponse responseMessage = client.Execute(requestRest);
+
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (responseMessage.ResponseStatus != ResponseStatus.Completed || responseMessage.ErrorException != null)
+                {
+                    SendLogMessage("CreateQueryCandles error. Url: " + requestStr + ". ResponseStatus: "
+                        + responseMessage.ResponseStatus + ". StatusCode: " + responseMessage.StatusCode + ". Error: "
+                        + (responseMessage.ErrorException != null ? responseMessage.ErrorException.ToString() : responseMessage.ErrorMessage),
+                        LogMessageType.Error);
+                }
 
                 if (responseMessage.StatusCode == HttpStatusCode.OK)
                 {
@@ -2252,6 +2279,15 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinSpot
 
                 IRestResponse response = client.Execute(requestRest);
 
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (response.ResponseStatus != ResponseStatus.Completed || response.ErrorException != null)
+                {
+                    SendLogMessage("CreatePrivateQueryOrders error. Url: " + _baseUrl + path + ". ResponseStatus: "
+                        + response.ResponseStatus + ". StatusCode: " + response.StatusCode + ". Error: "
+                        + (response.ErrorException != null ? response.ErrorException.ToString() : response.ErrorMessage),
+                        LogMessageType.Error);
+                }
+
                 return response;
             }
             catch (Exception ex)
@@ -2289,6 +2325,15 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinSpot
                 }
 
                 IRestResponse response = client.Execute(requestRest);
+
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (response.ResponseStatus != ResponseStatus.Completed || response.ErrorException != null)
+                {
+                    SendLogMessage("CreatePrivateQuery error. Url: " + _baseUrl + path + ". ResponseStatus: "
+                        + response.ResponseStatus + ". StatusCode: " + response.StatusCode + ". Error: "
+                        + (response.ErrorException != null ? response.ErrorException.ToString() : response.ErrorMessage),
+                        LogMessageType.Error);
+                }
 
                 return response;
             }

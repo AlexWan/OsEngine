@@ -342,6 +342,15 @@ namespace OsEngine.Market.Servers.BloFin
 
                 IRestResponse response = client.Execute(requestRest);
 
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (response.ResponseStatus != ResponseStatus.Completed || response.ErrorException != null)
+                {
+                    SendLogMessage("GetSecurities error. Url: " + requestStr + ". ResponseStatus: "
+                        + response.ResponseStatus + ". StatusCode: " + response.StatusCode + ". Error: "
+                        + (response.ErrorException != null ? response.ErrorException.ToString() : response.ErrorMessage),
+                        LogMessageType.Error);
+                }
+
                 if (response.StatusCode == HttpStatusCode.OK)
                 {
                     ResponseRestMessage<List<RestMessageInstruments>> symbols = JsonConvert.DeserializeAnonymousType(response.Content, new ResponseRestMessage<List<RestMessageInstruments>>());
@@ -550,6 +559,15 @@ namespace OsEngine.Market.Servers.BloFin
                 }
 
                 IRestResponse response = client.Execute(requestRest);
+
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (response.ResponseStatus != ResponseStatus.Completed || response.ErrorException != null)
+                {
+                    SendLogMessage("RequestCandleHistory error. Url: " + requestStr + ". ResponseStatus: "
+                        + response.ResponseStatus + ". StatusCode: " + response.StatusCode + ". Error: "
+                        + (response.ErrorException != null ? response.ErrorException.ToString() : response.ErrorMessage),
+                        LogMessageType.Error);
+                }
 
                 if (response.StatusCode == HttpStatusCode.OK)
                 {
@@ -2415,6 +2433,15 @@ namespace OsEngine.Market.Servers.BloFin
                 }
 
                 IRestResponse response = client.Execute(requestRest);
+
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (response.ResponseStatus != ResponseStatus.Completed || response.ErrorException != null)
+                {
+                    SendLogMessage("CreatePrivateQuery error. Url: " + _baseUrl + path + ". ResponseStatus: "
+                        + response.ResponseStatus + ". StatusCode: " + response.StatusCode + ". Error: "
+                        + (response.ErrorException != null ? response.ErrorException.ToString() : response.ErrorMessage),
+                        LogMessageType.Error);
+                }
 
                 return response;
             }

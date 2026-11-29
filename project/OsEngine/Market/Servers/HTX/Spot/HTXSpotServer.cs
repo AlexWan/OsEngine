@@ -119,6 +119,15 @@ namespace OsEngine.Market.Servers.HTX.Spot
                 RestRequest request = new RestRequest(Method.GET);
                 IRestResponse responseMessage = client.Execute(request);
 
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (responseMessage.ResponseStatus != ResponseStatus.Completed || responseMessage.ErrorException != null)
+                {
+                    SendLogMessage("Connect error. Url: " + "https://" + _baseUrl + "/v2/market-status" + ". ResponseStatus: "
+                        + responseMessage.ResponseStatus + ". StatusCode: " + responseMessage.StatusCode + ". Error: "
+                        + (responseMessage.ErrorException != null ? responseMessage.ErrorException.ToString() : responseMessage.ErrorMessage),
+                        LogMessageType.Error);
+                }
+
                 if (responseMessage.StatusCode == HttpStatusCode.OK)
                 {
                     CreatePublicWebSocketConnect();
@@ -233,6 +242,15 @@ namespace OsEngine.Market.Servers.HTX.Spot
 
                 RestRequest request = new RestRequest(Method.GET);
                 IRestResponse responseMessage = client.Execute(request);
+
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (responseMessage.ResponseStatus != ResponseStatus.Completed || responseMessage.ErrorException != null)
+                {
+                    SendLogMessage("GetSecurities error. Url: " + "https://" + _baseUrl + "/v1/settings/common/market-symbols" + ". ResponseStatus: "
+                        + responseMessage.ResponseStatus + ". StatusCode: " + responseMessage.StatusCode + ". Error: "
+                        + (responseMessage.ErrorException != null ? responseMessage.ErrorException.ToString() : responseMessage.ErrorMessage),
+                        LogMessageType.Error);
+                }
 
                 if (responseMessage.StatusCode == HttpStatusCode.OK)
                 {
@@ -718,6 +736,15 @@ namespace OsEngine.Market.Servers.HTX.Spot
 
                 RestRequest request = new RestRequest(Method.GET);
                 IRestResponse responseMessage = client.Execute(request);
+
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (responseMessage.ResponseStatus != ResponseStatus.Completed || responseMessage.ErrorException != null)
+                {
+                    SendLogMessage("RequestCandleHistory error. Url: " + "https://" + _baseUrl + "/market/history/kline" + ". ResponseStatus: "
+                        + responseMessage.ResponseStatus + ". StatusCode: " + responseMessage.StatusCode + ". Error: "
+                        + (responseMessage.ErrorException != null ? responseMessage.ErrorException.ToString() : responseMessage.ErrorMessage),
+                        LogMessageType.Error);
+                }
 
                 if (responseMessage.StatusCode == HttpStatusCode.OK)
                 {
@@ -2894,6 +2921,15 @@ namespace OsEngine.Market.Servers.HTX.Spot
             request.AddParameter("application/json", body, ParameterType.RequestBody);
 
             IRestResponse response = client.Execute(request);
+
+            // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+            if (response.ResponseStatus != ResponseStatus.Completed || response.ErrorException != null)
+            {
+                SendLogMessage("CreatePrivateQuery error. Url: " + "https://" + _baseUrl + path + ". ResponseStatus: "
+                    + response.ResponseStatus + ". StatusCode: " + response.StatusCode + ". Error: "
+                    + (response.ErrorException != null ? response.ErrorException.ToString() : response.ErrorMessage),
+                    LogMessageType.Error);
+            }
 
             return response;
         }
