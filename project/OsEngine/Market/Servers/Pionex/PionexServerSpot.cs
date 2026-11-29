@@ -373,7 +373,13 @@ namespace OsEngine.Market.Servers.Pionex
                 }
                 else
                 {
-                    SendLogMessage($"Portfolio error. {json.StatusCode}", LogMessageType.Error);
+                    // HTTP-отказ: причина в теле ответа (code/message); логируем маскированно, однострочно, с обрезкой
+                    string body = json.Content ?? string.Empty;
+                    if (!string.IsNullOrEmpty(_secretKey)) body = body.Replace(_secretKey, "***");
+                    if (!string.IsNullOrEmpty(_publicKey)) body = body.Replace(_publicKey, "***");
+                    body = body.Replace("\r", " ").Replace("\n", " ");
+                    if (body.Length > 300) body = body.Substring(0, 300) + "...";
+                    SendLogMessage($"Portfolio error. {json.StatusCode}. Body: {body}", LogMessageType.Error);
                 }
             }
             catch (Exception exception)
