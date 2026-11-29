@@ -91,6 +91,15 @@ namespace OsEngine.Market.Servers.Pionex
                         ? response.ErrorMessage
                         : response.ErrorException.GetType().Name + ": " + response.ErrorException.Message;
 
+                    if (string.IsNullOrWhiteSpace(err))
+                    {
+                        // HTTP-отказ: ответ получен, RestSharp 105 при 4xx/5xx не заполняет ErrorMessage
+                        string body = response.Content ?? string.Empty;
+                        if (!string.IsNullOrEmpty(_secretKey)) body = body.Replace(_secretKey, "***");
+                        body = body.Replace("\r", " ").Replace("\n", " ");
+                        if (body.Length > 300) body = body.Substring(0, 300) + "...";
+                        err = $"HTTP {(int)response.StatusCode} ({response.StatusCode}). Body: {body}";
+                    }
                     SendLogMessage($"Connection cannot be open. Pionex Spot. Error request. Error: {err}. Url: {_baseUrl}{_prefix}common/symbols?symbol=BTC_USDT", LogMessageType.Error);
                     Disconnect();
                 }

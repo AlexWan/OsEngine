@@ -194,6 +194,15 @@ namespace OsEngine.Market.Servers.OKX
                         ? response.ErrorMessage
                         : response.ErrorException.GetType().Name + ": " + response.ErrorException.Message;
 
+                    if (string.IsNullOrWhiteSpace(err))
+                    {
+                        // HTTP-отказ: ответ получен, RestSharp 105 при 4xx/5xx не заполняет ErrorMessage
+                        string body = response.Content ?? string.Empty;
+                        if (!string.IsNullOrEmpty(_secretKey)) body = body.Replace(_secretKey, "***");
+                        body = body.Replace("\r", " ").Replace("\n", " ");
+                        if (body.Length > 300) body = body.Substring(0, 300) + "...";
+                        err = $"HTTP {(int)response.StatusCode} ({response.StatusCode}). Body: {body}";
+                    }
                     SendLogMessage($"/api/v5/public/time - Server is not available or there is no internet. Error: {err}. Url: {_baseUrl}/api/v5/public/time. \n" +
                          " \n You may have forgotten to turn on the VPN", LogMessageType.Error);
                     return;
