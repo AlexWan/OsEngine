@@ -131,10 +131,12 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
             // bug-0734: база мерится той же метрикой, что и итерации (кучка после full GC);
             // PrivateMemorySize64 — high-water маркер процесса, по нему Error 2 ловил
             // разовый пик и FAIL-ил все итерации; справочно он остаётся в SERVICE INFO
+            // bug-0734 (G4): база не до подписки — первая подписка 30 серий грузит историю
+            // в кучу, над пустой базой прирост давал >20% и ложный Error 2 на первой же
+            // итерации. База фиксируется на первом замере после первой успешной подписки
+            // (в цикле ниже); сравнение >120 и тексты сообщений прежние
 
-            long startMemory = GetMeasuredMemory();
-            this.SetNewServiceInfo("Memory on start: " + startMemory);
-            this.SetNewServiceInfo("Private memory on start: " + System.Diagnostics.Process.GetCurrentProcess().PrivateMemorySize64);
+            long startMemory = 0;
 
             List<long> memoryList = new List<long>();
 
@@ -161,6 +163,17 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
                     if (SubscribeFirst30Securities())
                     {
                         long curMemory = GetMeasuredMemory();
+
+                        if (startMemory == 0)
+                        {
+                            // bug-0734 (G4): база = первый замер сразу после первой успешной
+                            // подписки 30 серий; все итерации сравниваются с этой базой
+
+                            startMemory = curMemory;
+                            this.SetNewServiceInfo("Memory on start: " + startMemory);
+                            this.SetNewServiceInfo("Private memory on start: " + System.Diagnostics.Process.GetCurrentProcess().PrivateMemorySize64);
+                        }
+
                         memoryList.Add(curMemory);
                         this.SetNewServiceInfo("Iteration " + i + " Memory: " + curMemory);
                         this.SetNewServiceInfo("Iteration " + i + " Private memory: " + System.Diagnostics.Process.GetCurrentProcess().PrivateMemorySize64);
@@ -265,6 +278,9 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
         /// <summary>
         /// bug-0734: G2 — остановка серий, запущенных тестом. Вызывается перед StopServer
         /// (при статусе != Connect остановка была бы no-op) и в finally Test()
+        /// M1: при досрочном выходе Error 1 статус переходный и StopThisSecurity из
+        /// finally — no-op, серии доживут до дизпоуза инстанса; тест уже в FAIL, ретрай
+        /// остановки после возврата в Connect не делаем — на вердикт теста не влияет
         /// </summary>
         private void StopSubscribedSeries()
         {
