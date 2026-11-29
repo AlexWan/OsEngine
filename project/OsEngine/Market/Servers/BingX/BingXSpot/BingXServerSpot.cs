@@ -514,7 +514,7 @@ namespace OsEngine.Market.Servers.BinGxSpot
                 // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
                 if (responseMessage.ResponseStatus != ResponseStatus.Completed || responseMessage.ErrorException != null)
                 {
-                    SendLogMessage("RequestCandleHistory error. Url: " + request.Resource + ". ResponseStatus: "
+                    SendLogMessage("RequestCandleHistory error. Url: " + endPoint + ". ResponseStatus: "
                         + responseMessage.ResponseStatus + ". StatusCode: " + responseMessage.StatusCode + ". Error: "
                         + (responseMessage.ErrorException != null ? responseMessage.ErrorException.ToString() : responseMessage.ErrorMessage),
                         LogMessageType.Error);
