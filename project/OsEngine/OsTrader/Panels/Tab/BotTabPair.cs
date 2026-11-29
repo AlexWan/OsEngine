@@ -148,8 +148,9 @@ namespace OsEngine.OsTrader.Panels.Tab
         {
             try
             {
-                if (_isDeleted)
-                {   // повторный вызов идемпотентен: состояние уже снято первым Delete
+                if (_deleteCompleted)
+                {   // тихий no-op только после завершённого teardown (идемпотентность PR 2330);
+                    // оборванный первый Delete дозавершается повтором (FEATURE-0142 retry-repair)
                     return;
                 }
                 _isDeleted = true;
@@ -190,15 +191,22 @@ namespace OsEngine.OsTrader.Panels.Tab
                     // ignore
                 }
 
-                for (int i = 0; i < Pairs.Count; i++)
+                // Snapshot under lock: a re-entrant second pass must skip the already-completed
+                // legs section when the first pass nulled Pairs (retry-repair, FEATURE-0142).
+                PairToTrade[] pairsSnapshot;
+                lock (_pairsLock)
                 {
-                    Pairs[i].Delete();
+                    pairsSnapshot = Pairs == null ? null : Pairs.ToArray();
+                }
+                for (int i = 0; pairsSnapshot != null && i < pairsSnapshot.Length; i++)
+                {
+                    pairsSnapshot[i].Delete();
 
-                    Pairs[i].CointegrationPositionSideChangeEvent -= Pair_CointegrationPositionSideChangeEvent;
-                    Pairs[i].CorrelationChangeEvent -= NewPair_CorrelationChangeEvent;
-                    Pairs[i].CointegrationChangeEvent -= Pair_CointegrationChangeEvent;
-                    Pairs[i].CandlesInPairSyncFinishedEvent -= Pair_CandlesInPairSyncFinishedEvent;
-                    Pairs[i].LogMessageEvent -= SendNewLogMessage;
+                    pairsSnapshot[i].CointegrationPositionSideChangeEvent -= Pair_CointegrationPositionSideChangeEvent;
+                    pairsSnapshot[i].CorrelationChangeEvent -= NewPair_CorrelationChangeEvent;
+                    pairsSnapshot[i].CointegrationChangeEvent -= Pair_CointegrationChangeEvent;
+                    pairsSnapshot[i].CandlesInPairSyncFinishedEvent -= Pair_CandlesInPairSyncFinishedEvent;
+                    pairsSnapshot[i].LogMessageEvent -= SendNewLogMessage;
                 }
 
                 lock (_pairsLock)
@@ -228,6 +236,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     _positionViewer.UserSelectActionEvent -= _globalController_UserSelectActionEvent;
                     _positionViewer.UserClickOnPositionShowBotInTableEvent -= _globalPositionViewer_UserClickOnPositionShowBotInTableEvent;
                     _positionViewer.Delete();
+                    // Null right after the call: a re-entrant second pass must skip the section
+                    // rather than delete the viewer twice (retry-repair, FEATURE-0142)
+                    _positionViewer = null;
                 }
 
                 if (StandardManualControl != null)
@@ -246,6 +257,10 @@ namespace OsEngine.OsTrader.Panels.Tab
                         uis[i].Close();
                     }
                 }
+
+                // Completed flag set before raising the event: a re-entrant or racing call during
+                // dispatch must not see the tab repairable again — TabDeletedEvent fires exactly once
+                _deleteCompleted = true;
 
                 if (TabDeletedEvent != null)
                 {
@@ -1428,6 +1443,12 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// Flag indicating whether the source has been removed or not. false - not deleted. true - source deleted
         /// </summary>
         private bool _isDeleted;
+
+        /// <summary>
+        /// Teardown in Delete() ran to the end. Only this makes repeat Delete() a silent no-op;
+        /// _isDeleted alone means teardown started and lets an aborted pass be repaired by a retry
+        /// </summary>
+        private bool _deleteCompleted;
 
         private GlobalPositionViewer _positionViewer;
 
