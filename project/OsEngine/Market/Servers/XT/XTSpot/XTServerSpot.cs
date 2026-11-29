@@ -765,7 +765,7 @@ namespace OsEngine.Market.Servers.XT.XTSpot
                         FIFOListWebSocketPublicMessage = new ConcurrentQueue<string>();
                     }
 
-                    WebSocket webSocket = CreateNewPublicSocket();
+                    WebSocketDeflate webSocket = CreateNewPublicSocket();
 
                     // null = creation failed (already logged); must not enter the list: teardown and subscribers NRE on it (bug-0723)
                     if (webSocket == null)

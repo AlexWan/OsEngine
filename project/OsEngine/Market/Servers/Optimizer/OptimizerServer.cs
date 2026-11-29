@@ -2293,18 +2293,15 @@ namespace OsEngine.Market.Servers.Optimizer
                 return null;
             }
 
-            Security security = _securities.Find(s => s.Name == securityName);
-
-            // legacy tester tab configs may store the registered name with .txt (bug-0687), mirror of TesterServer.FindRegisteredSecurity
-            if (security == null
-                && securityName != null
-                && securityName.EndsWith(".txt", StringComparison.Ordinal)
-                && securityName.Length > 4)
+            for (int i = 0; i < _securities.Count; i++)
             {
-                security = _securities.Find(s => s.Name == securityName.Substring(0, securityName.Length - 4));
+                if (_securities[i].Name == securityName)
+                {
+                    return _securities[i];
+                }
             }
 
-            return security;
+            return null;
 
             //return _securities.Find(security => security.Name == name);
         }
@@ -2371,15 +2368,15 @@ namespace OsEngine.Market.Servers.Optimizer
                     return null;
                 }
 
-                Security security = _securities.Find(s => s.Name == securityName);
+                Security security = null;
 
-                // legacy tester tab configs may store the registered name with .txt (bug-0687), mirror of GetSecurityForName above
-                if (security == null
-                    && securityName != null
-                    && securityName.EndsWith(".txt", StringComparison.Ordinal)
-                    && securityName.Length > 4)
+                for (int i = 0; i < _securities.Count; i++)
                 {
-                    security = _securities.Find(s => s.Name == securityName.Substring(0, securityName.Length - 4));
+                    if (_securities[i].Name == securityName)
+                    {
+                        security = _securities[i];
+                        break;
+                    }
                 }
 
                 if (security == null)
