@@ -489,7 +489,7 @@ namespace OsEngine.Market.Servers.Pionex
                         ? response.ErrorMessage
                         : response.ErrorException.GetType().Name + ": " + response.ErrorException.Message;
 
-                    SendLogMessage($"Candles request error: {response.StatusCode} || {response.StatusCode}. Error: {err}. Url: {_baseUrl}{endPoint}", LogMessageType.Error);
+                    SendLogMessage($"Candles request error: {response.StatusCode} || {response.Content}. Error: {err}. Url: {_baseUrl}{endPoint}", LogMessageType.Error);
                     return null;
                 }
             }
