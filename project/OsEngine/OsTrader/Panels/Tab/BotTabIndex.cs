@@ -115,96 +115,111 @@ namespace OsEngine.OsTrader.Panels.Tab
             // throw, and a tab deleted halfway must not leave its files (or live writers) behind
             // BUG-0696 (OdTS A2): per-step guards (BotTabCluster pattern) — one failing step
             // must not leave the rest un-torn-down (missed TabDeletedEvent = zombie subscribers)
+            // BUG-0761: the whole step sequence runs inside try, live members are released in
+            // finally — an exception escaping a step (incl. one rethrown by the log handler of a
+            // catch) must not leave a live _chartMaster or an AutoFormulaBuilder subscription on
+            // a deleted tab; SafeLog keeps the catch handlers themselves non-throwing
             try
-            {
-                if (AutoFormulaBuilder != null)
-                {
-                    AutoFormulaBuilder.Delete();
-                }
-            }
-            catch (Exception error)
-            {
-                SendNewLogMessage(error.ToString(), LogMessageType.Error);
-            }
-
-            try
-            {
-                if (File.Exists(@"Engine\" + TabName + @"SpreadSet.txt"))
-                {
-                    File.Delete(@"Engine\" + TabName + @"SpreadSet.txt");
-                }
-            }
-            catch (Exception error)
-            {
-                SendNewLogMessage(error.ToString(), LogMessageType.Error);
-            }
-
-            try
-            {
-                if (_ui != null)
-                {
-                    _ui.Close();
-                }
-            }
-            catch (Exception error)
-            {
-                SendNewLogMessage(error.ToString(), LogMessageType.Error);
-            }
-
-            try
-            {
-                _chartMaster.Delete();
-                _chartMaster = null;
-            }
-            catch (Exception error)
-            {
-                SendNewLogMessage(error.ToString(), LogMessageType.Error);
-            }
-
-            for (int i = 0; Tabs != null && i < Tabs.Count; i++)
             {
                 try
                 {
-                    Tabs[i].Delete();
+                    if (AutoFormulaBuilder != null)
+                    {
+                        AutoFormulaBuilder.Delete();
+                    }
                 }
                 catch (Exception error)
                 {
-                    SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                    SafeLog(error);
+                }
+
+                try
+                {
+                    if (File.Exists(@"Engine\" + TabName + @"SpreadSet.txt"))
+                    {
+                        File.Delete(@"Engine\" + TabName + @"SpreadSet.txt");
+                    }
+                }
+                catch (Exception error)
+                {
+                    SafeLog(error);
+                }
+
+                try
+                {
+                    if (_ui != null)
+                    {
+                        _ui.Close();
+                    }
+                }
+                catch (Exception error)
+                {
+                    SafeLog(error);
+                }
+
+                try
+                {
+                    _chartMaster.Delete();
+                }
+                catch (Exception error)
+                {
+                    SafeLog(error);
+                }
+
+                for (int i = 0; Tabs != null && i < Tabs.Count; i++)
+                {
+                    try
+                    {
+                        Tabs[i].Delete();
+                    }
+                    catch (Exception error)
+                    {
+                        SafeLog(error);
+                    }
+                }
+
+                try
+                {
+                    if (TabDeletedEvent != null)
+                    {
+                        TabDeletedEvent();
+                    }
+                }
+                catch (Exception error)
+                {
+                    SafeLog(error);
+                }
+
+                try
+                {
+                    if (UiSecuritiesSelection != null)
+                    {
+                        UiSecuritiesSelection.Close();
+                    }
+                }
+                catch (Exception error)
+                {
+                    SafeLog(error);
                 }
             }
-
-            try
+            finally
             {
-                AutoFormulaBuilder.LogMessageEvent -= SendNewLogMessage;
+                // BUG-0761: набор вызовов тот же, порядок меняется: освобождение идёт после
+                // TabDeletedEvent и UiSecuritiesSelection.Close(), _chartMaster non-null
+                // доживает до finally (у TabDeletedEvent Index-подписчиков нет)
+                try
+                {
+                    if (AutoFormulaBuilder != null)
+                    {
+                        AutoFormulaBuilder.LogMessageEvent -= SendNewLogMessage;
+                    }
+                }
+                catch (Exception error)
+                {
+                    SafeLog(error);
+                }
                 AutoFormulaBuilder = null;
-            }
-            catch (Exception error)
-            {
-                SendNewLogMessage(error.ToString(), LogMessageType.Error);
-            }
-
-            try
-            {
-                if (TabDeletedEvent != null)
-                {
-                    TabDeletedEvent();
-                }
-            }
-            catch (Exception error)
-            {
-                SendNewLogMessage(error.ToString(), LogMessageType.Error);
-            }
-
-            try
-            {
-                if (UiSecuritiesSelection != null)
-                {
-                    UiSecuritiesSelection.Close();
-                }
-            }
-            catch (Exception error)
-            {
-                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                _chartMaster = null;
             }
         }
 
@@ -2369,6 +2384,23 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// new log message event
         /// </summary>
         public event Action<string, LogMessageType> LogMessageEvent;
+
+        /// <summary>
+        /// log an error without letting a failing log pipeline escape the caller:
+        /// teardown catch-handlers must stay non-throwing (BUG-0761)
+        /// </summary>
+        private void SafeLog(Exception error)
+        {
+            try
+            {
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+            catch (Exception logError)
+            {
+                // печать ОБЕ ошибки: исходную и сбой её доставки
+                System.Diagnostics.Debug.WriteLine(error + " | log delivery failed: " + logError);
+            }
+        }
 
         #endregion
     }
