@@ -124,6 +124,15 @@ namespace OsEngine.Market.Servers.Woo
                         ? response.ErrorMessage
                         : response.ErrorException.GetType().Name + ": " + response.ErrorException.Message;
 
+                    if (string.IsNullOrWhiteSpace(err))
+                    {
+                        // HTTP-отказ: ответ получен, RestSharp 105 при 4xx/5xx не заполняет ErrorMessage
+                        string body = response.Content ?? string.Empty;
+                        if (!string.IsNullOrEmpty(_apiKey)) body = body.Replace(_apiKey, "***");
+                        body = body.Replace("\r", " ").Replace("\n", " ");
+                        if (body.Length > 300) body = body.Substring(0, 300) + "...";
+                        err = $"HTTP {(int)response.StatusCode} ({response.StatusCode}). Body: {body}";
+                    }
                     SendLogMessage($"Connection can be open. WooX. Error request. Error: {err}. Url: {_baseUrl}/v3/public/systemInfo", LogMessageType.Error);
                     Disconnect();
                 }
