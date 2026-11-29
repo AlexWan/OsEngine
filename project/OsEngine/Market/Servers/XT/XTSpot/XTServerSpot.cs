@@ -84,6 +84,15 @@ namespace OsEngine.Market.Servers.XT.XTSpot
                     RestRequest request = new RestRequest("/v4/public/time", Method.GET);
                     IRestResponse responseMessage = client.Execute(request);
 
+                    // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                    if (responseMessage.ResponseStatus != ResponseStatus.Completed || responseMessage.ErrorException != null)
+                    {
+                        SendLogMessage("Connect error. Url: " + request.Resource + ". ResponseStatus: "
+                            + responseMessage.ResponseStatus + ". StatusCode: " + responseMessage.StatusCode + ". Error: "
+                            + (responseMessage.ErrorException != null ? responseMessage.ErrorException.ToString() : responseMessage.ErrorMessage),
+                            LogMessageType.Error);
+                    }
+
                     if (responseMessage.StatusCode == HttpStatusCode.OK)
                     {
                         try
@@ -203,6 +212,15 @@ namespace OsEngine.Market.Servers.XT.XTSpot
                     RestClient client = new RestClient(_baseUrl);
                     RestRequest request = new RestRequest("/v4/public/symbol", Method.GET);
                     IRestResponse responseMessage = client.Execute(request);
+
+                    // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                    if (responseMessage.ResponseStatus != ResponseStatus.Completed || responseMessage.ErrorException != null)
+                    {
+                        SendLogMessage("GetSecurities error. Url: " + request.Resource + ". ResponseStatus: "
+                            + responseMessage.ResponseStatus + ". StatusCode: " + responseMessage.StatusCode + ". Error: "
+                            + (responseMessage.ErrorException != null ? responseMessage.ErrorException.ToString() : responseMessage.ErrorMessage),
+                            LogMessageType.Error);
+                    }
 
                     ResponseMessageRest<object> stateResponse =
                         JsonConvert.DeserializeAnonymousType(responseMessage.Content, new ResponseMessageRest<object>());
@@ -624,6 +642,15 @@ namespace OsEngine.Market.Servers.XT.XTSpot
                     RestClient client = new RestClient(_baseUrl);
                     RestRequest request = new RestRequest(uriCandles, Method.GET);
                     IRestResponse responseMessage = client.Execute(request);
+
+                    // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                    if (responseMessage.ResponseStatus != ResponseStatus.Completed || responseMessage.ErrorException != null)
+                    {
+                        SendLogMessage("CreateQueryCandles error. Url: " + request.Resource + ". ResponseStatus: "
+                            + responseMessage.ResponseStatus + ". StatusCode: " + responseMessage.StatusCode + ". Error: "
+                            + (responseMessage.ErrorException != null ? responseMessage.ErrorException.ToString() : responseMessage.ErrorMessage),
+                            LogMessageType.Error);
+                    }
 
                     if (responseMessage.StatusCode == HttpStatusCode.OK)
                     {
@@ -2571,6 +2598,15 @@ namespace OsEngine.Market.Servers.XT.XTSpot
                     }
 
                     IRestResponse response = client.Execute(request);
+
+                    // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                    if (response.ResponseStatus != ResponseStatus.Completed || response.ErrorException != null)
+                    {
+                        SendLogMessage("CreatePrivateQuery error. Url: " + path + ". ResponseStatus: "
+                            + response.ResponseStatus + ". StatusCode: " + response.StatusCode + ". Error: "
+                            + (response.ErrorException != null ? response.ErrorException.ToString() : response.ErrorMessage),
+                            LogMessageType.Error);
+                    }
 
                     return response;
                 }

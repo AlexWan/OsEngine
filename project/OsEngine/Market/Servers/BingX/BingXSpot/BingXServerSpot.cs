@@ -112,6 +112,15 @@ namespace OsEngine.Market.Servers.BinGxSpot
 
                 IRestResponse responseMessage = client.Execute(requestRest);
 
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (responseMessage.ResponseStatus != ResponseStatus.Completed || responseMessage.ErrorException != null)
+                {
+                    SendLogMessage("Connect error. Url: " + requestRest.Resource + ". ResponseStatus: "
+                        + responseMessage.ResponseStatus + ". StatusCode: " + responseMessage.StatusCode + ". Error: "
+                        + (responseMessage.ErrorException != null ? responseMessage.ErrorException.ToString() : responseMessage.ErrorMessage),
+                        LogMessageType.Error);
+                }
+
                 if (responseMessage.StatusCode != HttpStatusCode.OK)
                 {
                     SendLogMessage($"The server is not available. No internet", LogMessageType.Error);
@@ -238,6 +247,15 @@ namespace OsEngine.Market.Servers.BinGxSpot
 
                 IRestResponse json = client.Execute(request);
 
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (json.ResponseStatus != ResponseStatus.Completed || json.ErrorException != null)
+                {
+                    SendLogMessage("GetSecurities error. Url: " + request.Resource + ". ResponseStatus: "
+                        + json.ResponseStatus + ". StatusCode: " + json.StatusCode + ". Error: "
+                        + (json.ErrorException != null ? json.ErrorException.ToString() : json.ErrorMessage),
+                        LogMessageType.Error);
+                }
+
                 ResponseSpotBingX<SymbolArray> response = JsonConvert.DeserializeAnonymousType(json.Content, new ResponseSpotBingX<SymbolArray>());
 
                 List<SymbolData> currencyPairs = new List<SymbolData>();
@@ -362,6 +380,15 @@ namespace OsEngine.Market.Servers.BinGxSpot
 
                 IRestResponse json = client.Execute(request);
 
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (json.ResponseStatus != ResponseStatus.Completed || json.ErrorException != null)
+                {
+                    SendLogMessage("CreateQueryPortfolio error. Url: " + request.Resource + ". ResponseStatus: "
+                        + json.ResponseStatus + ". StatusCode: " + json.StatusCode + ". Error: "
+                        + (json.ErrorException != null ? json.ErrorException.ToString() : json.ErrorMessage),
+                        LogMessageType.Error);
+                }
+
                 ResponseSpotBingX<BalanceArray> response = JsonConvert.DeserializeAnonymousType(json.Content, new ResponseSpotBingX<BalanceArray>());
 
                 List<BalanceData> assets = new List<BalanceData>();
@@ -483,6 +510,15 @@ namespace OsEngine.Market.Servers.BinGxSpot
                 request.AddHeader("X-BX-APIKEY", _publicKey);
 
                 IRestResponse responseMessage = client.Execute(request);
+
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (responseMessage.ResponseStatus != ResponseStatus.Completed || responseMessage.ErrorException != null)
+                {
+                    SendLogMessage("RequestCandleHistory error. Url: " + request.Resource + ". ResponseStatus: "
+                        + responseMessage.ResponseStatus + ". StatusCode: " + responseMessage.StatusCode + ". Error: "
+                        + (responseMessage.ErrorException != null ? responseMessage.ErrorException.ToString() : responseMessage.ErrorMessage),
+                        LogMessageType.Error);
+                }
 
                 if (responseMessage.StatusCode == HttpStatusCode.OK)
                 {
@@ -1678,6 +1714,15 @@ namespace OsEngine.Market.Servers.BinGxSpot
 
                 IRestResponse json = client.Execute(request);
 
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (json.ResponseStatus != ResponseStatus.Completed || json.ErrorException != null)
+                {
+                    SendLogMessage("SendOrder error. Url: " + request.Resource + ". ResponseStatus: "
+                        + json.ResponseStatus + ". StatusCode: " + json.StatusCode + ". Error: "
+                        + (json.ErrorException != null ? json.ErrorException.ToString() : json.ErrorMessage),
+                        LogMessageType.Error);
+                }
+
                 if (json.StatusCode == HttpStatusCode.OK)
                 {
                     ResponseSpotBingX<ResponseCreateOrder> response = JsonConvert.DeserializeAnonymousType(json.Content, new ResponseSpotBingX<ResponseCreateOrder>());
@@ -1740,6 +1785,15 @@ namespace OsEngine.Market.Servers.BinGxSpot
 
                 IRestResponse json = client.Execute(request);
 
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (json.ResponseStatus != ResponseStatus.Completed || json.ErrorException != null)
+                {
+                    SendLogMessage("CancelAllOrdersToSecurity error. Url: " + request.Resource + ". ResponseStatus: "
+                        + json.ResponseStatus + ". StatusCode: " + json.StatusCode + ". Error: "
+                        + (json.ErrorException != null ? json.ErrorException.ToString() : json.ErrorMessage),
+                        LogMessageType.Error);
+                }
+
                 if (json.StatusCode == HttpStatusCode.OK)
                 {
                     ResponseSpotBingX<ResponseCreateOrder> response = JsonConvert.DeserializeAnonymousType(json.Content, new ResponseSpotBingX<ResponseCreateOrder>());
@@ -1792,6 +1846,15 @@ namespace OsEngine.Market.Servers.BinGxSpot
                 request.AddHeader("X-BX-APIKEY", _publicKey);
 
                 IRestResponse json = client.Execute(request);
+
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (json.ResponseStatus != ResponseStatus.Completed || json.ErrorException != null)
+                {
+                    SendLogMessage("CancelOrder error. Url: " + request.Resource + ". ResponseStatus: "
+                        + json.ResponseStatus + ". StatusCode: " + json.StatusCode + ". Error: "
+                        + (json.ErrorException != null ? json.ErrorException.ToString() : json.ErrorMessage),
+                        LogMessageType.Error);
+                }
 
                 if (json.StatusCode == HttpStatusCode.OK)
                 {
@@ -1896,6 +1959,15 @@ namespace OsEngine.Market.Servers.BinGxSpot
                 request.AddHeader("X-BX-APIKEY", _publicKey);
 
                 IRestResponse json = client.Execute(request);
+
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (json.ResponseStatus != ResponseStatus.Completed || json.ErrorException != null)
+                {
+                    SendLogMessage("GetAllOpenOrders error. Url: " + request.Resource + ". ResponseStatus: "
+                        + json.ResponseStatus + ". StatusCode: " + json.StatusCode + ". Error: "
+                        + (json.ErrorException != null ? json.ErrorException.ToString() : json.ErrorMessage),
+                        LogMessageType.Error);
+                }
 
                 if (json.StatusCode == HttpStatusCode.OK)
                 {
@@ -2030,6 +2102,15 @@ namespace OsEngine.Market.Servers.BinGxSpot
 
                 IRestResponse json = client.Execute(request);
 
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (json.ResponseStatus != ResponseStatus.Completed || json.ErrorException != null)
+                {
+                    SendLogMessage("GetOrderFromExchange error. Url: " + request.Resource + ". ResponseStatus: "
+                        + json.ResponseStatus + ". StatusCode: " + json.StatusCode + ". Error: "
+                        + (json.ErrorException != null ? json.ErrorException.ToString() : json.ErrorMessage),
+                        LogMessageType.Error);
+                }
+
                 if (json.StatusCode == HttpStatusCode.OK)
                 {
                     ResponseSpotBingX<OrderArray> responseOrders = JsonConvert.DeserializeAnonymousType(json.Content, new ResponseSpotBingX<OrderArray>());
@@ -2125,6 +2206,15 @@ namespace OsEngine.Market.Servers.BinGxSpot
                 request.AddHeader("X-BX-APIKEY", _publicKey);
 
                 IRestResponse json = client.Execute(request);
+
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (json.ResponseStatus != ResponseStatus.Completed || json.ErrorException != null)
+                {
+                    SendLogMessage("FindMyTradesToOrder error. Url: " + request.Resource + ". ResponseStatus: "
+                        + json.ResponseStatus + ". StatusCode: " + json.StatusCode + ". Error: "
+                        + (json.ErrorException != null ? json.ErrorException.ToString() : json.ErrorMessage),
+                        LogMessageType.Error);
+                }
 
                 if (json.StatusCode == HttpStatusCode.OK)
                 {
@@ -2222,7 +2312,17 @@ namespace OsEngine.Market.Servers.BinGxSpot
                     client.Proxy = _myProxy;
                 }
 
-                string response = client.Execute(request).Content;
+                 IRestResponse restResponse = client.Execute(request);
+
+                // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                if (restResponse.ResponseStatus != ResponseStatus.Completed || restResponse.ErrorException != null)
+                {
+                    SendLogMessage("CreateListenKey error. Url: " + request.Resource + ". ResponseStatus: "
+                        + restResponse.ResponseStatus + ". StatusCode: " + restResponse.StatusCode + ". Error: "
+                        + (restResponse.ErrorException != null ? restResponse.ErrorException.ToString() : restResponse.ErrorMessage),
+                        LogMessageType.Error);
+                }
+                 string response = restResponse.Content;
 
                 string responseStr = JsonConvert.DeserializeAnonymousType(response, new ListenKeyBingX()).listenKey;
 
@@ -2278,6 +2378,15 @@ namespace OsEngine.Market.Servers.BinGxSpot
                     request.AddQueryParameter("listenKey", _listenKey);
 
                     IRestResponse response = client.Execute(request);
+
+                    // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                    if (response.ResponseStatus != ResponseStatus.Completed || response.ErrorException != null)
+                    {
+                        SendLogMessage("RequestListenKey error. Url: " + request.Resource + ". ResponseStatus: "
+                            + response.ResponseStatus + ". StatusCode: " + response.StatusCode + ". Error: "
+                            + (response.ErrorException != null ? response.ErrorException.ToString() : response.ErrorMessage),
+                            LogMessageType.Error);
+                    }
 
                     _timeLastUpdateListenKey = DateTime.Now;
                 }
