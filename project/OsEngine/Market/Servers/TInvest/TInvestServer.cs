@@ -7339,7 +7339,22 @@ namespace OsEngine.Market.Servers.TInvest
 
                 if (state.ExecutionReportStatus == OrderExecutionReportStatus.ExecutionReportStatusUnspecified)
                 {
-                    newOrder.State = OrderStateType.None;
+                    // UNSPECIFIED у живой заявки — гонка постинга, а не состояние:
+                    // классифицируем по стадиям, иначе держим предыдущее состояние вместо None
+                    if (state.LotsExecuted > 0 && state.LotsExecuted == state.LotsRequested)
+                    {
+                        newOrder.State = OrderStateType.Done;
+                    }
+                    else if (state.LotsExecuted > 0)
+                    {
+                        newOrder.State = state.LotsRequested > 0
+                            ? OrderStateType.Partial
+                            : OrderStateType.Active;
+                    }
+                    else
+                    {
+                        newOrder.State = order.State;
+                    }
                 }
                 else if (state.ExecutionReportStatus == OrderExecutionReportStatus.ExecutionReportStatusFill)
                 {
