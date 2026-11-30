@@ -246,12 +246,16 @@ namespace OsEngine.Market.Servers.TInvest
                     bool streamsIsLost = false;
                     string lostStreamName = null;
 
-                    if (_marketDataStreams != null)
+                    // BUG-0262: один volatile-read — согласованный снимок на оба скана ниже;
+                    // enumerация immutable-снимка, писатель публикует новый список
+                    List<MarketDataStreamWrapper> streamsSnapshot = _marketDataStreams;
+
+                    if (streamsSnapshot != null)
                     {
                         // BUG-0130: проверка ack подписок раз за итерацию. Решения state-машины
                         // исполняет только этот поток: Error-лог, ретрай штатным TryReconnectDataStream
                         // (под его локом), форс-дисконнект участком ниже (R2/R3).
-                        foreach (var stream in _marketDataStreams)
+                        foreach (var stream in streamsSnapshot)
                         {
                             switch (stream.CheckAckDeadlines(utcTime))
                             {
@@ -283,9 +287,9 @@ namespace OsEngine.Market.Servers.TInvest
                         }
                     }
 
-                    if (_marketDataStreams != null)
+                    if (streamsSnapshot != null)
                     {
-                        foreach (MarketDataStreamWrapper stream in _marketDataStreams)
+                        foreach (MarketDataStreamWrapper stream in streamsSnapshot)
                         {
                             if (stream.LastMessageTime.AddSeconds(30) < DateTime.UtcNow
                                 || stream.IsConnected == false)
@@ -385,17 +389,16 @@ namespace OsEngine.Market.Servers.TInvest
                         else if (lostStreamName != null
                             && lostStreamName.StartsWith("Market data stream"))
                         {
-                            MarketDataStreamWrapper streamToReconnect = _marketDataStreams.FirstOrDefault(s => s.Name == lostStreamName);
+                            // BUG-0262: снимок на этот участок ватчдога (поле публикуется целиком)
+                            List<MarketDataStreamWrapper> watchdogStreams = _marketDataStreams;
+                            MarketDataStreamWrapper streamToReconnect = watchdogStreams.FirstOrDefault(s => s.Name == lostStreamName);
                             if (streamToReconnect != null)
                             {
                                 if (streamToReconnect.Subscriptions.Count == 0)
                                 {
                                     // пустой стрим сервер гарантированно завершает (ошибка 80004).
                                     // Воскрешать бессмысленно - удаляем, пересоздастся по требованию при новой подписке
-                                    lock (_marketDataStreamLocker)
-                                    {
-                                        _marketDataStreams.Remove(streamToReconnect);
-                                    }
+                                    MutateMarketDataStreams(streams => streams.Remove(streamToReconnect));
                                     SendLogMessage(streamToReconnect.Name + " has no subscriptions. Stream removed.", LogMessageType.System);
                                     Thread.Sleep(2000);
                                     continue;
@@ -469,8 +472,10 @@ namespace OsEngine.Market.Servers.TInvest
                         // FIX-0472 (Часть 4): возврат в стрим-режим только при подтверждённом
                         // бюджете (GetFreeMdStreamSlots с перевызовом протухшего тарифа, R1).
                         // Already-polled подписки не промоутятся — новые пойдут в стримы
+                        // BUG-0262: одиночный volatile-read гейта наличия
+                        List<MarketDataStreamWrapper> mdStreamsGate = _marketDataStreams;
                         if (_useStreamForMarketData == false
-                            && _marketDataStreams != null
+                            && mdStreamsGate != null
                             && GetFreeMdStreamSlots() > 0)
                         {
                             _useStreamForMarketData = true;
@@ -568,6 +573,10 @@ namespace OsEngine.Market.Servers.TInvest
                     _isReconnectByOrdersData = false;
                     _isReconnectByPingPortfoliosData = false;
 
+                    // BUG-0262 (формулировка ОдБ): исключение из гонки plain List абортировало этот тик
+                    // (catch вложен в while(true), тред жив) и при churn срывало сканы до хвоста списка —
+                    // starvation надзора; индексный цикл реконсиляции давал AOORE; Add‖Add терял обёртки
+                    // и оставлял утёкший gRPC-стрим. Фикс — CWS-публикация, см. MutateMarketDataStreams
                     SendLogMessage(ex.ToString(), LogMessageType.System);
                     Thread.Sleep(5000);
                 }
@@ -666,7 +675,12 @@ namespace OsEngine.Market.Servers.TInvest
                 _portfolioDataStream = null;
                 _positionsDataStream = null;
                 _myOrderStateDataStream = null;
-                _marketDataStreams?.Clear();
+                // BUG-0262: публикация пустого списка через helper; if-гейт сохраняет no-op при null
+                if (_marketDataStreams != null)
+                {
+                    MutateMarketDataStreams(streams => streams.Clear());
+                }
+
                 _securityStreamMap?.Clear();
                 lock (_pollLocker)
                 {
@@ -2688,7 +2702,9 @@ namespace OsEngine.Market.Servers.TInvest
                 GetUserLimits();
             }
 
-            int localCount = _marketDataStreams == null ? 0 : _marketDataStreams.Count;
+            // BUG-0262: один снимок на пару read — не двойное чтение volatile-поля
+            List<MarketDataStreamWrapper> streamsForCount = _marketDataStreams;
+            int localCount = streamsForCount == null ? 0 : streamsForCount.Count;
 
             // U-03: снимок читается целиком под тем же локом — согласованная пара (тариф, кэп)
             int limitMd;
@@ -2722,7 +2738,9 @@ namespace OsEngine.Market.Servers.TInvest
             int openMd;
             int limitAll;
             int openAll;
-            int localCount = _marketDataStreams == null ? 0 : _marketDataStreams.Count;
+            // BUG-0262: один снимок перед замком тарифа
+            List<MarketDataStreamWrapper> streamsForBudget = _marketDataStreams;
+            int localCount = streamsForBudget == null ? 0 : streamsForBudget.Count;
             lock (_tariffSnapshotLock)
             {
                 limitMd = _tariffMdStreamLimit;
@@ -3324,7 +3342,11 @@ namespace OsEngine.Market.Servers.TInvest
 
         // Для всех типов подписок в методе установлены ограничения максимального количества запросов на подписку. Если количество запросов за минуту превысит 100, то для всех элементов будет установлен статус SUBSCRIPTION_STATUS_TOO_MANY_REQUESTS.
         // мы подписываемся на стаканы+сделки, поэтому лимит пополам
-        private List<MarketDataStreamWrapper> _marketDataStreams;
+        // BUG-0262: публикация атомарная (volatile), списочные мутации только через MutateMarketDataStreams
+        // под _marketDataStreamLocker (копирование с публикацией). Читатели снимают один volatile-прочитанный
+        // снимок. Паттерн CWS из BUG-0261 (#2350, _securities): plain List при read‖write давал IOE/AOORE
+        // в ватчдоге и реконсиляции, Add‖Add терял обёртки и утёкшие gRPC-стримы
+        private volatile List<MarketDataStreamWrapper> _marketDataStreams;
         private ConcurrentDictionary<string, MarketDataStreamWrapper> _securityStreamMap;
         List<Security> _pollSubscribedSecurities = new List<Security>();
         // Отдельный от _marketDataStreamLocker замок: под ним только списочные операции, без I/O и чужих локов
@@ -3346,6 +3368,27 @@ namespace OsEngine.Market.Servers.TInvest
         private DateTime _lastMyOrderStateDataTime = DateTime.MinValue;
 
         private readonly object _marketDataStreamLocker = new object();
+
+        // BUG-0262: единственная точка списочных мутаций _marketDataStreams. Под _marketDataStreamLocker
+        // копируем, применяем mutate, публикуем volatile-присваиванием: читатель всегда видит согласованный
+        // снимок, конкурентные писатели не портят нутро List и не теряют обёртки (Add‖Add). Ре-энтрабельно:
+        // писатели, уже держащие лок, зовут из-под него. Null поля (Connect ещё не отработал) — ArgumentException,
+        // unfixed сайт на null давал NRE; расхождение зафиксировано ОдБ, Dispose-сайт обёрнут if-гейтом
+        private void MutateMarketDataStreams(Action<List<MarketDataStreamWrapper>> mutate)
+        {
+            lock (_marketDataStreamLocker)
+            {
+                List<MarketDataStreamWrapper> current = _marketDataStreams;
+                if (current == null)
+                {
+                    throw new ArgumentException("Market data streams are not initialized (Connect has not run). BUG-0262");
+                }
+
+                List<MarketDataStreamWrapper> updated = new List<MarketDataStreamWrapper>(current);
+                mutate(updated);
+                _marketDataStreams = updated;
+            }
+        }
 
         private static readonly TimeSpan _streamWaitTimeout = TimeSpan.FromSeconds(5);
 
@@ -3772,8 +3815,12 @@ namespace OsEngine.Market.Servers.TInvest
 
                 // 1 берём общий сокет, либо создаём новый. У него в конце имени запись "Common"
 
+                // BUG-0262: снимок поля для выбора обёртки; после публикации Common ниже — re-read,
+                // чтобы выбор MarketDepth видел только что добавленную обёртку
+                List<MarketDataStreamWrapper> mdStreamsSnapshot = _marketDataStreams;
+
                 MarketDataStreamWrapper streamWrapperCommon =
-                             _marketDataStreams.FirstOrDefault(s => s.Subscriptions.Count < 99 // 99 topics per stream. 
+                             mdStreamsSnapshot.FirstOrDefault(s => s.Subscriptions.Count < 99 // 99 topics per stream. 
                              && s.IsConnected == true
                              && s.Name.EndsWith("Common"));
 
@@ -3788,16 +3835,13 @@ namespace OsEngine.Market.Servers.TInvest
                             IsConnected = false,
                             LastMessageTime = DateTime.UtcNow,
                         };
-                        _marketDataStreams.Add(streamWrapperCommon);
+                        MutateMarketDataStreams(streams => streams.Add(streamWrapperCommon));
 
                         if (TryReconnectDataStream(streamWrapperCommon) == false)
                         {
                             // откатываем необжитую обёртку: пустой стрим сервер всё равно завершит (ошибка 80004),
                             // а зомби в списке заставит watchdog воскрешать его бесконечно
-                            lock (_marketDataStreamLocker)
-                            {
-                                _marketDataStreams.Remove(streamWrapperCommon);
-                            }
+                            MutateMarketDataStreams(streams => streams.Remove(streamWrapperCommon));
                             SendLogMessage("Failed to create market data stream for " + security.Name, LogMessageType.System);
                             return;
                         }
@@ -3815,8 +3859,10 @@ namespace OsEngine.Market.Servers.TInvest
 
                 // 2 берём сокет для стаканов, либо создаём новый. У него в конце имени запись "MarketDepth"
 
+                mdStreamsSnapshot = _marketDataStreams; // BUG-0262: re-read — публикация Common выше обязана быть видна
+
                 MarketDataStreamWrapper streamWrapperMarketDepth =
-                  _marketDataStreams.FirstOrDefault(s => s.Subscriptions.Count < 99 // 99 topics per stream. 
+                  mdStreamsSnapshot.FirstOrDefault(s => s.Subscriptions.Count < 99 // 99 topics per stream. 
                   && s.IsConnected == true
                   && s.Name.EndsWith("MarketDepth"));
 
@@ -3831,16 +3877,13 @@ namespace OsEngine.Market.Servers.TInvest
                             IsConnected = false,
                             LastMessageTime = DateTime.UtcNow,
                         };
-                        _marketDataStreams.Add(streamWrapperMarketDepth);
+                        MutateMarketDataStreams(streams => streams.Add(streamWrapperMarketDepth));
 
                         if (TryReconnectDataStream(streamWrapperMarketDepth) == false)
                         {
                             // откатываем необжитую обёртку: пустой стрим сервер всё равно завершит (ошибка 80004),
                             // а зомби в списке заставит watchdog воскрешать его бесконечно
-                            lock (_marketDataStreamLocker)
-                            {
-                                _marketDataStreams.Remove(streamWrapperMarketDepth);
-                            }
+                            MutateMarketDataStreams(streams => streams.Remove(streamWrapperMarketDepth));
                             SendLogMessage("Failed to create market data stream for " + security.Name, LogMessageType.System);
                             return;
                         }
@@ -4983,14 +5026,17 @@ namespace OsEngine.Market.Servers.TInvest
             MarketDataStreamWrapper reconcileStream = null;
             try
             {
-                if (_marketDataStreams == null)
+                // BUG-0262: снимок поля — индексный цикл ниже идёт по immutable-списку;
+                // конкурентное сжатие живого List давало AOORE и тихую потерю цикла реконсиляции
+                List<MarketDataStreamWrapper> reconcileStreams = _marketDataStreams;
+                if (reconcileStreams == null)
                 {
                     return;
                 }
 
-                for (int i = 0; i < _marketDataStreams.Count; i++)
+                for (int i = 0; i < reconcileStreams.Count; i++)
                 {
-                    MarketDataStreamWrapper stream = _marketDataStreams[i];
+                    MarketDataStreamWrapper stream = reconcileStreams[i];
                     reconcileStream = stream;
 
                     if (stream.IsConnected == false
