@@ -109,6 +109,8 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
         public void Connect(WebProxy proxy = null)
         {
+            _disposed = false;
+
             _myProxy = proxy;
             ApiKey = ((ServerParameterString)ServerParameters[0]).Value;
             SecretKey = ((ServerParameterPassword)ServerParameters[1]).Value;
@@ -197,6 +199,8 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
         public void Dispose()
         {
+            _disposed = true;
+
             if (ServerStatus != ServerConnectStatus.Disconnect)
             {
                 ServerStatus = ServerConnectStatus.Disconnect;
@@ -209,11 +213,14 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
             DisposeSockets();
 
-            _subscribedSecurities.Clear();
-            _securities = new List<Security>();
-            _queuePrivateMessages = new ConcurrentQueue<BinanceUserMessage>();
-            _queuePublicMessagesAll = new ConcurrentQueue<string>();
-            _queuePublicMessagesMarketDepths = new ConcurrentQueue<string>();
+            lock (_securitiesPublishLock)
+            {
+                _subscribedSecurities.Clear();
+                _securities = new List<Security>();
+                _queuePrivateMessages = new ConcurrentQueue<BinanceUserMessage>();
+                _queuePublicMessagesAll = new ConcurrentQueue<string>();
+                _queuePublicMessagesMarketDepths = new ConcurrentQueue<string>();
+            }
         }
 
         public ServerType ServerType
@@ -310,6 +317,11 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
             try
             {
+                if (_disposed)
+                {
+                    return;
+                }
+
                 //Get All Margin Pairs (MARKET_DATA)
                 //GET /sapi/v1/margin/allPairs
 
@@ -331,6 +343,16 @@ namespace OsEngine.Market.Servers.Binance.Futures
         }
 
         private List<Security> _securities = new List<Security>();
+
+        // bug-0398: disposal-gate публикации реестра бумаг. Синхронный RestSharp-запрос в GetSecurities
+        // не отменяем, поздний колбэк UpdatePairs не должен публиковаться поверх состоявшегося Dispose.
+        // _securitiesPublishLock — листовой: под ним только повторный чек _disposed, OrderBy,
+        // присваивание и рейз SecurityEvent; методы коннектора из-под него не вызываются.
+        // Порядок владения _securitiesLoadLock (AServer) -> _securitiesPublishLock -> мерж-замок AServer
+        // обратного ребра не имеет: Dispose и Connect loadLock не берут.
+        private volatile bool _disposed;
+
+        private readonly object _securitiesPublishLock = new object();
 
         private int _requestWeightLimitPerMinute = 2400;
 
@@ -468,9 +490,21 @@ namespace OsEngine.Market.Servers.Binance.Futures
                 return;
             }
 
-            _securities = local.OrderBy(s => s.Name).ToList();
+            lock (_securitiesPublishLock)
+            {
+                // bug-0398: повторный чек именно внутри publishLock — Dispose ставит _disposed
+                // до входа в замок. Гейт закрывает публикацию после Dispose; остаток ABA булева
+                // флага (in-flight ReloadSecurities + быстрый Dispose->Connect надзирателя) принят
+                // как у Woo, закроется epoch-счётчиком сессии отдельной линией
+                if (_disposed)
+                {
+                    return;
+                }
 
-            SecurityEvent?.Invoke(_securities);
+                _securities = local.OrderBy(s => s.Name).ToList();
+
+                SecurityEvent?.Invoke(_securities);
+            }
         }
 
         private List<Security> CreateHistoricalSecurities(List<Security> securities)
