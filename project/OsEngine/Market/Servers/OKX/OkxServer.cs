@@ -203,8 +203,20 @@ namespace OsEngine.Market.Servers.OKX
                         if (body.Length > 300) body = body.Substring(0, 300) + "...";
                         err = $"HTTP {(int)response.StatusCode} ({response.StatusCode}). Body: {body}";
                     }
+                    bool serverResponded = response.ResponseStatus == ResponseStatus.Completed
+                        && response.ErrorException == null && string.IsNullOrEmpty(response.ErrorMessage);
+
+                    if (serverResponded)
+                    {
+                        // Ответ получен — соединение живое; VPN-подсказка здесь вводит в заблуждение
+                        SendLogMessage($"/api/v5/public/time - Server responded with an error. Error: {err}. Url: {_baseUrl}/api/v5/public/time",
+                            LogMessageType.Error);
+                    }
+                    else
+                    {
                     SendLogMessage($"/api/v5/public/time - Server is not available or there is no internet. Error: {err}. Url: {_baseUrl}/api/v5/public/time. \n" +
                          " \n You may have forgotten to turn on the VPN", LogMessageType.Error);
+                    }
                     return;
                 }
             }
