@@ -1480,7 +1480,7 @@ namespace OsEngine.Market.Servers.TInvest
 
                     newSecurity.State = SecurityStateType.Activ;
                     _securitiesWorking.Add(newSecurity);
-                    // Add через ICollection: дубль ключа -> ArgumentException, как в Dictionary (bug-0112, см. :3995)
+                    // Add через ICollection: дубль ключа -> ArgumentException, как в Dictionary (bug-0112, см. ~:3999, review-20261129-003)
                     ((ICollection<KeyValuePair<string, Security>>)_securitiesDictionary)
                         .Add(new KeyValuePair<string, Security>(newSecurity.NameId, newSecurity));
                 }
