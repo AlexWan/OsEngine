@@ -1049,7 +1049,7 @@ namespace OsEngine.Market.Servers.TInvest
                     Security outSec = null;
                     if (_securitiesDictionary.TryGetValue(newSecurity.NameId, out outSec) == false)
                     {
-                        _securitiesDictionary.Add(newSecurity.NameId, newSecurity);
+                        _securitiesDictionary.TryAdd(newSecurity.NameId, newSecurity);
                     }
                 }
 
@@ -1131,7 +1131,7 @@ namespace OsEngine.Market.Servers.TInvest
                     Security outSec = null;
                     if (_securitiesDictionary.TryGetValue(newSecurity.NameId, out outSec) == false)
                     {
-                        _securitiesDictionary.Add(newSecurity.NameId, newSecurity);
+                        _securitiesDictionary.TryAdd(newSecurity.NameId, newSecurity);
                     }
                 }
 
@@ -1197,7 +1197,7 @@ namespace OsEngine.Market.Servers.TInvest
                     Security outSec = null;
                     if (_securitiesDictionary.TryGetValue(newSecurity.NameId, out outSec) == false)
                     {
-                        _securitiesDictionary.Add(newSecurity.NameId, newSecurity);
+                        _securitiesDictionary.TryAdd(newSecurity.NameId, newSecurity);
                     }
                 }
             }
@@ -1255,7 +1255,7 @@ namespace OsEngine.Market.Servers.TInvest
                     Security outSec = null;
                     if (_securitiesDictionary.TryGetValue(newSecurity.NameId, out outSec) == false)
                     {
-                        _securitiesDictionary.Add(newSecurity.NameId, newSecurity);
+                        _securitiesDictionary.TryAdd(newSecurity.NameId, newSecurity);
                     }
                 }
 
@@ -1321,7 +1321,7 @@ namespace OsEngine.Market.Servers.TInvest
                     Security outSec = null;
                     if (_securitiesDictionary.TryGetValue(newSecurity.NameId, out outSec) == false)
                     {
-                        _securitiesDictionary.Add(newSecurity.NameId, newSecurity);
+                        _securitiesDictionary.TryAdd(newSecurity.NameId, newSecurity);
                     }
                 }
 
@@ -1411,7 +1411,7 @@ namespace OsEngine.Market.Servers.TInvest
                     Security outSec = null;
                     if (_securitiesDictionary.TryGetValue(newSecurity.NameId, out outSec) == false)
                     {
-                        _securitiesDictionary.Add(newSecurity.NameId, newSecurity);
+                        _securitiesDictionary.TryAdd(newSecurity.NameId, newSecurity);
                     }
 
                     TinSecuritiesRisksFutures riskFutures = null;
@@ -1422,7 +1422,7 @@ namespace OsEngine.Market.Servers.TInvest
                         riskFutures.MarginBuyCoeffClient = magrinBuyRiskCoeffClient;
                         riskFutures.MarginSellCoeffClient = magrinSellRiskCoeffMoex;
 
-                        _tSecuritiesRiskFutures.Add(newSecurity.NameId, riskFutures);
+                        _tSecuritiesRiskFutures.TryAdd(newSecurity.NameId, riskFutures);
                     }
                 }
             }
@@ -1480,7 +1480,9 @@ namespace OsEngine.Market.Servers.TInvest
 
                     newSecurity.State = SecurityStateType.Activ;
                     _securitiesWorking.Add(newSecurity);
-                    _securitiesDictionary.Add(newSecurity.NameId, newSecurity);
+                    // Add через ICollection: дубль ключа -> ArgumentException, как в Dictionary (bug-0112, см. :3995)
+                    ((ICollection<KeyValuePair<string, Security>>)_securitiesDictionary)
+                        .Add(new KeyValuePair<string, Security>(newSecurity.NameId, newSecurity));
                 }
             }
             catch (Exception e)
@@ -1494,9 +1496,11 @@ namespace OsEngine.Market.Servers.TInvest
         // рабочий список писателя: Add под _getSecuritiesLocker; читатели-трейды видят только замороженные публикации в _securities (BUG-0261)
         private List<Security> _securitiesWorking = new List<Security>();
 
-        private Dictionary<string, Security> _securitiesDictionary = new Dictionary<string, Security>();
+        // BUG-0717: читатели без лока на горячих путях (GetSecurityByIdFast, Count == 0); все писатели под _getSecuritiesLocker
+        private ConcurrentDictionary<string, Security> _securitiesDictionary = new ConcurrentDictionary<string, Security>();
 
-        private Dictionary<string, TinSecuritiesRisksFutures> _tSecuritiesRiskFutures = new Dictionary<string, TinSecuritiesRisksFutures>();
+        // BUG-0717: читатель на каждом тике сделки (ProcessMarketDataResponse) без лока; все писатели под _getSecuritiesLocker
+        private ConcurrentDictionary<string, TinSecuritiesRisksFutures> _tSecuritiesRiskFutures = new ConcurrentDictionary<string, TinSecuritiesRisksFutures>();
 
         private Security GetSecurityByIdFast(string instrumentId)
         {
