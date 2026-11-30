@@ -2397,11 +2397,28 @@ namespace OsEngine.Market.Servers.Bitfinex
                     return;
                 }
 
-                List<object> update = JsonConvert.DeserializeObject<List<object>>(root[1].ToString());
+                List<object> update = root[1] == null
+                    ? null
+                    : JsonConvert.DeserializeObject<List<object>>(root[1].ToString());
+
+                // Bitfinex sends [chanId,[]] as the initial book snapshot of a symbol whose book is
+                // empty (thin pairs, caught live: [157041,[]] on tCH100:UST). Zero book entries is
+                // not malformed data: docs list BOOK_ENTRIES as an array of currently active entries.
+                // Nothing to apply -> skip quietly, keep it out of the server error log.
+                if (update != null && update.Count == 0)
+                {
+                    SendLogMessage("UpdateDepth> Empty book snapshot. Symbol: "
+                        + GetSymbolByKeyInDepth(Convert.ToInt32(root[0])) + ", Channel: " + root[0], LogMessageType.System);
+
+                    return;
+                }
 
                 if (update == null || update.Count < 3)
                 {
-                    SendLogMessage("UpdateDepth> Invalid update data", LogMessageType.Error);
+                    string raw = message.Length > 200 ? message.Substring(0, 200) : message;
+
+                    SendLogMessage("UpdateDepth> Invalid update data. Frame: " + raw, LogMessageType.Error);
+
                     return;
                 }
 
