@@ -1645,29 +1645,36 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
                 string urlStr = $"{wss_point_private}/ws?listenKey={_listenKey}&events=ORDER_TRADE_UPDATE/ACCOUNT_UPDATE";
 
-                _socketPrivateData = new WebSocket(urlStr);
+                // bug-0792 (rework-20261130-009 стопер-1): порождённый сокет держим в локальной
+                // переменной (канон движка «null через local») — DisposeSockets обнуляет
+                // _socketPrivateData, и откат по полю в окне Connect->Dispose->recheck дал бы
+                // NRE, глоток и сокет-зомби ровно в целевом окне
+                WebSocket privateSocket = new WebSocket(urlStr);
+
+                _socketPrivateData = privateSocket;
 
                 if (_myProxy != null)
                 {
-                    _socketPrivateData.SetProxy(_myProxy);
+                    privateSocket.SetProxy(_myProxy);
                 }
 
-                _socketPrivateData.EmitOnPing = true;
-                _socketPrivateData.OnOpen += _socketClient_Opened;
-                _socketPrivateData.OnMessage += _socketClient_PrivateMessage;
-                _socketPrivateData.OnError += _socketClient_Error;
-                _socketPrivateData.OnClose += _socketClient_Closed;
-                _socketPrivateData.ConnectAsync();
+                privateSocket.EmitOnPing = true;
+                privateSocket.OnOpen += _socketClient_Opened;
+                privateSocket.OnMessage += _socketClient_PrivateMessage;
+                privateSocket.OnError += _socketClient_Error;
+                privateSocket.OnClose += _socketClient_Closed;
+                privateSocket.ConnectAsync();
 
                 // bug-0792: recheck перед Add в связку — приватный сокет, созданный в окне против
-                // Dispose, не должен остаться незакрытым в уже очищенном словаре
+                // Dispose, не должен остаться незакрытым в уже очищенном словаре. Откат по локальной:
+                // закрывает именно порождение, независимо от состояния поля
                 lock (_subscriptionLock)
                 {
                     if (_disposed)
                     {
                         try
                         {
-                            _socketPrivateData.CloseAsync();
+                            privateSocket.CloseAsync();
                         }
                         catch
                         {
@@ -1677,7 +1684,7 @@ namespace OsEngine.Market.Servers.Binance.Futures
                         return;
                     }
 
-                    _socketsArray.Add("userDataStream", _socketPrivateData);
+                    _socketsArray.Add("userDataStream", privateSocket);
                 }
 
             }
