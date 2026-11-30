@@ -222,9 +222,8 @@ namespace OsEngine.Market.Servers.OKX
             }
             catch (Exception exception)
             {
-                SendLogMessage($"/api/v5/public/time - Server is not available or there is no internet. \n" +
-                    exception.ToString() +
-                    " \n You may have forgotten to turn on the VPN", LogMessageType.Error);
+                SendLogMessage($"/api/v5/public/time - unexpected error while checking server availability. Url: {_baseUrl}/api/v5/public/time. \n" +
+                    exception.ToString(), LogMessageType.Error);
                 return;
             }
 
