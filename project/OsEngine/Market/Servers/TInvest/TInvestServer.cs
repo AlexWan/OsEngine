@@ -7355,12 +7355,14 @@ namespace OsEngine.Market.Servers.TInvest
                     {
                         newOrder.State = order.State;
                         // transient-echo may carry blank quantities: hold live params of the caller order
-                        // (hub replaces the live order wholesale, :411), broker echo fields are not trusted here
+                        // (hub replaces the live order wholesale, :412), broker echo fields are not trusted here
                         newOrder.Volume = order.Volume;
                         newOrder.VolumeExecute = order.VolumeExecute;
                         newOrder.Price = order.Price;
                         newOrder.TimeCallBack = order.TimeCallBack;
                         newOrder.NumberMarket = order.NumberMarket;
+                        newOrder.Side = order.Side;
+                        newOrder.TypeOrder = order.TypeOrder;
                     }
                 }
                 else if (state.ExecutionReportStatus == OrderExecutionReportStatus.ExecutionReportStatusFill)
