@@ -454,7 +454,7 @@ namespace OsEngine.Market.Servers.Binance.Futures
                     }
                 }
 
-                if (sec.filters.Count > 1 &&
+                if (sec.filters.Count > 5 &&
                     sec.filters[5] != null &&
                     sec.filters[5].notional != null)
                 {
