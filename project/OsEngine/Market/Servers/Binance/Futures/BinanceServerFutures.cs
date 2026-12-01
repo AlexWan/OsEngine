@@ -211,11 +211,18 @@ namespace OsEngine.Market.Servers.Binance.Futures
                 }
             }
 
-            DisposeSockets();
+            // bug-0792: связка «мутации _socketsArray + _subscribedSecurities» закрывается одним
+            // прогоном под _subscriptionLock — писатели Subscribe/ActivateSockets сериализуются
+            // с этим прогоном и со своим recheck _disposed. Порядок сохранён: сначала сокеты, потом Clear.
+            lock (_subscriptionLock)
+            {
+                DisposeSockets();
+
+                _subscribedSecurities.Clear();
+            }
 
             lock (_securitiesPublishLock)
             {
-                _subscribedSecurities.Clear();
                 _securities = new List<Security>();
                 _queuePrivateMessages = new ConcurrentQueue<BinanceUserMessage>();
                 _queuePublicMessagesAll = new ConcurrentQueue<string>();
@@ -350,6 +357,11 @@ namespace OsEngine.Market.Servers.Binance.Futures
         // присваивание и рейз SecurityEvent; методы коннектора из-под него не вызываются.
         // Порядок владения _securitiesLoadLock (AServer) -> _securitiesPublishLock -> мерж-замок AServer
         // обратного ребра не имеет: Dispose и Connect loadLock не берут.
+        // bug-0792: _subscriptionLock (подписочная связка) с publishLock не гнездится нигде:
+        // в Dispose это последовательные секции (сначала связка, затем ротация реестра/очередей),
+        // секции publishLock (_disposed, реестр, очереди, рейз) _subscriptionLock не берут.
+        // Единственное ребро: _lockerStarter (AServer) -> _subscriptionLock; из-под
+        // _subscriptionLock события коннектора не рейзятся, обратных порядков нет.
         private volatile bool _disposed;
 
         private readonly object _securitiesPublishLock = new object();
@@ -1633,21 +1645,47 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
                 string urlStr = $"{wss_point_private}/ws?listenKey={_listenKey}&events=ORDER_TRADE_UPDATE/ACCOUNT_UPDATE";
 
-                _socketPrivateData = new WebSocket(urlStr);
+                // bug-0792 (rework-20261130-009 стопер-1): порождённый сокет держим в локальной
+                // переменной (канон движка «null через local») — DisposeSockets обнуляет
+                // _socketPrivateData, и откат по полю в окне Connect->Dispose->recheck дал бы
+                // NRE, глоток и сокет-зомби ровно в целевом окне
+                WebSocket privateSocket = new WebSocket(urlStr);
+
+                _socketPrivateData = privateSocket;
 
                 if (_myProxy != null)
                 {
-                    _socketPrivateData.SetProxy(_myProxy);
+                    privateSocket.SetProxy(_myProxy);
                 }
 
-                _socketPrivateData.EmitOnPing = true;
-                _socketPrivateData.OnOpen += _socketClient_Opened;
-                _socketPrivateData.OnMessage += _socketClient_PrivateMessage;
-                _socketPrivateData.OnError += _socketClient_Error;
-                _socketPrivateData.OnClose += _socketClient_Closed;
-                _socketPrivateData.ConnectAsync();
+                privateSocket.EmitOnPing = true;
+                privateSocket.OnOpen += _socketClient_Opened;
+                privateSocket.OnMessage += _socketClient_PrivateMessage;
+                privateSocket.OnError += _socketClient_Error;
+                privateSocket.OnClose += _socketClient_Closed;
+                privateSocket.ConnectAsync();
 
-                _socketsArray.Add("userDataStream", _socketPrivateData);
+                // bug-0792: recheck перед Add в связку — приватный сокет, созданный в окне против
+                // Dispose, не должен остаться незакрытым в уже очищенном словаре. Откат по локальной:
+                // закрывает именно порождение, независимо от состояния поля
+                lock (_subscriptionLock)
+                {
+                    if (_disposed)
+                    {
+                        try
+                        {
+                            privateSocket.CloseAsync();
+                        }
+                        catch
+                        {
+                            // ignore
+                        }
+
+                        return;
+                    }
+
+                    _socketsArray.Add("userDataStream", privateSocket);
+                }
 
             }
             catch (Exception exception)
@@ -1876,6 +1914,13 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
         private List<Security> _subscribedSecurities = new List<Security>();
 
+        // bug-0792: гвардит связку подписочного состояния — _subscribedSecurities и мутации
+        // _socketsArray — против Dispose (publishLock из PR 2369 закрывал только Clear/публикацию
+        // реестра, писателей Subscribe — нет). Под замком только операции со списком/словарём и
+        // recheck _disposed; сеть (new WebSocket, ConnectAsync, GetFunding*) вне секций. Исключение —
+        // DisposeSockets в Dispose: CloseAsync не ждуший и событий коннектора не рейзит.
+        private readonly object _subscriptionLock = new object();
+
         private RateGate _rateGateSubscribe = new RateGate(1, TimeSpan.FromMilliseconds(50));
 
         public void Subscribe(Security security)
@@ -1884,21 +1929,28 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
             try
             {
-                if (ServerStatus == ServerConnectStatus.Disconnect)
+                // bug-0792: гейт _disposed — Subscribe после состоявшегося Dispose не должен
+                // «воскрешать» _subscribedSecurities мёртвыми записями (дедуп после реконнекта
+                // тогда молча пропускает повторную подписку)
+                if (_disposed
+                    || ServerStatus == ServerConnectStatus.Disconnect)
                 {
                     return;
                 }
 
-                for (int i = 0; i < _subscribedSecurities.Count; i++)
+                lock (_subscriptionLock)
                 {
-                    if (_subscribedSecurities[i].NameClass == security.NameClass
-                        && _subscribedSecurities[i].Name == security.Name)
+                    for (int i = 0; i < _subscribedSecurities.Count; i++)
                     {
-                        return;
+                        if (_subscribedSecurities[i].NameClass == security.NameClass
+                            && _subscribedSecurities[i].Name == security.Name)
+                        {
+                            return;
+                        }
                     }
-                }
 
-                _subscribedSecurities.Add(security);
+                    _subscribedSecurities.Add(security);
+                }
 
                 string urlStrDepth = null;
 
@@ -1933,7 +1985,28 @@ namespace OsEngine.Market.Servers.Binance.Futures
                     wsClientMarket.OnClose += _socketClient_Closed;
                     wsClientMarket.ConnectAsync();
 
-                    _socketsArray.Add(security.Name + "_market", wsClientMarket);
+                    // bug-0792: recheck перед Add в связку — если Dispose уже прогнал секцию
+                    // сокетов, закрываем свой сокет и откатываем запись в списке
+                    lock (_subscriptionLock)
+                    {
+                        if (_disposed)
+                        {
+                            _subscribedSecurities.Remove(security);
+
+                            try
+                            {
+                                wsClientMarket.CloseAsync();
+                            }
+                            catch
+                            {
+                                // ignore
+                            }
+
+                            return;
+                        }
+
+                        _socketsArray.Add(security.Name + "_market", wsClientMarket);
+                    }
 
                     GetFundingRate(security.Name);
                     GetFundingHistory(security.Name.ToLower());
@@ -1952,7 +2025,28 @@ namespace OsEngine.Market.Servers.Binance.Futures
                 wsClientDepth.OnClose += _socketClient_Closed;
                 wsClientDepth.ConnectAsync();
 
-                _socketsArray.Add(security.Name + "_depth20", wsClientDepth);
+                // bug-0792: recheck перед Add в связку — сокет, созданный в окне против Dispose,
+                // не должен попасть в уже очищенный словарь (иначе его не закроет никто)
+                lock (_subscriptionLock)
+                {
+                    if (_disposed)
+                    {
+                        _subscribedSecurities.Remove(security);
+
+                        try
+                        {
+                            wsClientDepth.CloseAsync();
+                        }
+                        catch
+                        {
+                            // ignore
+                        }
+
+                        return;
+                    }
+
+                    _socketsArray.Add(security.Name + "_depth20", wsClientDepth);
+                }
             }
             catch (Exception ex)
             {
@@ -2054,8 +2148,16 @@ namespace OsEngine.Market.Servers.Binance.Futures
                         return;
                     }
 
-                    if (_subscribedSecurities != null
-                    && _subscribedSecurities.Count > 0
+                    // bug-0792: Count читается под замком связки — писатель Subscribe и Dispose
+                    // крутят список конкурентно с этим воркером
+                    int subscribedCount;
+
+                    lock (_subscriptionLock)
+                    {
+                        subscribedCount = _subscribedSecurities == null ? 0 : _subscribedSecurities.Count;
+                    }
+
+                    if (subscribedCount > 0
                     && _extendedMarketData)
                     {
                         if (_timeLastUpdateExtendedData.AddSeconds(20) < DateTime.Now)
@@ -2085,9 +2187,18 @@ namespace OsEngine.Market.Servers.Binance.Futures
         {
             try
             {
-                for (int i = 0; i < _subscribedSecurities.Count; i++)
+                // bug-0792: снимок подписок под замком связки, сетевые запросы итерировать по
+                // снимку без замка — замок над CreateQuery запрещён
+                Security[] subscribedSnapshot;
+
+                lock (_subscriptionLock)
                 {
-                    string res = CreateQuery(Method.GET, "/" + type_str_selector + "/v1/openInterest", new Dictionary<string, string>() { { "symbol=", _subscribedSecurities[i].Name } }, false);
+                    subscribedSnapshot = _subscribedSecurities.ToArray();
+                }
+
+                for (int i = 0; i < subscribedSnapshot.Length; i++)
+                {
+                    string res = CreateQuery(Method.GET, "/" + type_str_selector + "/v1/openInterest", new Dictionary<string, string>() { { "symbol=", subscribedSnapshot[i].Name } }, false);
 
                     if (string.IsNullOrEmpty(res))
                     {
