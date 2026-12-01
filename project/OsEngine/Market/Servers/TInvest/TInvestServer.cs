@@ -6173,7 +6173,8 @@ namespace OsEngine.Market.Servers.TInvest
         }
 
         // UNSPECIFIED у живой заявки — transient-гонка постинга, а не состояние (BUG-0801).
-        // То же правило стадий, что в GetOrderStatusWithTrades (fix/bug-0681, 85293e2b5).
+        // Правило стадий взято из pending fix/bug-0681 (85293e2b5, PR 2379 ещё не влит): до его мержа
+        // GetOrderStatusWithTrades на poll-пути ещё возвращает None по UNSPECIFIED; после мержа правила совпадут.
         // false = классификация невозможна (exec<=0): вызывающий держит своё состояние, None не испускает.
         private static bool TryClassifyUnspecified(long lotsExecuted, long lotsRequested, out OrderStateType state)
         {
