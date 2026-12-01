@@ -6069,8 +6069,9 @@ namespace OsEngine.Market.Servers.TInvest
                             order.StopPrice = activeOrder.StopPrice;
                         }
 
-                        if (order.State != OrderStateType.Active)
-                        {
+                        if (order.State != OrderStateType.Active
+                            && state.Status != StopOrderStatusOption.StopOrderStatusUnspecified)
+                        {   // BUG-0807: UNSPECIFIED — не состояние (unset-поле стрима), живой стоп не вытесняем
                             _activeStopOrders.Remove(activeOrder);
                         }
                     }
@@ -6091,6 +6092,12 @@ namespace OsEngine.Market.Servers.TInvest
                 if (isOurOrder == false)
                 {
                     // стоп-ордер не наш, игнорируем
+                    return;
+                }
+
+                if (state.Status == StopOrderStatusOption.StopOrderStatusUnspecified)
+                {   // BUG-0807: UNSPECIFIED — не состояние (unset-поле, гонка постинга). Форензик-лог до skip
+                    LogOrderInFullLog(order, "StopOrderState UNSPECIFIED — skip (transient)");
                     return;
                 }
 
@@ -8440,6 +8447,11 @@ namespace OsEngine.Market.Servers.TInvest
 
                         if (stop.Status == StopOrderStatusOption.StopOrderStatusActive)
                         {
+                            continue;
+                        }
+
+                        if (stop.Status == StopOrderStatusOption.StopOrderStatusUnspecified)
+                        {   // BUG-0807: UNSPECIFIED — не состояние, None-строку в историю не добавляем (row_skip, прецедент 0800)
                             continue;
                         }
 
