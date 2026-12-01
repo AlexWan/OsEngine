@@ -145,15 +145,14 @@ namespace OsEngine.OsTrader.Panels
                     }
                     catch (Exception error)
                     {
-                        SendNewLogMessage("BotPanel " + NameStrategyUniq + " Clear failed on tab[" + i + "] "
-                            + tabsSnapshot[i].TabType + " " + tabsSnapshot[i].TabName + ": " + error.ToString(),
-                            LogMessageType.Error);
+                        SafeLogError("BotPanel " + NameStrategyUniq + " Clear failed on tab[" + i + "] "
+                            + tabsSnapshot[i].TabType + " " + tabsSnapshot[i].TabName + ": " + error.ToString());
                     }
                 }
             }
             catch (Exception error)
             {
-                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                SafeLogError(error.ToString());
             }
             finally
             {
@@ -164,7 +163,7 @@ namespace OsEngine.OsTrader.Panels
                 catch (Exception error)
                 {
                     // BUG-0696 (OdTS A3): Clear() must not throw outward from finally
-                    SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                    SafeLogError(error.ToString());
                 }
             }
         }
@@ -216,9 +215,8 @@ namespace OsEngine.OsTrader.Panels
                         }
                         catch (Exception error)
                         {
-                            SendNewLogMessage("BotPanel " + NameStrategyUniq + " Delete StopPaint failed on tab[" + i + "] "
-                                + tabsSnapshot[i].TabType + " " + tabsSnapshot[i].TabName + ": " + error.ToString(),
-                                LogMessageType.Error);
+                            SafeLogError("BotPanel " + NameStrategyUniq + " Delete StopPaint failed on tab[" + i + "] "
+                                + tabsSnapshot[i].TabType + " " + tabsSnapshot[i].TabName + ": " + error.ToString());
                         }
 
                         try
@@ -227,9 +225,8 @@ namespace OsEngine.OsTrader.Panels
                         }
                         catch (Exception error)
                         {
-                            SendNewLogMessage("BotPanel " + NameStrategyUniq + " Delete Clear failed on tab[" + i + "] "
-                                + tabsSnapshot[i].TabType + " " + tabsSnapshot[i].TabName + ": " + error.ToString(),
-                                LogMessageType.Error);
+                            SafeLogError("BotPanel " + NameStrategyUniq + " Delete Clear failed on tab[" + i + "] "
+                                + tabsSnapshot[i].TabType + " " + tabsSnapshot[i].TabName + ": " + error.ToString());
                         }
 
                         try
@@ -238,9 +235,8 @@ namespace OsEngine.OsTrader.Panels
                         }
                         catch (Exception error)
                         {
-                            SendNewLogMessage("BotPanel " + NameStrategyUniq + " Delete Delete failed on tab[" + i + "] "
-                                + tabsSnapshot[i].TabType + " " + tabsSnapshot[i].TabName + ": " + error.ToString(),
-                                LogMessageType.Error);
+                            SafeLogError("BotPanel " + NameStrategyUniq + " Delete Delete failed on tab[" + i + "] "
+                                + tabsSnapshot[i].TabType + " " + tabsSnapshot[i].TabName + ": " + error.ToString());
                         }
                     }
                     finally
@@ -282,7 +278,7 @@ namespace OsEngine.OsTrader.Panels
                 }
                 catch (Exception error)
                 {
-                    SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                    SafeLogError(error.ToString());
                 }
 
                 try
@@ -294,7 +290,7 @@ namespace OsEngine.OsTrader.Panels
                 }
                 catch (Exception error)
                 {
-                    SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                    SafeLogError(error.ToString());
                 }
                 Log = null;
 
@@ -312,7 +308,7 @@ namespace OsEngine.OsTrader.Panels
                 }
                 catch (Exception error)
                 {
-                    SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                    SafeLogError(error.ToString());
                 }
                 Parameters = null;
 
@@ -341,13 +337,13 @@ namespace OsEngine.OsTrader.Panels
                     }
                     catch (Exception ex)
                     {
-                        SendNewLogMessage(ex.ToString(), LogMessageType.Error);
+                        SafeLogError(ex.ToString());
                     }
                 }
             }
             catch (Exception error)
             {
-                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                SafeLogError(error.ToString());
             }
         }
 
@@ -2940,6 +2936,23 @@ position => position.State != PositionStateType.OpeningFail
             else if (type == LogMessageType.Error)
             {
                 ServerMaster.SendNewLogMessage(message, LogMessageType.Error);
+            }
+        }
+
+        /// <summary>
+        /// log an error without letting a failing log pipeline escape the caller:
+        /// Clear()/Delete() catch-handlers must stay non-throwing (BUG-0770)
+        /// </summary>
+        private void SafeLogError(string message)
+        {
+            try
+            {
+                SendNewLogMessage(message, LogMessageType.Error);
+            }
+            catch (Exception logError)
+            {
+                // печать ОБЕ ошибки: исходную и сбой её доставки
+                System.Diagnostics.Debug.WriteLine(message + " | log delivery failed: " + logError);
             }
         }
 
