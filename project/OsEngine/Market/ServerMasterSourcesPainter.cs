@@ -153,6 +153,7 @@ namespace OsEngine.Market
 
                 if (_gridSources != null)
                 {
+                    _gridSources.HandleCreated -= GridSources_HandleCreated;
                     _gridSources.DoubleClick -= _gridSources_DoubleClick;
                     _gridSources.DataError -= _gridSources_DataError;
                     _gridSources.CellMouseClick -= _gridSources_CellMouseClick;
@@ -195,6 +196,8 @@ namespace OsEngine.Market
             DataGridView newGrid = DataGridFactory.GetDataGridServers();
             newGrid.ScrollBars = ScrollBars.Vertical;
             _gridSources = newGrid;
+            // bug-0798: сброс pending-репейна, накопленного статус-ивентами до создания хэндла
+            _gridSources.HandleCreated += GridSources_HandleCreated;
             _gridSources.DoubleClick += _gridSources_DoubleClick;
             _gridSources.Click += _gridSources_Click;
             _gridSources.CellMouseClick += _gridSources_CellMouseClick;
@@ -484,12 +487,13 @@ namespace OsEngine.Market
 
             try
             {
-                // хэндл не создан (грид ещё не рендерился) — штатный пропуск без броска:
-                // сбросить флаг, следующий статус-ивент с живым хэндлом запланирует репейнт.
+                // хэндл не создан (грид ещё не рендерился) — штатный пропуск без броска.
+                // bug-0798: флаг НЕ сбрасывается — репейнт остаётся pending и будет исполнен
+                // один раз на GridSources_HandleCreated (первая отрисовка вкладки). Иначе
+                // статус-ивенты до первого показа вкладки теряются и грид зависает на снапшоте.
                 // Внутри try: гонка обнуления поля дала бы NRE мимо try — поэтому гард под try, а не перед ним
                 if (_gridSources == null || !_gridSources.IsHandleCreated)
                 {
-                    Interlocked.Exchange(ref _sourceRepaintScheduled, 0);
                     return;
                 }
 
@@ -516,6 +520,31 @@ namespace OsEngine.Market
             {
                 // окно закрывается. no-op. Прочие исключения не достигают сюда:
                 // тело RePaintSourceGrid целиком в своём try/catch
+            }
+        }
+
+        private void GridSources_HandleCreated(object sender, EventArgs e)
+        {
+            try
+            {
+                // bug-0798: статус-ивенты, пришедшие до создания хэндла, оставили pending-флаг.
+                // Сбрасываем его ровно одним репейном на первой отрисовке вкладки; сброс флага
+                // делает SourceRepaintIfScheduled на UI-потоке перед репейном (U1): прямой вызов
+                // отсюда вошёл бы в layout-реэнтр, а сброс тут раньше времени открыл бы гонку
+                // «ивент успел между сбросом и репейном» с потерей финального состояния.
+                if (_sourceRepaintScheduled == 0)
+                {
+                    return;
+                }
+
+                _gridSources.BeginInvoke(new Action(SourceRepaintIfScheduled));
+            }
+            catch (Exception ex)
+            {
+                // хэндл умирает между созданием и enqueue: pending неисполним, снимаем флаг,
+                // иначе коалесинг заблокирует все будущие репейны живому уже контролу
+                Interlocked.Exchange(ref _sourceRepaintScheduled, 0);
+                ServerMaster.Log?.ProcessMessage("ServerMasterSourcesPainter handle-created flush failed: " + ex, Logging.LogMessageType.System);
             }
         }
 
