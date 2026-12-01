@@ -77,6 +77,8 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
         public void Connect(WebProxy proxy = null)
         {
+            _disposed = false;
+
             _myProxy = proxy;
 
             ApiKey = ((ServerParameterString)ServerParameters[0]).Value;
@@ -129,6 +131,10 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
         public void Dispose()
         {
+            // bug-0790: флаг первым — любой поздний путь публикации, вошедший после этой строки,
+            // уже подавляется; мусор состояний — под publishLock, чтобы не разминуться с in-flight UpdatePairs
+            _disposed = true;
+
             try
             {
                 DisposeSockets();
@@ -138,10 +144,13 @@ namespace OsEngine.Market.Servers.Binance.Spot
                 SendLogMessage(exception.ToString(), LogMessageType.Error);
             }
 
-            _subscribedSecurities.Clear();
-            _newMessagePrivate = new ConcurrentQueue<BinanceUserMessage>();
-            _newMessagePublic = new ConcurrentQueue<string>();
-            _newMessagePublicMarketDepth = new ConcurrentQueue<string>();
+            lock (_securitiesPublishLock)
+            {
+                _subscribedSecurities.Clear();
+                _newMessagePrivate = new ConcurrentQueue<BinanceUserMessage>();
+                _newMessagePublic = new ConcurrentQueue<string>();
+                _newMessagePublicMarketDepth = new ConcurrentQueue<string>();
+            }
 
             Disconnect();
         }
@@ -196,6 +205,11 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
         public void GetSecurities()
         {
+            // bug-0790: гейт до CreateQuery — после Dispose запрос не отправляем и не публикуем
+            if (_disposed)
+            {
+                return;
+            }
 
             try
             {
@@ -210,6 +224,18 @@ namespace OsEngine.Market.Servers.Binance.Spot
         }
 
         private Dictionary<string, Security> _securitiesDict = new Dictionary<string, Security>();
+
+        // bug-0790: disposal-gate публикации реестра бумаг (как в bug-0398 для Binance Futures).
+        // RestSharp-запрос в GetSecurities синхронный и не отменяем, поздний колбэк UpdatePairs
+        // не должен публиковаться поверх состоявшегося Dispose.
+        // Под _securitiesPublishLock только повторный чек _disposed, мерж в _securitiesDict и рейз
+        // SecurityEvent; построение набора и OrderBy остаются снаружи, методов коннектора из-под
+        // замка не вызываем. Порядок владения AServer._securitiesLoadLock -> замок коннектора ->
+        // AServer._securitiesMergeLock (AServer.cs, комментарий над _securitiesLoadLock) обратного
+        // ребра не имеет: этот замок ниже loadLock и выше merge-замка.
+        private volatile bool _disposed;
+
+        private readonly object _securitiesPublishLock = new object();
 
         private void UpdatePairs(SecurityResponce pairs)
         {
@@ -292,12 +318,23 @@ namespace OsEngine.Market.Servers.Binance.Spot
                 securities = securities.OrderBy(s => s.Name).ToList();
             }
 
-            foreach (Security sec in securities)
+            // bug-0790: публикация под publishLock. Чек _disposed обязательно внутри замка:
+            // Dispose выставляет флаг до входа в замок, поэтому чек до замка не закрывал
+            // окно «мерж начат, Dispose уже прошёл»
+            lock (_securitiesPublishLock)
             {
-                _securitiesDict[sec.Name] = sec;
-            }
+                if (_disposed)
+                {
+                    return;
+                }
 
-            SecurityEvent?.Invoke(securities);
+                foreach (Security sec in securities)
+                {
+                    _securitiesDict[sec.Name] = sec;
+                }
+
+                SecurityEvent?.Invoke(securities);
+            }
         }
 
         public event Action<List<Security>> SecurityEvent;
