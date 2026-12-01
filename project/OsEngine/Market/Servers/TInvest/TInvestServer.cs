@@ -5683,9 +5683,20 @@ namespace OsEngine.Market.Servers.TInvest
                         order.TimeCallBack = state.CreatedAt?.ToDateTime() != null ? TimeZoneInfo.ConvertTimeFromUtc(state.CreatedAt.ToDateTime(), _mskTimeZone) : TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, _mskTimeZone);// convert to MSK
                         order.SecurityClassCode = security.NameClass;
 
+                        bool skipOrderEvent = false;
+
                         if (state.ExecutionReportStatus == OrderExecutionReportStatus.ExecutionReportStatusUnspecified)
-                        {
-                            order.State = OrderStateType.None;
+                        {   // UNSPECIFIED — гонка постинга, не состояние: классифицируем по стадиям,
+                            // не классифицируется — None в ядро не испускаем (Invoke закрыт guard'ом ниже)
+                            if (TryClassifyUnspecified(state.LotsExecuted, state.LotsRequested, out OrderStateType classifiedState))
+                            {
+                                order.State = classifiedState;
+                            }
+                            else
+                            {
+                                order.State = OrderStateType.None;
+                                skipOrderEvent = true;
+                            }
                         }
                         else if (state.ExecutionReportStatus == OrderExecutionReportStatus.ExecutionReportStatusFill)
                         {
@@ -5785,7 +5796,10 @@ namespace OsEngine.Market.Servers.TInvest
 
                         LogOrderInFullLog(order);
 
-                        MyOrderEvent?.Invoke(order);
+                        if (!skipOrderEvent)
+                        {   // неклассифицируемый UNSPECIFIED: None в ядро не идёт — ложная Error «Order in state None» не рождается
+                            MyOrderEvent?.Invoke(order);
+                        }
                     }
 
                     if (orderStateResponse.StopOrderState != null)
@@ -6158,6 +6172,29 @@ namespace OsEngine.Market.Servers.TInvest
             }
         }
 
+        // UNSPECIFIED у живой заявки — transient-гонка постинга, а не состояние (BUG-0801).
+        // То же правило стадий, что в GetOrderStatusWithTrades (fix/bug-0681, 85293e2b5).
+        // false = классификация невозможна (exec<=0): вызывающий держит своё состояние, None не испускает.
+        private static bool TryClassifyUnspecified(long lotsExecuted, long lotsRequested, out OrderStateType state)
+        {
+            if (lotsExecuted > 0)
+            {
+                if (lotsExecuted == lotsRequested)
+                {
+                    state = OrderStateType.Done;
+                    return true;
+                }
+
+                state = lotsRequested > 0
+                    ? OrderStateType.Partial
+                    : OrderStateType.Active;
+                return true;
+            }
+
+            state = OrderStateType.None;
+            return false;
+        }
+
         private OrderStateType GetStateFromExecutionReportStatus(OrderExecutionReportStatus status, bool hasCompletionTime)
         {
             if (status == OrderExecutionReportStatus.ExecutionReportStatusUnspecified)
@@ -6242,6 +6279,22 @@ namespace OsEngine.Market.Servers.TInvest
 
                 order.State = GetStateFromExecutionReportStatus(state.ExecutionReportStatus, state.CompletionTime != null);
 
+                bool skipOrderEvent = false;
+
+                if (order.State == OrderStateType.None
+                    && state.ExecutionReportStatus == OrderExecutionReportStatus.ExecutionReportStatusUnspecified)
+                {   // sentinel None из helper'а + UNSPECIFIED: классифицируем по стадиям;
+                    // не классифицируется — событие не испускаем, трейды и терминальная чистка ниже идут как шли
+                    if (TryClassifyUnspecified(state.LotsExecuted, state.LotsRequested, out OrderStateType classifiedState))
+                    {
+                        order.State = classifiedState;
+                    }
+                    else
+                    {
+                        skipOrderEvent = true;
+                    }
+                }
+
                 if (order.State == OrderStateType.Active
                     && order.TypeOrder == OrderPriceType.Limit
                     && order.Price == 0)
@@ -6256,7 +6309,10 @@ namespace OsEngine.Market.Servers.TInvest
 
                 LogOrderInFullLog(order, "StopChildOrder");
 
-                MyOrderEvent?.Invoke(order);
+                if (!skipOrderEvent)
+                {
+                    MyOrderEvent?.Invoke(order);
+                }
 
                 // трейды дочерней заявки
                 ProcessStopOrderChildOrderTrades(state, security);
@@ -6394,9 +6450,28 @@ namespace OsEngine.Market.Servers.TInvest
 
                 childOrder.State = GetStateFromExecutionReportStatus(state.ExecutionReportStatus, false);
 
+                bool skipOrderEvent = false;
+
+                if (childOrder.State == OrderStateType.None
+                    && state.ExecutionReportStatus == OrderExecutionReportStatus.ExecutionReportStatusUnspecified)
+                {   // sentinel None из helper'а + UNSPECIFIED из refetch'а дочерней: классифицируем по стадиям,
+                    // не классифицируется — событие пропускаем, обработку Stages/trades ниже не ломаем
+                    if (TryClassifyUnspecified(state.LotsExecuted, state.LotsRequested, out OrderStateType classifiedState))
+                    {
+                        childOrder.State = classifiedState;
+                    }
+                    else
+                    {
+                        skipOrderEvent = true;
+                    }
+                }
+
                 LogOrderInFullLog(childOrder, source);
 
-                MyOrderEvent?.Invoke(childOrder);
+                if (!skipOrderEvent)
+                {
+                    MyOrderEvent?.Invoke(childOrder);
+                }
 
                 if (state.Stages == null
                     || state.Stages.Count == 0)
@@ -7673,8 +7748,16 @@ namespace OsEngine.Market.Servers.TInvest
                         newOrder.Side = state.Direction == OrderDirection.Buy ? Side.Buy : Side.Sell;
 
                         if (state.ExecutionReportStatus == OrderExecutionReportStatus.ExecutionReportStatusUnspecified)
-                        {
-                            newOrder.State = OrderStateType.None;
+                        {   // UNSPECIFIED — гонка постинга, не состояние: классифицируем по стадиям;
+                            // не классифицируется — строку в список не добавляем, следующим опросом заявка вернётся со статусом
+                            if (TryClassifyUnspecified(state.LotsExecuted, state.LotsRequested, out OrderStateType classifiedState))
+                            {
+                                newOrder.State = classifiedState;
+                            }
+                            else
+                            {
+                                continue;
+                            }
                         }
                         else if (state.ExecutionReportStatus == OrderExecutionReportStatus.ExecutionReportStatusFill)
                         {
