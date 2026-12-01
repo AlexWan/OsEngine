@@ -5781,6 +5781,19 @@ namespace OsEngine.Market.Servers.TInvest
                             }
                         }
 
+                        // BUG-0802/bug-0801: событие с не подтверждённым по форме биржевым id не применяем
+                        // ни к какому состоянию, кроме None (его гасит AServer). Пустой/pseudo-id — skip без
+                        // терминальной чистки _orderNumbers: маппинг держим до подтверждённого события, хаб
+                        // доверит статус missed-check'ом. Ложный терминал опаснее пропуска (пропуск долечивается)
+                        if ((order.State == OrderStateType.Active || order.State == OrderStateType.Partial
+                             || order.State == OrderStateType.Done || order.State == OrderStateType.Fail
+                             || order.State == OrderStateType.Cancel)
+                            && IsBrokerOrderIdConfirmed(state.OrderId) == false)
+                        {
+                            SendLogMessage($"DIAG|b0802 site=stream. Stream event with unconfirmed order id, skipped: NumberUser: {order.NumberUser}, status: {state.ExecutionReportStatus}, orderId: {state.OrderId}", LogMessageType.System);
+                            continue;
+                        }
+
                         /* SendLogMessage("New order state. Security: " + order.SecurityNameCode
                              + "\n NumberUser: " + order.NumberUser
                              + "\n State: " + order.State
@@ -7374,6 +7387,16 @@ namespace OsEngine.Market.Servers.TInvest
             }
         }
 
+        /// <summary>
+        /// Биржевой id заявки подтверждён по форме: непустой и не псевдо-id (uuid).
+        /// Тот же критерий, что в гейде статуса New в потоке стрима; по пустому или псевдо-id
+        /// событие/ответ брокера применять к живой заявке нельзя (BUG-0802/bug-0801)
+        /// </summary>
+        private static bool IsBrokerOrderIdConfirmed(string orderId)
+        {
+            return !string.IsNullOrEmpty(orderId) && orderId.Split('-').Length <= 3;
+        }
+
         public OrderStateType GetOrderStatusWithTrades(Order order, bool processTrades, string source = "")
         {
             // без биржевого номера заявки на бирже нет: None без вызова API и без расхода rate-gate (и без ANE на OrderId=null)
@@ -7382,6 +7405,10 @@ namespace OsEngine.Market.Servers.TInvest
                 SendLogMessage("GetOrderStatusWithTrades. Пустой биржевой номер заявки, NumberUser: " + order.NumberUser, LogMessageType.System);
                 return OrderStateType.None;
             }
+
+            // Снимок биржевого номера на входе: по нему строится запрос и по нему сверяется ответ (BUG-0802).
+            // Живое order.NumberMarket гонит с перестановкой :6995 в ChangeOrderPrice — на живом поле была бы самоотверка легитимного ответа
+            string brokerOrderIdSnapshot = order.NumberMarket;
             lock (_rageGateOrdersLocker)
             {
                 _rateGateOrders.WaitToProceed();
@@ -7391,7 +7418,7 @@ namespace OsEngine.Market.Servers.TInvest
             {
                 // запрашиваем состояние ордера
                 GetOrderStateRequest getOrderStateRequest = new GetOrderStateRequest();
-                getOrderStateRequest.OrderId = order.NumberMarket;
+                getOrderStateRequest.OrderId = brokerOrderIdSnapshot;
                 getOrderStateRequest.AccountId = order.PortfolioNumber;
 
                 if (order.TimeCreate != DateTime.MinValue)
@@ -7428,6 +7455,19 @@ namespace OsEngine.Market.Servers.TInvest
                     Thread.Sleep(1);
                     return OrderStateType.None;
                 }
+                // BUG-0802/bug-0801: состояние из ответа применяем только при подтверждённой идентичности.
+                // Сверка со снимком номера на входе: живое order.NumberMarket гонит с :6995 (ChangeOrderPrice).
+                // Гейд до NoteOrderFound: не сбрасывать счётчик not-found по неподтверждённому ответу (контур BUG-0123)
+                if (string.IsNullOrEmpty(state.OrderId))
+                {
+                    SendLogMessage($"DIAG|b0802 site=refetch. Order state response with empty OrderId, not applied. NumberUser: {order.NumberUser}, source: {source}", LogMessageType.System);
+                    return OrderStateType.None;
+                }
+                if (state.OrderId != brokerOrderIdSnapshot)
+                {
+                    SendLogMessage($"DIAG|b0802 site=refetch. Order state response mismatch, not applied. NumberUser: {order.NumberUser}, source: {source}, orderId: {state.OrderId}, requested: {brokerOrderIdSnapshot}", LogMessageType.System);
+                    return OrderStateType.None;
+                }
                 NoteOrderFound(order.NumberMarket); // успешный опрос: заявка у брокера есть, снимаем подтверждения
 
                 Order newOrder = new Order();
@@ -7441,12 +7481,14 @@ namespace OsEngine.Market.Servers.TInvest
 
                 lock (_orderNumbersLocker)
                 {
-                    if (!_orderNumbers.ContainsKey(state.OrderRequestId))
+                    // BUG-0802/bug-0801 п.4: маппинг из ответа не создаём, безусловно.
+                    // Ключ мог исчезнуть в зазоре после гейда идентичности — тоже None без применения состояния
+                    if (!_orderNumbers.TryGetValue(state.OrderRequestId, out int numberUserFromMap))
                     {
-                        order.NumberUser = order.NumberUser != 0 ? order.NumberUser : NumberGen.GetNumberOrder(StartProgram.IsOsTrader);
-                        _orderNumbers.Add(state.OrderRequestId, order.NumberUser);
+                        SendLogMessage($"DIAG|b0802 site=refetch. Order state response with unknown OrderRequestId, not applied. NumberUser: {order.NumberUser}, source: {source}", LogMessageType.System);
+                        return OrderStateType.None;
                     }
-                    newOrder.NumberUser = _orderNumbers[state.OrderRequestId];
+                    newOrder.NumberUser = numberUserFromMap;
                 }
 
                 newOrder.NumberMarket = state.OrderId;
