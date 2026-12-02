@@ -7140,10 +7140,9 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// Check if the trade has a stop or profit. Candle-mode activation: stop and profit lines are
         /// matched against the candle range barLow/barHigh instead of a single price, because the tick
         /// order inside a synthetic bar is unknown and guessing it diverges from live on gap bars.
-        /// A bar touching both lines activates the stop (conservative outcome). Pass the same price
-        /// as barLow and barHigh for tick semantics: conditions are identical to the single-price case.
-        /// Manual support settings are read null-safe: Dispose can null them while activation runs on
-        /// a background thread, and a lost activation would leave the position unprotected
+        /// A bar touching both lines activates the stop (conservative outcome). Live, tick and order-book
+        /// callers use the two-argument overload, which delegates with barLow==barHigh==lastTrade,
+        /// so their conditions stay identical to the single-price checks
         /// </summary>
         private bool CheckStop(Position position, decimal lastTrade, decimal barLow, decimal barHigh)
         {
@@ -7203,11 +7202,11 @@ namespace OsEngine.OsTrader.Panels.Tab
                         {
                             if (position.StopIsMarket == false)
                             {
-                                CloseDeal(position, OrderPriceType.Limit, position.StopOrderPrice, ManualPositionSupport?.SecondToClose ?? TimeSpan.Zero, true, true);
+                                CloseDeal(position, OrderPriceType.Limit, position.StopOrderPrice, ManualPositionSupport.SecondToClose, true, true);
                             }
                             else
                             {
-                                CloseDeal(position, OrderPriceType.Market, position.StopOrderPrice, ManualPositionSupport?.SecondToClose ?? TimeSpan.Zero, true, true);
+                                CloseDeal(position, OrderPriceType.Market, position.StopOrderPrice, ManualPositionSupport.SecondToClose, true, true);
                             }
                         }
 
@@ -7249,11 +7248,11 @@ namespace OsEngine.OsTrader.Panels.Tab
                         {
                             if (position.StopIsMarket == false)
                             {
-                                CloseDeal(position, OrderPriceType.Limit, position.StopOrderPrice, ManualPositionSupport?.SecondToClose ?? TimeSpan.Zero, true, true);
+                                CloseDeal(position, OrderPriceType.Limit, position.StopOrderPrice, ManualPositionSupport.SecondToClose, true, true);
                             }
                             else
                             {
-                                CloseDeal(position, OrderPriceType.Market, position.StopOrderPrice, ManualPositionSupport?.SecondToClose ?? TimeSpan.Zero, true, true);
+                                CloseDeal(position, OrderPriceType.Market, position.StopOrderPrice, ManualPositionSupport.SecondToClose, true, true);
                             }
                         }
 
@@ -7289,11 +7288,11 @@ namespace OsEngine.OsTrader.Panels.Tab
                         {
                             if (position.ProfitIsMarket == false)
                             {
-                                CloseDeal(position, OrderPriceType.Limit, position.ProfitOrderPrice, ManualPositionSupport?.SecondToClose ?? TimeSpan.Zero, true, true);
+                                CloseDeal(position, OrderPriceType.Limit, position.ProfitOrderPrice, ManualPositionSupport.SecondToClose, true, true);
                             }
                             else
                             {
-                                CloseDeal(position, OrderPriceType.Market, position.ProfitOrderPrice, ManualPositionSupport?.SecondToClose ?? TimeSpan.Zero, true, true);
+                                CloseDeal(position, OrderPriceType.Market, position.ProfitOrderPrice, ManualPositionSupport.SecondToClose, true, true);
                             }
                         }
 
@@ -7326,11 +7325,11 @@ namespace OsEngine.OsTrader.Panels.Tab
                         {
                             if (position.ProfitIsMarket == false)
                             {
-                                CloseDeal(position, OrderPriceType.Limit, position.ProfitOrderPrice, ManualPositionSupport?.SecondToClose ?? TimeSpan.Zero, true, true);
+                                CloseDeal(position, OrderPriceType.Limit, position.ProfitOrderPrice, ManualPositionSupport.SecondToClose, true, true);
                             }
                             else
                             {
-                                CloseDeal(position, OrderPriceType.Market, position.ProfitOrderPrice, ManualPositionSupport?.SecondToClose ?? TimeSpan.Zero, true, true);
+                                CloseDeal(position, OrderPriceType.Market, position.ProfitOrderPrice, ManualPositionSupport.SecondToClose, true, true);
                             }
                         }
 
