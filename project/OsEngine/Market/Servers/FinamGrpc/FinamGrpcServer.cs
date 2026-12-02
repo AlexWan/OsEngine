@@ -239,6 +239,17 @@ namespace OsEngine.Market.Servers.FinamGrpc
             }
         }
 
+        // гейд супервизора: сдача и «в наборе халвинга» — не синонимы. Ключи-дети в защищённом
+        // наборе легитимно перезапускаются (свою сдачу они занесут в память сами на лимите),
+        // поэтому супервизор смотрит строго по памяти сдачи
+        internal bool IsQuoteSurrendered(string key)
+        {
+            lock (QuoteFatalLocker)
+            {
+                return _quoteSurrendered.Contains(key);
+            }
+        }
+
         internal bool IsQuoteHalvingChild(string key)
         {
             lock (QuoteFatalLocker)
@@ -3089,10 +3100,10 @@ namespace OsEngine.Market.Servers.FinamGrpc
                                 continue;
                             }
 
-                            // сданный или разделённый кусок супервизор не оживляет: иначе retry-лизинг
-                            // из гонки «сдача уже произошла, seed ещё её не видит» resurrection-циклом
-                            // поднимал бы мёртвый чанк. Запись снимается, linked CTS утилизируется.
-                            if (lease.Kind == FinamStreamKind.Quote && _quoteServer.QuoteChunksSatisfied(lease.Key))
+                            // сданный кусок супервизор не оживляет (родитель халвинга тоже в памяти сдачи):
+                            // иначе retry-лизинг из гонки «сдача уже произошла, seed её не видит» поднимал
+                            // бы мёртвый чанк. Дети халвинга перезапускаются легитимно — память сдачи узкая.
+                            if (lease.Kind == FinamStreamKind.Quote && _quoteServer.IsQuoteSurrendered(lease.Key))
                             {
                                 string surrenderedId = StreamId(lease.Kind, lease.Key);
 
