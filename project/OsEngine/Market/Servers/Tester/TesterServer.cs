@@ -876,22 +876,12 @@ namespace OsEngine.Market.Servers.Tester
                     return;
                 }
 
-                TimeNow = new DateTime(TimeStart.Year, TimeStart.Month, TimeStart.Day, 0, 0, 0);
-
-                while (TimeNow.Minute != 0)
-                {
-                    TimeNow = TimeNow.AddMinutes(-1);
-                }
-
-                while (TimeNow.Second != 0)
-                {
-                    TimeNow = TimeNow.AddSeconds(-1);
-                }
-
-                while (TimeNow.Millisecond != 0)
-                {
-                    TimeNow = TimeNow.AddMilliseconds(-1);
-                }
+                // BUG-0831: the clock starts at the test start time, not at midnight of the start day.
+                // The old midnight init made the worker run a dead zone (every second as a no-op tick)
+                // before the period, and GetTesterStatus reported negative progress until it was passed.
+                // The alignment while-loops below the second were unreachable on a midnight value (dead code)
+                TimeNow = TimeStart;
+                _firstLoadPending = true;
 
                 if (_portfolios != null && _portfolios.Count != 0)
                 {
@@ -1233,6 +1223,11 @@ namespace OsEngine.Market.Servers.Tester
 
         private bool _dataIsActive;
 
+        // BUG-0831: the first tick after TestingStart must sample data at TimeStart itself,
+        // the way the old midnight crawl passed through TimeStart exactly one second at a time.
+        // Without it the candle sitting on the period start would be skipped by the advance
+        private bool _firstLoadPending;
+
         private bool _needToReloadSecurities;
 
         public TesterRegime TesterRegime
@@ -1366,7 +1361,13 @@ namespace OsEngine.Market.Servers.Tester
                 return;
             }
 
-            if (_dataIsActive == false)
+            // BUG-0831: the first tick after start does not advance: the clock was seeded at TimeStart
+            // and must deliver the data of the period start itself. Every later tick advances as before
+            if (_firstLoadPending)
+            {
+                _firstLoadPending = false;
+            }
+            else if (_dataIsActive == false)
             {
                 TimeNow = TimeNow.AddSeconds(1);
             }
@@ -1393,6 +1394,27 @@ namespace OsEngine.Market.Servers.Tester
                 _candleSeriesTesterActivate[i].Load(TimeNow);
             }
 
+            // BUG-0831: the data ended before the period. Every active candle file has reported
+            // EOF (SecurityTester.DataExhausted) while the clock stays inside the period, so the
+            // timer stop is far ahead. Without this stop the run goes silent and burns the period
+            // doing nothing. Finish the test through the standard end path instead.
+            // Ticks and market depth keep their own end-of-data semantics and are not matched here
+            if (_dataIsActive && AllCandleDataExhausted())
+            {
+                TesterRegime = TesterRegime.Pause;
+
+                SendLogMessage(OsLocalization.ConvertToLocString(
+                    "Eng:Test stopped. The tester data is exhausted before the end of the test period_Ru:Тест остановлен. Данные в тестере исчерпаны раньше конца периметра теста_"),
+                    LogMessageType.System);
+
+                if (TestingEndEvent != null)
+                {
+                    TestingEndEvent();
+                }
+
+                return;
+            }
+
             if (EndNextMinuteWithCandlesEvent != null
                 && _timeAddType == TimeAddInTestType.Minute
                 && _timeLastCandle == TimeNow)
@@ -1415,6 +1437,47 @@ namespace OsEngine.Market.Servers.Tester
         }
 
         private DateTime _timeLastCandle;
+
+        // BUG-0831: true when every activated entry is a candle file with no data left ahead
+        // of the running clock. Two seals count: the EOF flag from CheckCandles, and a per-security
+        // data end strictly inside the period (the gate in CheckCandles then suppresses reads, so
+        // the flag never appears). A mixed candle+tick run stays false on purpose: ticks report
+        // neither seal and must run to the period stop as before
+        private bool AllCandleDataExhausted()
+        {
+            List<SecurityTester> entries = _candleSeriesTesterActivate;
+
+            if (entries == null || entries.Count == 0)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < entries.Count; i++)
+            {
+                SecurityTester entry = entries[i];
+
+                if (entry.DataType != SecurityTesterDataType.Candle)
+                {
+                    return false;
+                }
+
+                if (entry.DataExhausted)
+                {
+                    continue;
+                }
+
+                if (entry.TimeEnd != DateTime.MinValue &&
+                    entry.TimeEnd < TimeEnd &&
+                    TimeNow >= entry.TimeEnd)
+                {
+                    continue;
+                }
+
+                return false;
+            }
+
+            return true;
+        }
 
         private DateTime _timeLastEventNextMinute;
 
@@ -4831,7 +4894,14 @@ namespace OsEngine.Market.Servers.Tester
                     security[security.Count - 1].TimeStart = candle.TimeStart;
 
                     Candle candle2 = new Candle();
-                    candle2.SetCandleFromString(reader.ReadLine());
+                    // BUG-0831: a single-record file is valid data: the second row may be absent,
+                    // this probe only advances the reader. SetCandleFromString(null) threw an NRE
+                    // and the file was rejected silently in the catch below
+                    string secondRowInFile = reader.ReadLine();
+                    if (secondRowInFile != null)
+                    {
+                        candle2.SetCandleFromString(secondRowInFile);
+                    }
 
                     security[security.Count - 1].DataType = SecurityTesterDataType.Candle;
                     security[security.Count - 1].TimeFrameSpan = GetTimeSpan(reader);
@@ -5009,7 +5079,16 @@ namespace OsEngine.Market.Servers.Tester
                     security[security.Count - 1].Security.PriceStepCost = minPriceStep;
 
                     // last data / последняя дата
-                    string lastString = firstRowInFile;
+
+                    // BUG-0831: the header and price scans above can leave this reader at EOF
+                    // (short files) or mid-file (reopens in the price loop). The old code then skipped
+                    // the scan below and silently used the first row as the last one: TimeEnd became
+                    // the time of the first candle and the candle gate in CheckCandles killed every
+                    // later tick. Rewind and scan the whole file instead
+                    reader.DiscardBufferedData();
+                    reader.BaseStream.Seek(0, SeekOrigin.Begin);
+
+                    string lastString = null;
 
                     while (!reader.EndOfStream)
                     {
@@ -5022,10 +5101,33 @@ namespace OsEngine.Market.Servers.Tester
                         lastString = curStr;
                     }
 
+                    if (lastString == null)
+                    {
+                        // BUG-0831: no last record established — the old fallback "last row = first row"
+                        // hid it; reject the file with a log line instead
+                        SendLogMessage(OsLocalization.ConvertToLocString(
+                            "Eng:The last record was not found in the file. The file is rejected_Ru:Последняя запись в файле не найдена. Файл отклонён_")
+                            + " " + files[i], LogMessageType.System);
+                        security.Remove(security[security.Count - 1]);
+                        continue;
+                    }
+
                     Candle candle3 = new Candle();
                     candle3.SetCandleFromString(lastString);
                     security[security.Count - 1].TimeEnd = candle3.TimeStart;
                     security[security.Count - 1].Security.Expiration = candle3.TimeStart;
+
+                    // BUG-0831: records in descending order make TimeEnd earlier than TimeStart;
+                    // such a period silently delivers nothing, the file is not data in this shape
+                    if (security[security.Count - 1].TimeEnd < security[security.Count - 1].TimeStart)
+                    {
+                        SendLogMessage(OsLocalization.ConvertToLocString(
+                            "Eng:The file records go in descending time. TimeEnd is before TimeStart. The file is rejected_Ru:Записи в файле идут в порядке убывания времени. TimeEnd раньше TimeStart. Файл отклонён_")
+                            + " " + files[i], LogMessageType.System);
+                        security.Remove(security[security.Count - 1]);
+                        continue;
+                    }
+
                     continue;
                 }
                 catch (Exception)
@@ -5147,7 +5249,9 @@ namespace OsEngine.Market.Servers.Tester
                 // ticks ver.2 / тики 2 вар: 20151006,040529,3010,5,Buy/Sell/Unknown
 
                 string firstRowInFile = reader.ReadLine();
-                string lastString2 = firstRowInFile;
+                // BUG-0831 (symmetric, preventive): no "last row = first row" fallback;
+                // the last record must be established by the reads below or the file is rejected
+                string lastString2 = null;
 
                 if (string.IsNullOrEmpty(firstRowInFile))
                 {
@@ -5165,6 +5269,11 @@ namespace OsEngine.Market.Servers.Tester
 
                     security[security.Count - 1].TimeStart = trade.Time;
                     security[security.Count - 1].DataType = SecurityTesterDataType.Tick;
+
+                    // BUG-0831 (symmetric): rewind to the file start so the reads below track the last
+                    // record for every file size, including files shorter than the price-step loop
+                    reader.DiscardBufferedData();
+                    reader.BaseStream.Seek(0, SeekOrigin.Begin);
 
                     // price step / шаг цены
 
@@ -5294,10 +5403,33 @@ namespace OsEngine.Market.Servers.Tester
                         lastString2 = lastRowInFile;
                     }
 
+                    if (lastString2 == null)
+                    {
+                        // BUG-0831 (symmetric): same rule as the candle loader — no last record
+                        // established means reject with a log, not a silent first-row fallback
+                        SendLogMessage(OsLocalization.ConvertToLocString(
+                            "Eng:The last record was not found in the file. The file is rejected_Ru:Последняя запись в файле не найдена. Файл отклонён_")
+                            + " " + files[i], LogMessageType.System);
+                        security.Remove(security[security.Count - 1]);
+                        reader.Close();
+                        continue;
+                    }
+
                     Trade trade2 = new Trade();
                     trade2.SetTradeFromString(lastString2);
                     security[security.Count - 1].TimeEnd = trade2.Time;
                     security[security.Count - 1].Security.Expiration = trade2.Time;
+
+                    // BUG-0831 (symmetric): descending records make an empty period, reject as candles do
+                    if (trade2.Time < security[security.Count - 1].TimeStart)
+                    {
+                        SendLogMessage(OsLocalization.ConvertToLocString(
+                            "Eng:The file records go in descending time. TimeEnd is before TimeStart. The file is rejected_Ru:Записи в файле идут в порядке убывания времени. TimeEnd раньше TimeStart. Файл отклонён_")
+                            + " " + files[i], LogMessageType.System);
+                        security.Remove(security[security.Count - 1]);
+                        reader.Close();
+                        continue;
+                    }
                 }
                 catch (Exception)
                 {
@@ -6815,10 +6947,19 @@ namespace OsEngine.Market.Servers.Tester
 
         private void CheckCandles(DateTime now)
         {
-            if (_reader == null || _reader.EndOfStream)
+            // BUG-0831: the rewind at EndOfStream replayed the finished file from the start on every
+            // later tick of a run whose data ended before the period; the run below then read the
+            // first records again as fresh ones. A repeat run re-creates the reader in Clear()
+            if (_reader == null)
             {
                 _reader = new StreamReader(FileAddress);
             }
+
+            if (DataExhausted)
+            {
+                return;
+            }
+
             if (now > TimeEnd ||
                 now < TimeStart)
             {
@@ -6896,8 +7037,20 @@ namespace OsEngine.Market.Servers.Tester
             while (LastCandle == null ||
                 LastCandle.TimeStart < now)
             {
+                // BUG-0831: the file ended ahead of the period: ReadLine returns null and
+                // SetCandleFromString(null) threw an NRE that the worker thread logged as a critical
+                // error, then the gate suppressed everything else. Data exhausted is a state now,
+                // not a crash: the flag stops the run via LoadNextData
+                string nextRow = _reader.ReadLine();
+
+                if (string.IsNullOrEmpty(nextRow))
+                {
+                    MarkDataExhausted();
+                    return;
+                }
+
                 LastCandle = new Candle();
-                LastCandle.SetCandleFromString(_reader.ReadLine());
+                LastCandle.SetCandleFromString(nextRow);
             }
 
             if (LastCandle.TimeStart <= now)
@@ -7795,6 +7948,24 @@ namespace OsEngine.Market.Servers.Tester
 
         private StreamReader _reader;
 
+        // BUG-0831: the candle file reached EOF while the test period was still running.
+        // The flag replaces the NRE-on-null data feed and lets LoadNextData stop the run
+        // as finished instead of spinning silently
+        public bool DataExhausted;
+
+        private void MarkDataExhausted()
+        {
+            if (DataExhausted)
+            {
+                return;
+            }
+
+            DataExhausted = true;
+
+            SendLogMessage(OsLocalization.ConvertToLocString(
+                "Eng:The data file is exhausted for_Ru:Данные файла исчерпаны для_") + Security.Name);
+        }
+
         private DealsStream _dealsStream;
 
         private DataBinaryReader _binaryReaderMarketDepth;
@@ -7811,6 +7982,7 @@ namespace OsEngine.Market.Servers.Tester
                 _dealsStream = null;
                 LastDateTime = DateTime.MinValue;
                 LastCandle = null;
+                DataExhausted = false;
                 CurrentStreamType = "";
                 _currentFileDate = DateTime.MinValue;
                 LastTrade = null;
