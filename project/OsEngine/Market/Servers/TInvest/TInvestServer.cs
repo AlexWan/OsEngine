@@ -7406,13 +7406,15 @@ namespace OsEngine.Market.Servers.TInvest
                 return OrderStateType.None;
             }
 
-            // Снимок биржевого номера на входе: по нему строится запрос и по нему сверяется ответ (BUG-0802).
-            // Живое order.NumberMarket гонит с перестановкой :6995 в ChangeOrderPrice — на живом поле была бы самоотверка легитимного ответа
-            string brokerOrderIdSnapshot = order.NumberMarket;
             lock (_rageGateOrdersLocker)
             {
                 _rateGateOrders.WaitToProceed();
             }
+
+            // Снимок биржевого номера после rate-gate: по нему строится запрос и по нему сверяется ответ (BUG-0802, review-013 minor).
+            // До ожидания брать было поздно: живой order.NumberMarket гонит с перестановкой :6995 в ChangeOrderPrice,
+            // а сверка со значением «до ожидания» давала бы ложный mismatch при легитимной перестановке за время ожидания
+            string brokerOrderIdSnapshot = order.NumberMarket;
 
             try
             {
@@ -7479,16 +7481,38 @@ namespace OsEngine.Market.Servers.TInvest
                     return OrderStateType.None;
                 }
 
+                // BUG-0802/bug-0801 (review-20261201-013): маппинг из ответа создаётся только здесь,
+                // только после пройденного гейда идентичности (state.OrderId == снимок доказал ответ на наш запрос)
+                // и только для заявки с живым NumberUser — это единственный канал восстановления сохранённых
+                // активных заявок хаба (active_orders.db) после рестарта процесса. Без NumberGen.
+                bool mappingRecreated = false;
+                bool mappingUnknown = false;
                 lock (_orderNumbersLocker)
                 {
-                    // BUG-0802/bug-0801 п.4: маппинг из ответа не создаём, безусловно.
-                    // Ключ мог исчезнуть в зазоре после гейда идентичности — тоже None без применения состояния
-                    if (!_orderNumbers.TryGetValue(state.OrderRequestId, out int numberUserFromMap))
+                    if (_orderNumbers.TryGetValue(state.OrderRequestId, out int numberUserFromMap))
                     {
-                        SendLogMessage($"DIAG|b0802 site=refetch. Order state response with unknown OrderRequestId, not applied. NumberUser: {order.NumberUser}, source: {source}", LogMessageType.System);
-                        return OrderStateType.None;
+                        newOrder.NumberUser = numberUserFromMap;
                     }
-                    newOrder.NumberUser = numberUserFromMap;
+                    else if (order.NumberUser != 0)
+                    {
+                        _orderNumbers.Add(state.OrderRequestId, order.NumberUser);
+                        newOrder.NumberUser = order.NumberUser;
+                        mappingRecreated = true;
+                    }
+                    else
+                    {
+                        mappingUnknown = true;
+                    }
+                }
+                if (mappingUnknown)
+                {
+                    // Ответ, не приписываемый ни одной нашей заявке (NumberUser == 0): None, маппинг не создаём
+                    SendLogMessage($"DIAG|b0802 site=refetch. Order state response with unknown OrderRequestId, not applied. NumberUser: {order.NumberUser}, source: {source}", LogMessageType.System);
+                    return OrderStateType.None;
+                }
+                if (mappingRecreated)
+                {
+                    SendLogMessage($"DIAG|b0802 site=refetch. Mapping recreated from identity-confirmed response. NumberUser: {order.NumberUser}, source: {source}", LogMessageType.System);
                 }
 
                 newOrder.NumberMarket = state.OrderId;
