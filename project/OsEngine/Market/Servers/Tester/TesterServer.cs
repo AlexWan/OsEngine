@@ -6976,6 +6976,8 @@ namespace OsEngine.Market.Servers.Tester
                 lastTradesSeries.Add(new Trade()
                 {
                     Price = LastCandle.Open,
+                    BarLow = LastCandle.Low,
+                    BarHigh = LastCandle.High,
                     Volume = 1,
                     Side = Side.Sell,
                     Time = LastCandle.TimeStart,
@@ -6987,6 +6989,8 @@ namespace OsEngine.Market.Servers.Tester
                 lastTradesSeries.Add(new Trade()
                 {
                     Price = LastCandle.High,
+                    BarLow = LastCandle.Low,
+                    BarHigh = LastCandle.High,
                     Volume = 1,
                     Side = Side.Buy,
                     Time = LastCandle.TimeStart,
@@ -6998,6 +7002,8 @@ namespace OsEngine.Market.Servers.Tester
                 lastTradesSeries.Add(new Trade()
                 {
                     Price = LastCandle.Low,
+                    BarLow = LastCandle.Low,
+                    BarHigh = LastCandle.High,
                     Volume = 1,
                     Side = Side.Sell,
                     Time = LastCandle.TimeStart,
@@ -7009,6 +7015,8 @@ namespace OsEngine.Market.Servers.Tester
                 lastTradesSeries.Add(new Trade()
                 {
                     Price = LastCandle.Close,
+                    BarLow = LastCandle.Low,
+                    BarHigh = LastCandle.High,
                     Volume = 1,
                     Side = Side.Sell,
                     Time = LastCandle.TimeStart,
@@ -7054,6 +7062,8 @@ namespace OsEngine.Market.Servers.Tester
                 lastTradesSeries.Add(new Trade()
                 {
                     Price = LastCandle.Open,
+                    BarLow = LastCandle.Low,
+                    BarHigh = LastCandle.High,
                     Volume = 1,
                     Side = Side.Sell,
                     Time = LastCandle.TimeStart,
@@ -7065,6 +7075,8 @@ namespace OsEngine.Market.Servers.Tester
                 lastTradesSeries.Add(new Trade()
                 {
                     Price = LastCandle.High,
+                    BarLow = LastCandle.Low,
+                    BarHigh = LastCandle.High,
                     Volume = 1,
                     Side = Side.Buy,
                     Time = LastCandle.TimeStart,
@@ -7076,6 +7088,8 @@ namespace OsEngine.Market.Servers.Tester
                 lastTradesSeries.Add(new Trade()
                 {
                     Price = LastCandle.Low,
+                    BarLow = LastCandle.Low,
+                    BarHigh = LastCandle.High,
                     Volume = 1,
                     Side = Side.Sell,
                     Time = LastCandle.TimeStart,
@@ -7087,6 +7101,8 @@ namespace OsEngine.Market.Servers.Tester
                 lastTradesSeries.Add(new Trade()
                 {
                     Price = LastCandle.Close,
+                    BarLow = LastCandle.Low,
+                    BarHigh = LastCandle.High,
                     Volume = 1,
                     Side = Side.Sell,
                     Time = LastCandle.TimeStart,

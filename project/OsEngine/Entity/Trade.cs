@@ -96,6 +96,16 @@ namespace OsEngine.Entity
         /// </summary>
         public decimal AsksVolume;
 
+        /// <summary>
+        /// Tester only. Low of the candle that generated this synthetic OHLC trade. 0 = not set. Not serialized
+        /// </summary>
+        public decimal BarLow;
+
+        /// <summary>
+        /// Tester only. High of the candle that generated this synthetic OHLC trade. 0 = not set. Not serialized
+        /// </summary>
+        public decimal BarHigh;
+
         // //saving / loading ticks
         
         /// <summary>

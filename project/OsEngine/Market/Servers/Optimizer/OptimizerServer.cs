@@ -3716,6 +3716,8 @@ namespace OsEngine.Market.Servers.Optimizer
                 array[0] = (new Trade()
                 {
                     Price = LastCandle.Open,
+                    BarLow = LastCandle.Low,
+                    BarHigh = LastCandle.High,
                     Volume = 1,
                     Side = Side.Sell,
                     Time = LastCandle.TimeStart,
@@ -3727,6 +3729,8 @@ namespace OsEngine.Market.Servers.Optimizer
                 array[1] = (new Trade()
                 {
                     Price = LastCandle.High,
+                    BarLow = LastCandle.Low,
+                    BarHigh = LastCandle.High,
                     Volume = 1,
                     Side = Side.Buy,
                     Time = LastCandle.TimeStart,
@@ -3738,6 +3742,8 @@ namespace OsEngine.Market.Servers.Optimizer
                 array[2] = (new Trade()
                 {
                     Price = LastCandle.Low,
+                    BarLow = LastCandle.Low,
+                    BarHigh = LastCandle.High,
                     Volume = 1,
                     Side = Side.Sell,
                     Time = LastCandle.TimeStart,
@@ -3749,6 +3755,8 @@ namespace OsEngine.Market.Servers.Optimizer
                 array[3] = (new Trade()
                 {
                     Price = LastCandle.Close,
+                    BarLow = LastCandle.Low,
+                    BarHigh = LastCandle.High,
                     Volume = 1,
                     Side = Side.Sell,
                     Time = LastCandle.TimeStart,
@@ -3796,6 +3804,8 @@ namespace OsEngine.Market.Servers.Optimizer
                 array[0] = (new Trade()
                 {
                     Price = LastCandle.Open,
+                    BarLow = LastCandle.Low,
+                    BarHigh = LastCandle.High,
                     Volume = 1,
                     Side = Side.Sell,
                     Time = LastCandle.TimeStart,
@@ -3807,6 +3817,8 @@ namespace OsEngine.Market.Servers.Optimizer
                 array[1] = (new Trade()
                 {
                     Price = LastCandle.High,
+                    BarLow = LastCandle.Low,
+                    BarHigh = LastCandle.High,
                     Volume = 1,
                     Side = Side.Buy,
                     Time = LastCandle.TimeStart,
@@ -3818,6 +3830,8 @@ namespace OsEngine.Market.Servers.Optimizer
                 array[2] = (new Trade()
                 {
                     Price = LastCandle.Low,
+                    BarLow = LastCandle.Low,
+                    BarHigh = LastCandle.High,
                     Volume = 1,
                     Side = Side.Sell,
                     Time = LastCandle.TimeStart,
@@ -3829,6 +3843,8 @@ namespace OsEngine.Market.Servers.Optimizer
                 array[3] = (new Trade()
                 {
                     Price = LastCandle.Close,
+                    BarLow = LastCandle.Low,
+                    BarHigh = LastCandle.High,
                     Volume = 1,
                     Side = Side.Sell,
                     Time = LastCandle.TimeStart,

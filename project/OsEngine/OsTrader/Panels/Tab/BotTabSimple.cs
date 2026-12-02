@@ -7133,6 +7133,20 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         private bool CheckStop(Position position, decimal lastTrade)
         {
+            return CheckStop(position, lastTrade, lastTrade, lastTrade);
+        }
+
+        /// <summary>
+        /// Check if the trade has a stop or profit. Candle-mode activation: stop and profit lines are
+        /// matched against the candle range barLow/barHigh instead of a single price, because the tick
+        /// order inside a synthetic bar is unknown and guessing it diverges from live on gap bars.
+        /// A bar touching both lines activates the stop (conservative outcome). Pass the same price
+        /// as barLow and barHigh for tick semantics: conditions are identical to the single-price case.
+        /// Manual support settings are read null-safe: Dispose can null them while activation runs on
+        /// a background thread, and a lost activation would leave the position unprotected
+        /// </summary>
+        private bool CheckStop(Position position, decimal lastTrade, decimal barLow, decimal barHigh)
+        {
             try
             {
                 if (!position.StopOrderIsActive && !position.ProfitOrderIsActive)
@@ -7156,8 +7170,17 @@ namespace OsEngine.OsTrader.Panels.Tab
                 {
 
                     if (position.Direction == Side.Buy &&
-                        position.StopOrderRedLine >= lastTrade)
+                        position.StopOrderRedLine >= barLow)
                     {
+                        if (barLow != barHigh)
+                        {
+                            SetNewLogMessage(
+                                "StopActivateInCandleRange. Position: " + position.Number +
+                                ". Bar Low: " + barLow + ". Bar High: " + barHigh +
+                                ". Line: Stop " + position.Direction,
+                                LogMessageType.System);
+                        }
+
                         position.ProfitOrderIsActive = false;
                         position.StopOrderIsActive = false;
 
@@ -7180,11 +7203,11 @@ namespace OsEngine.OsTrader.Panels.Tab
                         {
                             if (position.StopIsMarket == false)
                             {
-                                CloseDeal(position, OrderPriceType.Limit, position.StopOrderPrice, ManualPositionSupport.SecondToClose, true, true);
+                                CloseDeal(position, OrderPriceType.Limit, position.StopOrderPrice, ManualPositionSupport?.SecondToClose ?? TimeSpan.Zero, true, true);
                             }
                             else
                             {
-                                CloseDeal(position, OrderPriceType.Market, position.StopOrderPrice, ManualPositionSupport.SecondToClose, true, true);
+                                CloseDeal(position, OrderPriceType.Market, position.StopOrderPrice, ManualPositionSupport?.SecondToClose ?? TimeSpan.Zero, true, true);
                             }
                         }
 
@@ -7193,8 +7216,17 @@ namespace OsEngine.OsTrader.Panels.Tab
                     }
 
                     if (position.Direction == Side.Sell &&
-                        position.StopOrderRedLine <= lastTrade)
+                        position.StopOrderRedLine <= barHigh)
                     {
+                        if (barLow != barHigh)
+                        {
+                            SetNewLogMessage(
+                                "StopActivateInCandleRange. Position: " + position.Number +
+                                ". Bar Low: " + barLow + ". Bar High: " + barHigh +
+                                ". Line: Stop " + position.Direction,
+                                LogMessageType.System);
+                        }
+
                         position.StopOrderIsActive = false;
                         position.ProfitOrderIsActive = false;
 
@@ -7217,11 +7249,11 @@ namespace OsEngine.OsTrader.Panels.Tab
                         {
                             if (position.StopIsMarket == false)
                             {
-                                CloseDeal(position, OrderPriceType.Limit, position.StopOrderPrice, ManualPositionSupport.SecondToClose, true, true);
+                                CloseDeal(position, OrderPriceType.Limit, position.StopOrderPrice, ManualPositionSupport?.SecondToClose ?? TimeSpan.Zero, true, true);
                             }
                             else
                             {
-                                CloseDeal(position, OrderPriceType.Market, position.StopOrderPrice, ManualPositionSupport.SecondToClose, true, true);
+                                CloseDeal(position, OrderPriceType.Market, position.StopOrderPrice, ManualPositionSupport?.SecondToClose ?? TimeSpan.Zero, true, true);
                             }
                         }
 
@@ -7233,7 +7265,7 @@ namespace OsEngine.OsTrader.Panels.Tab
                 if (position.ProfitOrderIsActive)
                 {
                     if (position.Direction == Side.Buy &&
-                        position.ProfitOrderRedLine <= lastTrade)
+                        position.ProfitOrderRedLine <= barHigh)
                     {
                         position.StopOrderIsActive = false;
                         position.ProfitOrderIsActive = false;
@@ -7257,11 +7289,11 @@ namespace OsEngine.OsTrader.Panels.Tab
                         {
                             if (position.ProfitIsMarket == false)
                             {
-                                CloseDeal(position, OrderPriceType.Limit, position.ProfitOrderPrice, ManualPositionSupport.SecondToClose, true, true);
+                                CloseDeal(position, OrderPriceType.Limit, position.ProfitOrderPrice, ManualPositionSupport?.SecondToClose ?? TimeSpan.Zero, true, true);
                             }
                             else
                             {
-                                CloseDeal(position, OrderPriceType.Market, position.ProfitOrderPrice, ManualPositionSupport.SecondToClose, true, true);
+                                CloseDeal(position, OrderPriceType.Market, position.ProfitOrderPrice, ManualPositionSupport?.SecondToClose ?? TimeSpan.Zero, true, true);
                             }
                         }
 
@@ -7270,7 +7302,7 @@ namespace OsEngine.OsTrader.Panels.Tab
                     }
 
                     if (position.Direction == Side.Sell &&
-                        position.ProfitOrderRedLine >= lastTrade)
+                        position.ProfitOrderRedLine >= barLow)
                     {
                         position.StopOrderIsActive = false;
                         position.ProfitOrderIsActive = false;
@@ -7294,11 +7326,11 @@ namespace OsEngine.OsTrader.Panels.Tab
                         {
                             if (position.ProfitIsMarket == false)
                             {
-                                CloseDeal(position, OrderPriceType.Limit, position.ProfitOrderPrice, ManualPositionSupport.SecondToClose, true, true);
+                                CloseDeal(position, OrderPriceType.Limit, position.ProfitOrderPrice, ManualPositionSupport?.SecondToClose ?? TimeSpan.Zero, true, true);
                             }
                             else
                             {
-                                CloseDeal(position, OrderPriceType.Market, position.ProfitOrderPrice, ManualPositionSupport.SecondToClose, true, true);
+                                CloseDeal(position, OrderPriceType.Market, position.ProfitOrderPrice, ManualPositionSupport?.SecondToClose ?? TimeSpan.Zero, true, true);
                             }
                         }
 
@@ -8435,7 +8467,23 @@ namespace OsEngine.OsTrader.Panels.Tab
                         continue;
                     }
 
-                    if (CheckStop(pos, trade.Price))
+                    // Range activation only for synthetic candle ticks holding a sane bar range.
+                    // Real ticks, glass and live carry no range -> single-price semantics unchanged
+                    bool stopActivated;
+
+                    if (trade.BarLow > 0 &&
+                        trade.BarHigh >= trade.BarLow &&
+                        trade.BarLow <= trade.Price &&
+                        trade.Price <= trade.BarHigh)
+                    {
+                        stopActivated = CheckStop(pos, trade.Price, trade.BarLow, trade.BarHigh);
+                    }
+                    else
+                    {
+                        stopActivated = CheckStop(pos, trade.Price);
+                    }
+
+                    if (stopActivated)
                     {
                         if (StartProgram != StartProgram.IsOsTrader)
                         {
