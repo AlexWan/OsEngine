@@ -126,9 +126,10 @@ namespace OsEngine.Market.Servers.FinamGrpc
         // через _quoteServer. Публичный контракт карточки bug-0470 закреплён за этим типом.
 
         // Серверный лимит символов на стрим публичных котировок: протокол его не описывает, сервер
-        // отвечает InvalidArgument «Maximum number of symbols exceeded». Значение — черновик трекера
-        // #135, пинится diag-прогоном BUG-0470; менять — только по факту прогона.
-        internal const int QuoteMaxSymbolsPerStream = 20;
+        // отвечает InvalidArgument «Maximum number of symbols exceeded». Значение запинновано живым
+        // diag-прогоном BUG-0470-diag-01 (15 принимается, 16 отклоняется, оба класса инструментов);
+        // черновик трекера #135 (20) отменён. Менять — только по факту нового прогона.
+        internal const int QuoteMaxSymbolsPerStream = 15;
 
         // Предписание ОдБ: фатал куска — максимум 3 попытки, затем halving-деградация либо сдача.
         internal const int QuoteFatalAttemptsLimit = 3;
@@ -275,16 +276,6 @@ namespace OsEngine.Market.Servers.FinamGrpc
             {
                 _quoteFatalAttempts.Clear();
                 _quoteSurrendered.Clear();
-                _quoteChunkHalving.Clear();
-            }
-        }
-
-        // Предписание P1: при смене набора символов партиция пересобирается, защита детей
-        // халвинга предыдущей партиции снимается.
-        internal void ClearQuoteHalvingProtection()
-        {
-            lock (QuoteFatalLocker)
-            {
                 _quoteChunkHalving.Clear();
             }
         }
@@ -3830,12 +3821,6 @@ namespace OsEngine.Market.Servers.FinamGrpc
                     {
                         return;
                     }
-                }
-                else
-                {
-                    // дети халвинга защищают предыдущую партицию; при смене набора символов
-                    // их куски пересобираются заново, защита снимается
-                    _quoteServer.ClearQuoteHalvingProtection();
                 }
 
                 StopObsoleteQuoteStreams(new HashSet<string>(chunkKeys, StringComparer.Ordinal));
