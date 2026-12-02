@@ -52,6 +52,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
             ServerNum = uniqueId;
 
             _realization = new FinamGrpcServerRealization(uniqueId);
+            _realization._quoteServer = this;
             ServerRealization = _realization;
 
             CreateParameterPassword(OsLocalization.Market.ServerParamToken, "");
@@ -118,6 +119,187 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 ServerMaster.SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
+
+        #region Quote chunk contract (BUG-0470)
+
+        // Память фаталов котировочных кусков живёт на сервере: сервер-реализация дёргает её
+        // через _quoteServer. Публичный контракт карточки bug-0470 закреплён за этим типом.
+
+        // Серверный лимит символов на стрим публичных котировок: протокол его не описывает, сервер
+        // отвечает InvalidArgument «Maximum number of symbols exceeded». Значение — черновик трекера
+        // #135, пинится diag-прогоном BUG-0470; менять — только по факту прогона.
+        internal const int QuoteMaxSymbolsPerStream = 20;
+
+        // Предписание ОдБ: фатал куска — максимум 3 попытки, затем halving-деградация либо сдача.
+        internal const int QuoteFatalAttemptsLimit = 3;
+
+        // Ключ котировочного куска: «<идентификатор>;СИМВОЛ;...». Первый сегмент — метка куска,
+        // остальные — символы; легаси-ключ «quotes» без символов означает весь desired-список.
+        internal static List<string> PartitionQuoteSymbols(List<string> symbols, int maxSymbolsPerChunk)
+        {
+            List<string> chunks = new List<string>();
+
+            if (symbols == null || symbols.Count == 0)
+            {
+                return chunks;
+            }
+
+            int size = Math.Max(1, maxSymbolsPerChunk);
+
+            for (int start = 0; start < symbols.Count; start += size)
+            {
+                chunks.Add("Q" + chunks.Count + ";" + string.Join(";", symbols.GetRange(start, Math.Min(size, symbols.Count - start))));
+            }
+
+            return chunks;
+        }
+
+        internal static List<string> ResolveQuoteChunk(string key)
+        {
+            List<string> symbols = new List<string>();
+
+            if (string.IsNullOrEmpty(key))
+            {
+                return symbols;
+            }
+
+            string[] parts = key.Split(';');
+
+            for (int i = 1; i < parts.Length; i++)
+            {
+                if (parts[i].Length > 0)
+                {
+                    symbols.Add(parts[i]);
+                }
+            }
+
+            return symbols;
+        }
+
+        // Локгер состояний фаталов отдельный: мутации идут и из читателя, и из супервизора,
+        // а StopStream по предписанию рецензии вызывается вне _streamLocker.
+        private object _quoteFatalLocker = new object();
+
+        private object QuoteFatalLocker
+        {
+            get
+            {
+                object locker = _quoteFatalLocker;
+
+                if (locker == null)
+                {
+                    locker = new object();
+                    _quoteFatalLocker = locker;
+                }
+
+                return locker;
+            }
+        }
+
+        private readonly Dictionary<string, int> _quoteFatalAttempts = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        private readonly HashSet<string> _quoteSurrendered = new HashSet<string>(StringComparer.Ordinal);
+
+        private readonly HashSet<string> _quoteChunkHalving = new HashSet<string>(StringComparer.Ordinal);
+
+        internal int RegisterQuoteFatal(string chunkKey)
+        {
+            lock (QuoteFatalLocker)
+            {
+                int attempts;
+                _quoteFatalAttempts.TryGetValue(chunkKey, out attempts);
+                attempts++;
+                _quoteFatalAttempts[chunkKey] = attempts;
+
+                if (attempts >= QuoteFatalAttemptsLimit)
+                {
+                    _quoteSurrendered.Add(chunkKey);
+                }
+
+                return attempts;
+            }
+        }
+
+        // Импл-долг 1: сданный кусок и его дети-халвинга = «удовлетворён» в проверке живости,
+        // иначе ресинк бесконечно зовёт их перезапуск.
+        internal bool QuoteChunksSatisfied(string key)
+        {
+            lock (QuoteFatalLocker)
+            {
+                return _quoteSurrendered.Contains(key) || _quoteChunkHalving.Contains(key);
+            }
+        }
+
+        internal bool IsQuoteHalvingChild(string key)
+        {
+            lock (QuoteFatalLocker)
+            {
+                return _quoteChunkHalving.Contains(key);
+            }
+        }
+
+        // Halving-деградация: обе половины — отдельные лизинги с собственным lifecycle,
+        // родитель вносится в память сдачи, чтобы партиция не ретраила его на каждом ресинке
+        // (предписание P1). Одиночный символ делить нечего — false, кусок сдаётся целиком.
+        internal bool TryGetQuoteHalvingKeys(string key, out string left, out string right)
+        {
+            left = "";
+            right = "";
+
+            List<string> symbols = ResolveQuoteChunk(key);
+
+            if (symbols.Count < 2)
+            {
+                return false;
+            }
+
+            string prefix = key.Split(';')[0] + "/H";
+            int middle = symbols.Count / 2;
+
+            left = prefix + "1;" + string.Join(";", symbols.GetRange(0, middle));
+            right = prefix + "2;" + string.Join(";", symbols.GetRange(middle, symbols.Count - middle));
+
+            lock (QuoteFatalLocker)
+            {
+                _quoteSurrendered.Add(key);
+                _quoteChunkHalving.Add(left);
+                _quoteChunkHalving.Add(right);
+            }
+
+            return true;
+        }
+
+        internal void ResetQuoteFatalState()
+        {
+            lock (QuoteFatalLocker)
+            {
+                _quoteFatalAttempts.Clear();
+                _quoteSurrendered.Clear();
+                _quoteChunkHalving.Clear();
+            }
+        }
+
+        // Предписание P1: при смене набора символов партиция пересобирается, защита детей
+        // халвинга предыдущей партиции снимается.
+        internal void ClearQuoteHalvingProtection()
+        {
+            lock (QuoteFatalLocker)
+            {
+                _quoteChunkHalving.Clear();
+            }
+        }
+
+        // Первое сообщение куска = попытка удалась: счётчик фаталов обнуляется (лимит 3 — это
+        // подряд идущие провалы). Память сдачи при этом живёт до реконнекта.
+        internal void ClearQuoteChunkAttempt(string chunkKey)
+        {
+            lock (QuoteFatalLocker)
+            {
+                _quoteFatalAttempts.Remove(chunkKey);
+            }
+        }
+
+        #endregion
     }
 
     public class FinamGrpcServerRealization : IServerRealization
@@ -376,6 +558,9 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 _quoteActiveSignature = null;
             }
 
+            // реконнект: память сдачи котировочных кусков и счётчики фаталов обнуляются (BUG-0470)
+            _quoteServer.ResetQuoteFatalState();
+
             lock (_reconciliationLocker)
             {
                 _reconciliationQueue.Clear();
@@ -493,6 +678,10 @@ namespace OsEngine.Market.Servers.FinamGrpc
         public ServerType ServerType => ServerType.FinamGrpc;
 
         public ServerConnectStatus ServerStatus { get; set; } = ServerConnectStatus.Disconnect;
+
+        // Память фаталов котировочных кусков живёт на сервере (внешнем типе контракта);
+        // процедуры работы с кусками дёргают её через эту ссылку (BUG-0470)
+        internal FinamGrpcServer _quoteServer;
 
         public DateTime ServerTime { get; set; }
 
@@ -2742,12 +2931,20 @@ namespace OsEngine.Market.Servers.FinamGrpc
                         }
                         else if (kind == FinamStreamKind.Quote)
                         {
-                            List<string> quoteSymbols = GetQuoteDesiredSymbols();
+                            // подмножество куска по ключу; легаси-ключ без символов — весь desired-список
+                            List<string> quoteSymbols = FinamGrpcServer.ResolveQuoteChunk(key);
+
+                            if (quoteSymbols.Count == 0)
+                            {
+                                quoteSymbols = GetQuoteDesiredSymbols();
+                            }
 
                             if (quoteSymbols.Count == 0)
                             {
                                 throw new InvalidOperationException("Finam quote stream has no symbols to subscribe.");
                             }
+
+                            SendLogMessage("Finam [FX0470] quote-open chunk=" + key + " symbols=" + quoteSymbols.Count, LogMessageType.System);
 
                             SubscribeQuoteRequest quoteRequest = new SubscribeQuoteRequest();
                             quoteRequest.Symbols.AddRange(quoteSymbols);
@@ -2803,6 +3000,15 @@ namespace OsEngine.Market.Servers.FinamGrpc
             }
             catch (Exception error)
             {
+                // статус сохраняем для супервизор-пути сдачи котировочного куска (он читает сразу после false)
+
+                RpcException rpc = error as RpcException;
+
+                if (kind == FinamStreamKind.Quote)
+                {
+                    _lastQuoteChunkOpenError = rpc != null ? rpc.StatusCode + ": " + rpc.Message : error.GetType().Name + ": " + error.Message;
+                }
+
                 SendLogMessage(error.ToString(), LogMessageType.Error);
 
                 lock (_streamLocker)
@@ -2906,6 +3112,14 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
             if (started == false)
             {
+                if (lease.Kind == FinamStreamKind.Quote)
+                {
+                    // предписание P2: ретрай только своего куска retry-лизингом супервизора,
+                    // без касания глобальной сигнатуры и без общего ресабмита
+                    ProcessQuoteChunkFailure(lease.Key, _lastQuoteChunkOpenError ?? "restart failed");
+                    return;
+                }
+
                 FinamStreamLease retry = CreateRetryLease(lease);
 
                 if (retry == null)
@@ -3012,11 +3226,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
             if (lease.Kind == FinamStreamKind.Quote)
             {
-                lock (_streamLocker)
-                {
-                    _quoteActiveSignature = null;
-                }
-
+                // фатал в потоке котировок — та же гейд-процедура куска, статус в тексте причины
+                ProcessQuoteChunkFailure(lease.Key, reason);
                 return;
             }
 
@@ -3550,8 +3761,6 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
         #region Quote stream (L1, volumes, option greeks)
 
-        private const string QuoteStreamKey = "quotes";
-
         private bool _quoteSyncDirty;
 
         private DateTime _quoteSyncNotBefore = DateTime.MinValue;
@@ -3587,6 +3796,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
                 List<string> symbols = GetQuoteDesiredSymbols();
                 string signature = string.Join(";", symbols);
+                List<string> chunkKeys = FinamGrpcServer.PartitionQuoteSymbols(symbols, FinamGrpcServer.QuoteMaxSymbolsPerStream);
+                bool signatureChanged;
 
                 lock (_streamLocker)
                 {
@@ -3595,34 +3806,43 @@ namespace OsEngine.Market.Servers.FinamGrpc
                         return;
                     }
 
-                    if (string.Equals(_quoteActiveSignature, signature, StringComparison.Ordinal))
-                    {
-                        FinamStreamLease existing;
-                        string existingId = StreamId(FinamStreamKind.Quote, QuoteStreamKey);
-
-                        if (symbols.Count == 0
-                            || (_streams.TryGetValue(existingId, out existing) && existing.RestartRequested == false))
-                        {
-                            _quoteSyncDirty = false;
-                            return;
-                        }
-                    }
-
                     _quoteSyncDirty = false;
+                    signatureChanged = string.Equals(_quoteActiveSignature, signature, StringComparison.Ordinal) == false;
                     _quoteActiveSignature = signature;
                 }
 
-                StopStream(FinamStreamKind.Quote, QuoteStreamKey);
-
-                if (symbols.Count > 0 && StartStream(FinamStreamKind.Quote, QuoteStreamKey, null, null) == false)
+                if (signatureChanged == false)
                 {
-                    // не удалось открыть — пробуем ещё раз с паузой, не роняя сервер
-                    lock (_streamLocker)
+                    // предписание P2: при неизменном наборе символов неудачный кусок ретраится своим
+                    // retry-лизингом — полный ресабмит не запускаем, сигнатуру не трогаем
+                    bool allChunksAccountedFor = true;
+
+                    for (int i = 0; i < chunkKeys.Count; i++)
                     {
-                        _quoteActiveSignature = null;
-                        _quoteSyncDirty = true;
-                        _quoteSyncNotBefore = DateTime.UtcNow.AddSeconds(15);
+                        if (_quoteServer.QuoteChunksSatisfied(chunkKeys[i]) == false && QuoteChunkLive(chunkKeys[i]) == false)
+                        {
+                            allChunksAccountedFor = false;
+                            break;
+                        }
                     }
+
+                    if (allChunksAccountedFor)
+                    {
+                        return;
+                    }
+                }
+                else
+                {
+                    // дети халвинга защищают предыдущую партицию; при смене набора символов
+                    // их куски пересобираются заново, защита снимается
+                    _quoteServer.ClearQuoteHalvingProtection();
+                }
+
+                StopObsoleteQuoteStreams(new HashSet<string>(chunkKeys, StringComparer.Ordinal));
+
+                for (int i = 0; i < chunkKeys.Count; i++)
+                {
+                    OpenQuoteChunk(chunkKeys[i]);
                 }
             }
             catch (Exception error)
@@ -3650,6 +3870,165 @@ namespace OsEngine.Market.Servers.FinamGrpc
             return symbols;
         }
 
+        // Текст ошибки открытия котировочного стрима. Предписание P2: фейл открытия куска ретраит
+        // только свой кусок; статус передаётся в супервизор-путь сдачи через это поле
+        // (пишется и читается на супервизор-треде).
+        private string _lastQuoteChunkOpenError;
+
+        private bool QuoteChunkLive(string key)
+        {
+            FinamStreamLease lease;
+
+            lock (_streamLocker)
+            {
+                if (_streams.TryGetValue(StreamId(FinamStreamKind.Quote, key), out lease) == false || lease == null)
+                {
+                    return false;
+                }
+
+                if (lease.Generation != _generation)
+                {
+                    return false;
+                }
+
+                // предписание P3: жив — лизинг текущей генерации без RestartRequested
+                // ИЛИ лизинг в экспоненциальном бэкоффе супервизора
+                return lease.RestartRequested == false || lease.LastMessageUtc > DateTime.UtcNow;
+            }
+        }
+
+        // Единая гейд-процедура провала котировочного куска: счётчик фаталов → бэкофф супервизора,
+        // на лимите — halving-деградация с двумя новыми лизингами либо сдача одиночного символа.
+        // errorText содержит gRPC-статус из пути открытия.
+        private void ProcessQuoteChunkFailure(string chunkKey, string errorText)
+        {
+            int attempt = _quoteServer.RegisterQuoteFatal(chunkKey);
+
+            SendLogMessage("Finam [FX0470] quote-open FAIL chunk=" + chunkKey
+                + " attempt=" + attempt + "/" + FinamGrpcServer.QuoteFatalAttemptsLimit + " error=" + errorText, LogMessageType.Error);
+
+            StopStream(FinamStreamKind.Quote, chunkKey);
+
+            if (attempt < FinamGrpcServer.QuoteFatalAttemptsLimit)
+            {
+                SeedQuoteChunkRetry(chunkKey, attempt);
+                return;
+            }
+
+            string left;
+            string right;
+
+            // halving-деградация: обе половины — отдельные лизинги с собственным lifecycle,
+            // родитель внесён в память сдачи (предписание P1)
+            if (_quoteServer.TryGetQuoteHalvingKeys(chunkKey, out left, out right))
+            {
+                SendLogMessage("Finam [FX0470] quote-halving chunk=" + chunkKey + " -> 2 sub-leases", LogMessageType.System);
+                OpenQuoteChunk(left);
+                OpenQuoteChunk(right);
+            }
+            else
+            {
+                SendLogMessage("Finam [FX0470] quote-surrender chunk=" + chunkKey
+                    + " after " + attempt + " attempts", LogMessageType.Error);
+            }
+        }
+
+        private void OpenQuoteChunk(string chunkKey)
+        {
+            if (_quoteServer.QuoteChunksSatisfied(chunkKey) || QuoteChunkLive(chunkKey))
+            {
+                return;
+            }
+
+            if (StartStream(FinamStreamKind.Quote, chunkKey, null, null) == false)
+            {
+                ProcessQuoteChunkFailure(chunkKey, _lastQuoteChunkOpenError ?? "subscribe open failed");
+            }
+        }
+
+        // Retry-лизинг одного куска с тем же экспоненциальным бэкоффом, что у супервизора:
+        // 5с, 10с, 20с с джиттером. Ресинк его не обгоняет (предписание P3).
+        private void SeedQuoteChunkRetry(string chunkKey, int attempts)
+        {
+            CancellationTokenSource linked;
+
+            lock (_sessionLocker)
+            {
+                if (_rootCancellation == null)
+                {
+                    return;
+                }
+
+                linked = CancellationTokenSource.CreateLinkedTokenSource(_rootCancellation.Token);
+            }
+
+            FinamStreamLease retry = new FinamStreamLease(FinamStreamKind.Quote, chunkKey, _generation, linked);
+            retry.RestartRequested = true;
+            retry.RestartAttempts = attempts;
+            retry.FirstRestartFailureUtc = DateTime.UtcNow;
+
+            double delaySeconds = Math.Min(60, 5 * Math.Pow(2, attempts - 1));
+            delaySeconds *= 0.75 + _jitterRandom.NextDouble() * 0.5;
+            retry.LastMessageUtc = DateTime.UtcNow.AddSeconds(delaySeconds);
+
+            string id = StreamId(FinamStreamKind.Quote, chunkKey);
+
+            lock (_streamLocker)
+            {
+                if (_streams.ContainsKey(id) == false)
+                {
+                    _streams[id] = retry;
+                    SendLogMessage("Finam [FX0470] quote-backoff chunk=" + chunkKey
+                        + " retry in " + delaySeconds.ToString("0") + "s", LogMessageType.System);
+                }
+                else
+                {
+                    linked.Dispose();
+                }
+            }
+
+            _streamWake.Set();
+        }
+
+        // Остановка Quote-лизингов вне новой партиции. Перечисление по Kind лизинга, а не по
+        // префиксу ключа (предписание P3): так захватываются и чанк-ключи, и легаси-ключ.
+        // Дети халвинга не останавливаются — они живут своими лизингами (предписание P1).
+        private void StopObsoleteQuoteStreams(HashSet<string> keepKeys)
+        {
+            List<FinamStreamLease> obsolete = new List<FinamStreamLease>();
+
+            lock (_streamLocker)
+            {
+                List<string> ids = new List<string>();
+
+                foreach (KeyValuePair<string, FinamStreamLease> pair in _streams)
+                {
+                    if (pair.Value.Kind != FinamStreamKind.Quote)
+                    {
+                        continue;
+                    }
+
+                    if (keepKeys.Contains(pair.Value.Key) || _quoteServer.IsQuoteHalvingChild(pair.Value.Key))
+                    {
+                        continue;
+                    }
+
+                    obsolete.Add(pair.Value);
+                    ids.Add(pair.Key);
+                }
+
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    _streams.Remove(ids[i]);
+                }
+            }
+
+            for (int i = 0; i < obsolete.Count; i++)
+            {
+                CleanupLease(obsolete[i]);
+            }
+        }
+
         private async Task ReadQuoteStreamAsync(FinamStreamLease lease, AsyncServerStreamingCall<SubscribeQuoteResponse> call)
         {
             try
@@ -3668,6 +4047,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
                         }
 
                         lease.LastMessageUtc = DateTime.UtcNow;
+                        _quoteServer.ClearQuoteChunkAttempt(lease.Key);
                         SubscribeQuoteResponse response = call.ResponseStream.Current;
 
                         // ошибки приходят внутри потока, без обрыва RPC — логируем один раз на текст
