@@ -38,11 +38,12 @@ namespace OsEngine.Market.Servers.BybitData
 
         private static readonly TimeSpan StaleRunAge = TimeSpan.FromMinutes(60);
 
-        // BUG-0733: every transport wait below is bounded. readonly fields, not consts: the loopback
-        // stall-robot stand overrides them to seconds via reflection (test-only knobs; production caps).
-        private static readonly TimeSpan HttpHeadTimeout = TimeSpan.FromSeconds(30);
-        private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(10);
-        private static readonly TimeSpan GateTimeout = TimeSpan.FromSeconds(30);
+        // BUG-0733: every transport wait below is bounded. Static mutable, NOT readonly: .NET 10 reflection
+        // refuses initonly static fields (FieldAccessException, proven by RED pin P0), and the loopback
+        // stall-robot stand must override these caps to seconds. Production assigns them at type init only.
+        private static TimeSpan HttpHeadTimeout = TimeSpan.FromSeconds(30);
+        private static TimeSpan DownloadTimeout = TimeSpan.FromMinutes(10);
+        private static TimeSpan GateTimeout = TimeSpan.FromSeconds(30);
 
         public BybitDataServerRealization()
         {
