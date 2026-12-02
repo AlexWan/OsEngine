@@ -746,6 +746,17 @@ namespace OsEngine.Market.Servers.TInvest
 
         private readonly object _orderNumbersLocker = new object();
 
+        // BUG-0802: время создания записи маппинга для bounded-сноса (SweepOrderMaps).
+        // Паре _orderNumbers/_orderPrices нужен кап: заявка, вечно приходящая с pseudo-id,
+        // не чистится стрим-гейдом и оседает на весь процесс. Снос старых пар безопасен:
+        // живая заявка возвращается каналом «recreate из identity-confirmed ответа»
+        // на следующем missed-check хаба (пин P8 харнесса BUG-0802, live tr523).
+        private readonly ConcurrentDictionary<string, DateTime> _orderNumberAddedUtc = new ConcurrentDictionary<string, DateTime>();
+
+        private const int OrderMapTrimThreshold = 500;
+
+        private static readonly TimeSpan OrderMapEntryMaxAge = TimeSpan.FromHours(24);
+
         private ConcurrentDictionary<string, decimal> _orderPrices = new ConcurrentDictionary<string, decimal>();
 
         private List<Order> _activeStopOrders = new List<Order>();
@@ -5785,6 +5796,10 @@ namespace OsEngine.Market.Servers.TInvest
                         // ни к какому состоянию, кроме None (его гасит AServer). Пустой/pseudo-id — skip без
                         // терминальной чистки _orderNumbers: маппинг держим до подтверждённого события, хаб
                         // доверит статус missed-check'ом. Ложный терминал опаснее пропуска (пропуск долечивается)
+                        // Re-poll по REST после skip НЕ внедрён сознательно: у GetOrderStateRequest в вендорном
+                        // TInvestApi.dll нет поля OrderNum — ре-полл по событию с пустым OrderId технически
+                        // невозможен, а лишние unary-вызовы через общий rate-gate не дают ответа там, где
+                        // штатный missed-check хаба (AServerOrdersHub, ~5-25 с) делает то же дешевле
                         if ((order.State == OrderStateType.Active || order.State == OrderStateType.Partial
                              || order.State == OrderStateType.Done || order.State == OrderStateType.Fail
                              || order.State == OrderStateType.Cancel)
@@ -5816,6 +5831,7 @@ namespace OsEngine.Market.Servers.TInvest
                             lock (_orderNumbersLocker)
                             {
                                 _orderNumbers.Remove(state.OrderRequestId);
+                                _orderNumberAddedUtc.TryRemove(state.OrderRequestId, out _);
                             }
                         }
 
@@ -6712,7 +6728,9 @@ namespace OsEngine.Market.Servers.TInvest
 
                 lock (_orderNumbersLocker)
                 {
+                    SweepOrderMapsUnderLock();
                     _orderNumbers.Add(orderId, order.NumberUser);
+                    _orderNumberAddedUtc[orderId] = DateTime.UtcNow;
                 }
 
                 _orderPrices[orderId] = order.Price;
@@ -6776,6 +6794,7 @@ namespace OsEngine.Market.Servers.TInvest
                     lock (_orderNumbersLocker)
                     {
                         _orderNumbers.Remove(orderId);
+                        _orderNumberAddedUtc.TryRemove(orderId, out _);
                     }
 
                     _orderPrices.TryRemove(orderId, out _);
@@ -6785,7 +6804,20 @@ namespace OsEngine.Market.Servers.TInvest
                 else
                 {
                     order.State = OrderStateType.Active;
-                    order.NumberMarket = response.OrderId;
+
+                    // BUG-0802 G4: биржевой номер принимаем только подтверждённой формы.
+                    // Псевдо-id в этом ответе означал бы вечный mismatch на каждом рефетче
+                    // (снимок сверяется с ответом) до LostAfterActive хаба; без присваивания
+                    // NumberMarket остаётся пустым и его штатно доносит стрим-событие с
+                    // настоящим id (оно проходит форм-гейд). Формы pseudo-id — как в гейде New
+                    if (IsBrokerOrderIdConfirmed(response.OrderId))
+                    {
+                        order.NumberMarket = response.OrderId;
+                    }
+                    else
+                    {
+                        SendLogMessage($"DIAG|b0802 site=post. Broker accepted order with unconfirmed order id, NumberMarket not set: NumberUser: {order.NumberUser}, orderId: {response.OrderId}", LogMessageType.System);
+                    }
 
                     LogOrderInFullLog(order);
 
@@ -6895,6 +6927,7 @@ namespace OsEngine.Market.Servers.TInvest
                 if (_orderNumbers.ContainsKey(oldRequestId) == false)
                 {
                     _orderNumbers.Add(oldRequestId, numberUser);
+                    _orderNumberAddedUtc[oldRequestId] = DateTime.UtcNow;
                 }
             }
         }
@@ -7078,6 +7111,7 @@ namespace OsEngine.Market.Servers.TInvest
                     if (oldRequestId != null)
                     {
                         _orderNumbers.Remove(oldRequestId);
+                        _orderNumberAddedUtc.TryRemove(oldRequestId, out _);
                     }
                 }
 
@@ -7124,6 +7158,7 @@ namespace OsEngine.Market.Servers.TInvest
                 lock (_orderNumbersLocker)
                 {
                     _orderNumbers[newRequestId] = order.NumberUser;
+                    _orderNumberAddedUtc[newRequestId] = DateTime.UtcNow;
                     _orderPrices[newRequestId] = newPrice; // цена робота: пункты для фьючерсов, абсолют для облигаций
                 }
 
@@ -7131,7 +7166,20 @@ namespace OsEngine.Market.Servers.TInvest
 
                 string oldNumberMarket = order.NumberMarket;
 
-                order.NumberMarket = response.OrderId;
+                // BUG-0802 G4 (тот же форм-гейд, что на PostOrder): псевдо-id в ответе Replace
+                // не записываем в NumberMarket и старый биржевой номер не оставляем — он уже
+                // отменён на бирже, рефетч по нему дал бы ложный Cancel. Пустой номер штатно
+                // доносит стрим-событие с настоящим id (проходит форм-гейд), до него — missed-check
+                if (IsBrokerOrderIdConfirmed(response.OrderId))
+                {
+                    order.NumberMarket = response.OrderId;
+                }
+                else
+                {
+                    order.NumberMarket = "";
+                    SendLogMessage($"DIAG|b0802 site=replace. Replace response with unconfirmed order id, NumberMarket cleared: NumberUser: {order.NumberUser}, orderId: {response.OrderId}", LogMessageType.System);
+                }
+
                 order.Price = newPrice;
                 order.Volume = quantityLeft;
                 order.VolumeExecute = 0;
@@ -7397,6 +7445,51 @@ namespace OsEngine.Market.Servers.TInvest
             return !string.IsNullOrEmpty(orderId) && orderId.Split('-').Length <= 3;
         }
 
+        // BUG-0802 G2: ответ на рефетч применим, только пока живой номер заявки не отстал от
+        // снимка, по которому запрос строился (snapshot taken after rate-gate). Чистая функция —
+        // пин P11 харнесса BUG-0802. Пустой live — заявка ещё не зарегистрирована, ответ не наш
+        private static bool ShouldApplyRefetchedState(string liveNumberMarket, string brokerOrderIdSnapshot)
+        {
+            return liveNumberMarket == brokerOrderIdSnapshot;
+        }
+
+        // BUG-0802 G3: bounded-снос пары _orderNumbers/_orderPrices при переполнении карты —
+        // заявки, чьи подтверждённые терминалы так и не пришли (вечно-pseudo id у брокера),
+        // иначе оседают на весь процесс. Вызов только под _orderNumbersLocker, точка — постинг.
+        // Удалённая пара живой заявки восстанавливается каналом recreate (выше по GetOrderStatusWithTrades)
+        private void SweepOrderMapsUnderLock()
+        {
+            if (_orderNumbers.Count <= OrderMapTrimThreshold)
+            {
+                return;
+            }
+
+            DateTime cutoff = DateTime.UtcNow - OrderMapEntryMaxAge;
+            int removed = 0;
+
+            List<string> stale = new List<string>();
+            foreach (KeyValuePair<string, DateTime> entry in _orderNumberAddedUtc)
+            {
+                if (entry.Value < cutoff)
+                {
+                    stale.Add(entry.Key);
+                }
+            }
+
+            foreach (string requestId in stale)
+            {
+                _orderNumbers.Remove(requestId);
+                _orderNumberAddedUtc.TryRemove(requestId, out _);
+                _orderPrices.TryRemove(requestId, out _);
+                removed++;
+            }
+
+            if (removed > 0)
+            {
+                SendLogMessage($"Order maps trimmed: {removed} entries older than {OrderMapEntryMaxAge.TotalHours} h removed (map over cap {OrderMapTrimThreshold})", LogMessageType.System);
+            }
+        }
+
         public OrderStateType GetOrderStatusWithTrades(Order order, bool processTrades, string source = "")
         {
             // без биржевого номера заявки на бирже нет: None без вызова API и без расхода rate-gate (и без ANE на OrderId=null)
@@ -7481,6 +7574,26 @@ namespace OsEngine.Market.Servers.TInvest
                     return OrderStateType.None;
                 }
 
+                // BUG-0802 G1: пустой OrderRequestId в ответе не приписываем ни одной заявке —
+                // маппинг с пустым ключом отравил бы гейд идентичности стрима (Add("") стал бы
+                // валидным ключом для чужих событий). Ответ с валидным OrderId, но без request-id
+                // для нас неприменим: None без эмиссии
+                if (string.IsNullOrEmpty(state.OrderRequestId))
+                {
+                    SendLogMessage($"DIAG|b0802 site=refetch. Order state response with empty OrderRequestId, not applied. NumberUser: {order.NumberUser}, source: {source}", LogMessageType.System);
+                    return OrderStateType.None;
+                }
+
+                // BUG-0802 G2 (PR-note 5): re-сверка снимка непосредственно перед применением.
+                // Живой номер мог смениться с момента снимка (:7166 ChangeOrderPrice) — ответ на
+                // старый запрос протух, применяем только пока live == снимок; хаб переполлит
+                // уже новым номером на следующем тике
+                if (ShouldApplyRefetchedState(order.NumberMarket, brokerOrderIdSnapshot) == false)
+                {
+                    SendLogMessage($"DIAG|b0802 site=refetch. Order number changed during request, response stale, not applied. NumberUser: {order.NumberUser}, source: {source}, live: {order.NumberMarket}, requested: {brokerOrderIdSnapshot}", LogMessageType.System);
+                    return OrderStateType.None;
+                }
+
                 // BUG-0802/bug-0801 (review-20261201-013): маппинг из ответа создаётся только здесь,
                 // только после пройденного гейда идентичности (state.OrderId == снимок доказал ответ на наш запрос)
                 // и только для заявки с живым NumberUser — это единственный канал восстановления сохранённых
@@ -7496,6 +7609,7 @@ namespace OsEngine.Market.Servers.TInvest
                     else if (order.NumberUser != 0)
                     {
                         _orderNumbers.Add(state.OrderRequestId, order.NumberUser);
+                        _orderNumberAddedUtc[state.OrderRequestId] = DateTime.UtcNow;
                         newOrder.NumberUser = order.NumberUser;
                         mappingRecreated = true;
                     }
