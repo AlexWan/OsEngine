@@ -1,4 +1,6 @@
 ﻿using OsEngine.Entity;
+using OsEngine.Market;
+using OsEngine.Market.Servers;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -393,12 +395,56 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
             PositionOnBoard myPositionOnBoard = null;
 
+            // bug-0813: коннекторы декларируют схему имён строк портфеля через permission. Без этого
+            // балансовая строка «USDT» линейного контракта читается гардом Error 57 как позиция,
+            // а позиции с суффиксами _LONG/_SHORT/_BOTH не видны матчеру (Error 8 после Buy)
+
+            IServerPermission permission = ServerMaster.GetServerPermission(Server.ServerType);
+
+            string[] exceptionNames = permission == null
+                ? null
+                : permission.ManuallyClosePositionOnBoard_ExceptionPositionNames;
+
+            string[] trimSuffixes = permission == null
+                ? null
+                : permission.ManuallyClosePositionOnBoard_ValuesForTrimmingName;
+
             for (int i = 0; i < myPositions.Count; i++)
             {
-                if (myPositions[i].SecurityNameCode.Equals(SecurityNameToTrade)
-                    || myPositions[i].SecurityNameCode == AssetInPortfolio)
+                string positionName = myPositions[i].SecurityNameCode;
+
+                if (IsNameInList(positionName, exceptionNames))
+                {
+                    continue;
+                }
+
+                if (positionName.Equals(SecurityNameToTrade)
+                    || positionName == AssetInPortfolio)
                 {
                     myPositionOnBoard = myPositions[i];
+                    break;
+                }
+
+                if (trimSuffixes == null)
+                {
+                    continue;
+                }
+
+                for (int j = 0; j < trimSuffixes.Length; j++)
+                {
+                    if (trimSuffixes[j] != null
+                        && trimSuffixes[j].Length > 0
+                        && positionName.EndsWith(trimSuffixes[j], StringComparison.Ordinal)
+                        && positionName.Substring(0, positionName.Length - trimSuffixes[j].Length)
+                            .Equals(SecurityNameToTrade, StringComparison.Ordinal))
+                    {
+                        myPositionOnBoard = myPositions[i];
+                        break;
+                    }
+                }
+
+                if (myPositionOnBoard != null)
+                {
                     break;
                 }
             }
@@ -412,6 +458,24 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
             value = myPositionOnBoard.ValueCurrent;
             return true;
+        }
+
+        private static bool IsNameInList(string name, string[] names)
+        {
+            if (names == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (names[i] == name)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private void SendBuyOrder(Security mySec, decimal price)
