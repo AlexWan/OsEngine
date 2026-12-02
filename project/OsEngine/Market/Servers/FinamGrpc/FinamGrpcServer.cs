@@ -3199,6 +3199,28 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 || code == StatusCode.Unimplemented;
         }
 
+        // М1 рецензии 03.12: признак «жрать бюджет куска» для текста ошибки в ProcessQuoteChunkFailure.
+        // Текст приходит в формате «<StatusCode>: <msg>» (StartStream catch) или как имя исключения
+        // без статуса — неизвестный текст трактуем как транзиентный (не убивает кусок бездоказательно).
+        // ResourceExhausted здесь, а не в IsFatalStreamError: ретрай его бессмысленен, обещан halving.
+        private bool IsQuoteFatalErrorText(string errorText)
+        {
+            if (string.IsNullOrEmpty(errorText))
+            {
+                return false;
+            }
+
+            int colon = errorText.IndexOf(':');
+
+            string code = (colon > 0 ? errorText.Substring(0, colon) : errorText).Trim();
+
+            return code == nameof(StatusCode.InvalidArgument)
+                || code == nameof(StatusCode.PermissionDenied)
+                || code == nameof(StatusCode.NotFound)
+                || code == nameof(StatusCode.Unimplemented)
+                || code == nameof(StatusCode.ResourceExhausted);
+        }
+
         private bool IsPrivateStreamKind(FinamStreamKind kind)
         {
             return kind == FinamStreamKind.JwtRenewal
@@ -3822,12 +3844,19 @@ namespace OsEngine.Market.Servers.FinamGrpc
                         return;
                     }
                 }
+                else
+                {
+                    // Б2 рецензии 03.12: память сдачи позиционна (Q<idx>;символы), при смене набора
+                    // новый чанк мог совпасть ключом с сданным и пропускатся до реконнекта. Сброс
+                    // только здесь и на CloseSession; шторм ресабмита не возвращается — синк идёт по dirty
+                    _quoteServer.ResetQuoteFatalState();
+                }
 
                 StopObsoleteQuoteStreams(new HashSet<string>(chunkKeys, StringComparer.Ordinal));
 
                 for (int i = 0; i < chunkKeys.Count; i++)
                 {
-                    OpenQuoteChunk(chunkKeys[i]);
+                    OpenQuoteChunk(chunkKeys[i], false);
                 }
             }
             catch (Exception error)
@@ -3860,6 +3889,10 @@ namespace OsEngine.Market.Servers.FinamGrpc
         // (пишется и читается на супервизор-треде).
         private string _lastQuoteChunkOpenError;
 
+        private readonly object _quoteJitterLocker = new object();
+
+        private readonly Random _quoteJitterRandom = new Random();
+
         private bool QuoteChunkLive(string key)
         {
             FinamStreamLease lease;
@@ -3887,16 +3920,31 @@ namespace OsEngine.Market.Servers.FinamGrpc
         // errorText содержит gRPC-статус из пути открытия.
         private void ProcessQuoteChunkFailure(string chunkKey, string errorText)
         {
-            int attempt = _quoteServer.RegisterQuoteFatal(chunkKey);
+            // М2 рецензии 03.12: провал из гонки реконнекта (читатель старой генерации) не должен
+            // стопать живой лизинг новой сессии по тому же ключу
+            long generation = _generation;
+
+            lock (_sessionLocker)
+            {
+                if (generation != _generation || _rootCancellation == null)
+                {
+                    return;
+                }
+            }
+
+            // М1 рецензии 03.12: фатал-бюджет тратят только нетранзиентные статусы;
+            // Unavailable/Deadline/Timeout ретарятся бессрочно, как до фикса
+            bool quoteFatal = IsQuoteFatalErrorText(errorText);
+            int attempt = quoteFatal ? _quoteServer.RegisterQuoteFatal(chunkKey) : 0;
 
             SendLogMessage("Finam [FX0470] quote-open FAIL chunk=" + chunkKey
-                + " attempt=" + attempt + "/" + FinamGrpcServer.QuoteFatalAttemptsLimit + " error=" + errorText, LogMessageType.Error);
+                + " attempt=" + (quoteFatal ? attempt.ToString() : "transient") + "/" + FinamGrpcServer.QuoteFatalAttemptsLimit + " error=" + errorText, LogMessageType.Error);
 
             StopStream(FinamStreamKind.Quote, chunkKey);
 
-            if (attempt < FinamGrpcServer.QuoteFatalAttemptsLimit)
+            if (quoteFatal == false || attempt < FinamGrpcServer.QuoteFatalAttemptsLimit)
             {
-                SeedQuoteChunkRetry(chunkKey, attempt);
+                SeedQuoteChunkRetry(chunkKey, quoteFatal ? attempt : 1);
                 return;
             }
 
@@ -3908,8 +3956,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
             if (_quoteServer.TryGetQuoteHalvingKeys(chunkKey, out left, out right))
             {
                 SendLogMessage("Finam [FX0470] quote-halving chunk=" + chunkKey + " -> 2 sub-leases", LogMessageType.System);
-                OpenQuoteChunk(left);
-                OpenQuoteChunk(right);
+                OpenQuoteChunk(left, true);
+                OpenQuoteChunk(right, true);
             }
             else
             {
@@ -3918,9 +3966,17 @@ namespace OsEngine.Market.Servers.FinamGrpc
             }
         }
 
-        private void OpenQuoteChunk(string chunkKey)
+        private void OpenQuoteChunk(string chunkKey, bool halvingChild)
         {
-            if (_quoteServer.QuoteChunksSatisfied(chunkKey) || QuoteChunkLive(chunkKey))
+            // Б1 рецензии 03.12: дети-халвинга регистрируются в защите ДО открытия (иначе параллельный
+            // ресинк стопнет их «вне набора»), поэтому satisfied-гейд для них обходится — иначе они
+            // никогда бы не открылись. Живость проверяется для всех: дубль лизинга не создаём.
+            if (halvingChild == false && _quoteServer.QuoteChunksSatisfied(chunkKey))
+            {
+                return;
+            }
+
+            if (QuoteChunkLive(chunkKey))
             {
                 return;
             }
@@ -3936,10 +3992,12 @@ namespace OsEngine.Market.Servers.FinamGrpc
         private void SeedQuoteChunkRetry(string chunkKey, int attempts)
         {
             CancellationTokenSource linked;
+            long generation = _generation;
 
             lock (_sessionLocker)
             {
-                if (_rootCancellation == null)
+                // М2 рецензии 03.12: бэкофф старой генерации новой сессии не нужен
+                if (_rootCancellation == null || generation != _generation)
                 {
                     return;
                 }
@@ -3947,13 +4005,20 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 linked = CancellationTokenSource.CreateLinkedTokenSource(_rootCancellation.Token);
             }
 
-            FinamStreamLease retry = new FinamStreamLease(FinamStreamKind.Quote, chunkKey, _generation, linked);
+            FinamStreamLease retry = new FinamStreamLease(FinamStreamKind.Quote, chunkKey, generation, linked);
             retry.RestartRequested = true;
             retry.RestartAttempts = attempts;
             retry.FirstRestartFailureUtc = DateTime.UtcNow;
 
             double delaySeconds = Math.Min(60, 5 * Math.Pow(2, attempts - 1));
-            delaySeconds *= 0.75 + _jitterRandom.NextDouble() * 0.5;
+
+            // М3 рецензии 03.12: Random не потокобезопасен, а джиттер котировочного бэкоффа
+            // считают и читатель, и супервизор — отдельный генератор под отдельным локом
+            lock (_quoteJitterLocker)
+            {
+                delaySeconds *= 0.75 + _quoteJitterRandom.NextDouble() * 0.5;
+            }
+
             retry.LastMessageUtc = DateTime.UtcNow.AddSeconds(delaySeconds);
 
             string id = StreamId(FinamStreamKind.Quote, chunkKey);
