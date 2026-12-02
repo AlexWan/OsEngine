@@ -1125,57 +1125,71 @@ namespace OsEngine.Market.Servers
             // (branch B logs Message9 in System only, Error is not emitted at all). The caller is logged
             // before the flag, so that the test cycle, the UI and the MCP stop are told apart.
             // skipFrames = 1 removes only StopServer itself, frame[0] is the direct caller
-            string callerFrames = "<unavailable>";
-
+            //
+            // bug-0809 (F1): the whole new logging runs under try. StopServer logged nothing before
+            // this change, so a throwing LogMessageEvent subscriber here would be a new failure mode:
+            // its exception would skip the flag write below and break the ServerMaster.AbortAll loop.
+            // Observability must never break the stop itself.
             try
             {
-                System.Diagnostics.StackTrace trace = new System.Diagnostics.StackTrace(1, false);
+                string callerFrames = "<unavailable>";
 
-                System.Diagnostics.StackFrame[] frames = trace.GetFrames();
-
-                if (trace.FrameCount != 0 && frames != null)
+                try
                 {
-                    System.Text.StringBuilder callerBuilder = new System.Text.StringBuilder();
+                    System.Diagnostics.StackTrace trace = new System.Diagnostics.StackTrace(1, false);
 
-                    for (int i = 0; i < frames.Length && i < 4; i++)
+                    System.Diagnostics.StackFrame[] frames = trace.GetFrames();
+
+                    if (trace.FrameCount != 0 && frames != null)
                     {
-                        System.Reflection.MethodBase method = frames[i].GetMethod();
+                        System.Text.StringBuilder callerBuilder = new System.Text.StringBuilder();
 
-                        if (method == null)
+                        for (int i = 0; i < frames.Length && i < 4; i++)
                         {
-                            continue;
+                            System.Reflection.MethodBase method = frames[i].GetMethod();
+
+                            if (method == null)
+                            {
+                                continue;
+                            }
+
+                            if (callerBuilder.Length != 0)
+                            {
+                                callerBuilder.Append(" -> ");
+                            }
+
+                            callerBuilder.Append(method.DeclaringType == null
+                                ? method.Name
+                                : method.DeclaringType.FullName + "." + method.Name);
                         }
 
                         if (callerBuilder.Length != 0)
                         {
-                            callerBuilder.Append(" -> ");
+                            callerFrames = callerBuilder.ToString();
                         }
-
-                        callerBuilder.Append(method.DeclaringType == null
-                            ? method.Name
-                            : method.DeclaringType.FullName + "." + method.Name);
                     }
+                }
+                catch (Exception error)
+                {
+                    // bug-0809: describing the caller must not break the stop, the exception goes into the line
+                    callerFrames = "<unavailable: " + error.GetType().Name + ">";
+                }
 
-                    if (callerBuilder.Length != 0)
-                    {
-                        callerFrames = callerBuilder.ToString();
-                    }
+                SendLogMessage("[StopServer] caller: " + callerFrames, LogMessageType.System);
+
+                if (ServerStatus == ServerConnectStatus.Connect || _subscribeSecurities.Count > 0)
+                {
+                    // bug-0809: stopping a live server or one with subscriptions is the case that at night
+                    // looked like a silent death of the connector, it must be visible as Error
+                    SendLogMessage("[StopServer] stop while connected/subscribed (status=" + ServerStatus
+                        + ", subscriptions=" + _subscribeSecurities.Count + ")", LogMessageType.Error);
                 }
             }
             catch (Exception error)
             {
-                // bug-0809: describing the caller must not break the stop, the exception goes into the line
-                callerFrames = "<unavailable: " + error.GetType().Name + ">";
-            }
-
-            SendLogMessage("[StopServer] caller: " + callerFrames, LogMessageType.System);
-
-            if (ServerStatus == ServerConnectStatus.Connect || _subscribeSecurities.Count > 0)
-            {
-                // bug-0809: stopping a live server or one with subscriptions is the case that at night
-                // looked like a silent death of the connector, it must be visible as Error
-                SendLogMessage("[StopServer] stop while connected/subscribed (status=" + ServerStatus
-                    + ", subscriptions=" + _subscribeSecurities.Count + ")", LogMessageType.Error);
+                // bug-0809 (F1): the logging channel itself threw (subscriber of LogMessageEvent).
+                // Re-logging through the same channel is not safe, Trace is non-throwing. The stop continues.
+                System.Diagnostics.Trace.WriteLine("bug-0809 StopServer: stop logging skipped, stop continues. " + error);
             }
 
                 UserWantsDisconnect?.Invoke();
