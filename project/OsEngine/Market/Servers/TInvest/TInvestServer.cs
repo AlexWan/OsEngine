@@ -7339,7 +7339,31 @@ namespace OsEngine.Market.Servers.TInvest
 
                 if (state.ExecutionReportStatus == OrderExecutionReportStatus.ExecutionReportStatusUnspecified)
                 {
-                    newOrder.State = OrderStateType.None;
+                    // UNSPECIFIED у живой заявки — гонка постинга, а не состояние:
+                    // классифицируем по стадиям, иначе держим предыдущее состояние вместо None
+                    if (state.LotsExecuted > 0 && state.LotsExecuted == state.LotsRequested)
+                    {
+                        newOrder.State = OrderStateType.Done;
+                    }
+                    else if (state.LotsExecuted > 0)
+                    {
+                        newOrder.State = state.LotsRequested > 0
+                            ? OrderStateType.Partial
+                            : OrderStateType.Active;
+                    }
+                    else
+                    {
+                        newOrder.State = order.State;
+                        // transient-echo may carry blank quantities: hold live params of the caller order
+                        // (hub replaces the live order wholesale, :412), broker echo fields are not trusted here
+                        newOrder.Volume = order.Volume;
+                        newOrder.VolumeExecute = order.VolumeExecute;
+                        newOrder.Price = order.Price;
+                        newOrder.TimeCallBack = order.TimeCallBack;
+                        newOrder.NumberMarket = order.NumberMarket;
+                        newOrder.Side = order.Side;
+                        newOrder.TypeOrder = order.TypeOrder;
+                    }
                 }
                 else if (state.ExecutionReportStatus == OrderExecutionReportStatus.ExecutionReportStatusFill)
                 {
