@@ -165,6 +165,11 @@ namespace OsEngine.Market.Servers.TInvest
                 _marketDataStreams = new List<MarketDataStreamWrapper>();
                 _securityStreamMap = new ConcurrentDictionary<string, MarketDataStreamWrapper>();
 
+                // кэш расписаний за день чистим так же заменой инстанса: записанная с ошибкой
+                // прошлого сеанса запись иначе живёт до полуночи, а Clear() мутировал бы
+                // словарь под живым читателем-поллером
+                _tradingSchedules = new Dictionary<DateTime, TradingSchedulesResponse>();
+
                 lock (_stopOrdersLocker)
                 {
                     _activeStopOrders.Clear();
@@ -2475,7 +2480,13 @@ namespace OsEngine.Market.Servers.TInvest
                     SendLogMessage($"Error fetching trading schedules: {ex.ToString()}", LogMessageType.System);
                 }
 
-                _tradingSchedules[mskDate] = thisDaySchedules;
+                // null — это ошибка fetch, а не расписание: не кэшируем, иначе гейт
+                // dealer-фильтра в поллере fail-open до самой смены mskDate.
+                // Повторная попытка — в следующем цикле поллера под _rateGateInstruments
+                if (thisDaySchedules != null)
+                {
+                    _tradingSchedules[mskDate] = thisDaySchedules;
+                }
             }
 
             if (thisDaySchedules == null)
