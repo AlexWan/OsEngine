@@ -2869,6 +2869,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 return false;
             }
 
+            FinamStreamLease displaced = null;
+
             lock (_streamLocker)
             {
                 FinamStreamLease existing;
@@ -2891,7 +2893,15 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 lease = new FinamStreamLease(kind, key, requiredGeneration ?? _generation, linked);
                 lease.Security = security;
                 lease.AccountId = accountId;
+                displaced = existing;
                 _streams[id] = lease;
+            }
+
+            // вытесненный лизинг (просроченный бэкофф-гонка или старая генерация) обязан быть
+            // утилизирован — иначе его linked CancellationTokenSource течёт под новой записью
+            if (displaced != null)
+            {
+                CleanupLease(displaced, waitForReader: false);
             }
 
             try
@@ -3076,6 +3086,27 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
                             if (lease.LastMessageUtc > DateTime.UtcNow)
                             {
+                                continue;
+                            }
+
+                            // сданный или разделённый кусок супервизор не оживляет: иначе retry-лизинг
+                            // из гонки «сдача уже произошла, seed ещё её не видит» resurrection-циклом
+                            // поднимал бы мёртвый чанк. Запись снимается, linked CTS утилизируется.
+                            if (lease.Kind == FinamStreamKind.Quote && _quoteServer.QuoteChunksSatisfied(lease.Key))
+                            {
+                                string surrenderedId = StreamId(lease.Kind, lease.Key);
+
+                                lock (_streamLocker)
+                                {
+                                    FinamStreamLease current;
+
+                                    if (_streams.TryGetValue(surrenderedId, out current) && current == lease)
+                                    {
+                                        _streams.Remove(surrenderedId);
+                                    }
+                                }
+
+                                CleanupLease(lease, waitForReader: false);
                                 continue;
                             }
 
