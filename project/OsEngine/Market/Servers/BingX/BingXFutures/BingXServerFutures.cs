@@ -892,7 +892,20 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
 
                 candles = RequestCandleHistory(security.Name, interval, 1200, from, to); // maximum 1440 candles
 
-                if (candles == null || candles.Count == 0)
+                // A failed REST request must not collapse into "no data": BingX answers a
+                // legitimately empty window as code 0 with an empty data array, so null here
+                // means failure and must reach the caller as null, like a network error does.
+                // Failure on a later segment keeps the already loaded prefix.
+                if (candles == null)
+                {
+                    if (allCandles.Count == 0)
+                    {
+                        return null;
+                    }
+                    break;
+                }
+
+                if (candles.Count == 0)
                 {
                     break;
                 }
