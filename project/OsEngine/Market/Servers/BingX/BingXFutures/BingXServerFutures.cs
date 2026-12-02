@@ -2238,7 +2238,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
                         Ask = responceDepths.data.asks[i][1].ToDouble()
                     };
 
-                    ascs.Insert(0, level);
+                    ascs.Add(level);
                 }
 
                 for (int i = 0; i < responceDepths.data.bids.Count; i++)
@@ -2249,6 +2249,10 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
                         Bid = responceDepths.data.bids[i][1].ToDouble()
                     });
                 }
+
+                // BingX does not guarantee the arrays order in depth frames; sorting by the MarketDepth contract (best level at index 0)
+                ascs.Sort((a, b) => a.Price.CompareTo(b.Price));
+                bids.Sort((a, b) => b.Price.CompareTo(a.Price));
 
                 depth.Asks = ascs;
                 depth.Bids = bids;
