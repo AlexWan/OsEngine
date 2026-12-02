@@ -199,6 +199,12 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
         private readonly Dictionary<string, int> _quoteFatalAttempts = new Dictionary<string, int>(StringComparer.Ordinal);
 
+        // Рецензия 20261203-001 хот-путь: читатель заходит в фатал-лок только когда у какого-то
+        // куска есть несброшенный бюджет. Ложное «есть» безопасно (лишний заход в лок), ложного
+        // «нет» не бывает: каждый Register пишет флаг до вставки записи, сброс — только при
+        // пустом словаре или полном ResetQuoteFatalState.
+        private volatile bool _quoteBudgetArmed;
+
         private readonly HashSet<string> _quoteSurrendered = new HashSet<string>(StringComparer.Ordinal);
 
         private readonly HashSet<string> _quoteChunkHalving = new HashSet<string>(StringComparer.Ordinal);
@@ -207,6 +213,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
         {
             lock (QuoteFatalLocker)
             {
+                _quoteBudgetArmed = true;
+
                 int attempts;
                 _quoteFatalAttempts.TryGetValue(chunkKey, out attempts);
                 attempts++;
@@ -277,6 +285,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 _quoteFatalAttempts.Clear();
                 _quoteSurrendered.Clear();
                 _quoteChunkHalving.Clear();
+                _quoteBudgetArmed = false;
             }
         }
 
@@ -284,9 +293,21 @@ namespace OsEngine.Market.Servers.FinamGrpc
         // подряд идущие провалы). Память сдачи при этом живёт до реконнекта.
         internal void ClearQuoteChunkAttempt(string chunkKey)
         {
+            // Рецензия 20261203-001 хот-путь: ни у одного куска нет несброшенного бюджета —
+            // возвращаемся без лока, тихий поток не конкурирует с супервизором за фатал-лок
+            if (_quoteBudgetArmed == false)
+            {
+                return;
+            }
+
             lock (QuoteFatalLocker)
             {
                 _quoteFatalAttempts.Remove(chunkKey);
+
+                if (_quoteFatalAttempts.Count == 0)
+                {
+                    _quoteBudgetArmed = false;
+                }
             }
         }
 
@@ -551,6 +572,9 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
             // реконнект: память сдачи котировочных кусков и счётчики фаталов обнуляются (BUG-0470)
             _quoteServer.ResetQuoteFatalState();
+
+            // U8 рецензии 20261203-001: атрибуции ошибок открытия прошлой сессии не переживают реконнект
+            _quoteOpenErrors.Clear();
 
             lock (_reconciliationLocker)
             {
@@ -2991,13 +3015,14 @@ namespace OsEngine.Market.Servers.FinamGrpc
             }
             catch (Exception error)
             {
-                // статус сохраняем для супервизор-пути сдачи котировочного куска (он читает сразу после false)
+                // U8 рецензии 20261203-001: ошибка атрибутируется на ключ куска,
+                // ложные ветки false её не пишут и бюджет не списывают
 
                 RpcException rpc = error as RpcException;
 
                 if (kind == FinamStreamKind.Quote)
                 {
-                    _lastQuoteChunkOpenError = rpc != null ? rpc.StatusCode + ": " + rpc.Message : error.GetType().Name + ": " + error.Message;
+                    _quoteOpenErrors[key] = rpc != null ? rpc.StatusCode + ": " + rpc.Message : error.GetType().Name + ": " + error.Message;
                 }
 
                 SendLogMessage(error.ToString(), LogMessageType.Error);
@@ -3107,7 +3132,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 {
                     // предписание P2: ретрай только своего куска retry-лизингом супервизора,
                     // без касания глобальной сигнатуры и без общего ресабмита
-                    ProcessQuoteChunkFailure(lease.Key, _lastQuoteChunkOpenError ?? "restart failed");
+                    ProcessQuoteChunkFailure(lease.Key, ConsumeQuoteOpenError(lease.Key));
                     return;
                 }
 
@@ -3219,6 +3244,22 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 || code == nameof(StatusCode.NotFound)
                 || code == nameof(StatusCode.Unimplemented)
                 || code == nameof(StatusCode.ResourceExhausted);
+        }
+
+        // D1 решение Прораба 03.12: признак «размерный лимит символов» — единственный статус,
+        // при котором деление куска имеет смысл. Текст в том же формате «<StatusCode>: <msg>»
+        private bool IsQuoteSizeLimitError(string errorText)
+        {
+            if (string.IsNullOrEmpty(errorText))
+            {
+                return false;
+            }
+
+            int colon = errorText.IndexOf(':');
+
+            string code = (colon > 0 ? errorText.Substring(0, colon) : errorText).Trim();
+
+            return code == nameof(StatusCode.InvalidArgument);
         }
 
         private bool IsPrivateStreamKind(FinamStreamKind kind)
@@ -3884,10 +3925,13 @@ namespace OsEngine.Market.Servers.FinamGrpc
             return symbols;
         }
 
-        // Текст ошибки открытия котировочного стрима. Предписание P2: фейл открытия куска ретраит
-        // только свой кусок; статус передаётся в супервизор-путь сдачи через это поле
-        // (пишется и читается на супервизор-треде).
-        private string _lastQuoteChunkOpenError;
+        // U8 рецензии 20261203-001: атрибуция ошибки открытия — на ключ куска, не общее поле.
+        // Общее поле давало кросс-чанковую атрибуцию (один чанк списывал бюджет за ошибку
+        // другого) и ложное списание бюджета на false-ветках StartStream (generation /
+        // root-null / cancel), которые ошибку не пишут. Пишется только catch Quote-открытия,
+        // читается с удалением в обработчике провала.
+        private readonly ConcurrentDictionary<string, string> _quoteOpenErrors
+            = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
 
         private readonly object _quoteJitterLocker = new object();
 
@@ -3916,8 +3960,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
         }
 
         // Единая гейд-процедура провала котировочного куска: счётчик фаталов → бэкофф супервизора,
-        // на лимите — halving-деградация с двумя новыми лизингами либо сдача одиночного символа.
-        // errorText содержит gRPC-статус из пути открытия.
+        // на лимите — halving только для размерного лимита (D1), иначе сдача целиком; одиночный
+        // символ делить нечего — сдача. errorText содержит gRPC-статус из пути открытия.
         private void ProcessQuoteChunkFailure(string chunkKey, string errorText)
         {
             // М2 рецензии 03.12: провал из гонки реконнекта (читатель старой генерации) не должен
@@ -3951,6 +3995,18 @@ namespace OsEngine.Market.Servers.FinamGrpc
             string left;
             string right;
 
+            // D1 решение Прораба 03.12: halving осмыслен только для размерного лимита
+            // (InvalidArgument, запинен tr#525). PermissionDenied/NotFound/Unimplemented/
+            // ResourceExhausted не имеют смысла в дроблении — кусок сдаётся целиком сразу,
+            // без сжигания открытий детей. Фатал-множество и бюджет (IsQuoteFatalErrorText)
+            // не менялись: сузено только условие деления
+            if (IsQuoteSizeLimitError(errorText) == false)
+            {
+                SendLogMessage("Finam [FX0470] quote-surrender chunk=" + chunkKey
+                    + " after " + attempt + " attempts (non-size status)", LogMessageType.Error);
+                return;
+            }
+
             // halving-деградация: обе половины — отдельные лизинги с собственным lifecycle,
             // родитель внесён в память сдачи (предписание P1)
             if (_quoteServer.TryGetQuoteHalvingKeys(chunkKey, out left, out right))
@@ -3983,8 +4039,23 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
             if (StartStream(FinamStreamKind.Quote, chunkKey, null, null) == false)
             {
-                ProcessQuoteChunkFailure(chunkKey, _lastQuoteChunkOpenError ?? "subscribe open failed");
+                ProcessQuoteChunkFailure(chunkKey, ConsumeQuoteOpenError(chunkKey));
             }
+        }
+
+        // U8 рецензии 20261203-001: атрибуция провала своего куска; если catch открытия ничего
+        // не записал (false-ветки generation / root-null / cancel) — нейтральный текст,
+        // он не фатал-статус и бюджет не тратит
+        private string ConsumeQuoteOpenError(string chunkKey)
+        {
+            string errorText;
+
+            if (_quoteOpenErrors.TryRemove(chunkKey, out errorText))
+            {
+                return errorText;
+            }
+
+            return "subscribe open failed (no status)";
         }
 
         // Retry-лизинг одного куска с тем же экспоненциальным бэкоффом, что у супервизора:
@@ -4081,6 +4152,11 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
         private async Task ReadQuoteStreamAsync(FinamStreamLease lease, AsyncServerStreamingCall<SubscribeQuoteResponse> call)
         {
+            // U9 рецензии 20261203-001: бюджет сбрасывается установлением стрима (первое
+            // сообщение этого открытия), а не каждым сообщением — иначе флаппер
+            // «1 сообщение→фатал» обнуляет бюджет перед каждым новым фаталом
+            bool established = false;
+
             try
             {
                 while (await call.ResponseStream.MoveNext(lease.Cancellation.Token).ConfigureAwait(false))
@@ -4097,7 +4173,13 @@ namespace OsEngine.Market.Servers.FinamGrpc
                         }
 
                         lease.LastMessageUtc = DateTime.UtcNow;
-                        _quoteServer.ClearQuoteChunkAttempt(lease.Key);
+
+                        if (established == false)
+                        {
+                            established = true;
+                            _quoteServer.ClearQuoteChunkAttempt(lease.Key);
+                        }
+
                         SubscribeQuoteResponse response = call.ResponseStream.Current;
 
                         // ошибки приходят внутри потока, без обрыва RPC — логируем один раз на текст
