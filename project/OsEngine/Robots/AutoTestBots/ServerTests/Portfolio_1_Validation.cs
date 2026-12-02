@@ -470,8 +470,9 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
                 ? null
                 : permission.ManuallyClosePositionOnBoard_ValuesForTrimmingName;
 
-            // при permission == null и пустых/нулевых списках остаётся прежний OR точных имён:
-            // legacy-коннекторы и Tester читают портфель побайтно как до bug-0813/bug-0814
+            // при permission == null и пустых/нулевых списках остаётся прежний OR точных имён;
+            // «побайтно как до bug-0813/bug-0814» верно при <2 совпавших строк: при >=2 база брала
+            // first-match, здесь ΣV (:380) — знак, ноль и факт изменения совпадают, величина — нет
 
             for (int i = 0; i < myPositions.Count; i++)
             {
