@@ -1121,6 +1121,77 @@ namespace OsEngine.Market.Servers
         /// </summary>
         public void StopServer()
         {
+            // bug-0809: before the change the stop was indistinguishable from an emergency disconnect
+            // (branch B logs Message9 in System only, Error is not emitted at all). The caller is logged
+            // before the flag, so that the test cycle, the UI and the MCP stop are told apart.
+            // skipFrames = 1 removes only StopServer itself, frame[0] is the direct caller
+            //
+            // bug-0809 (F1): the whole new logging runs under try. StopServer logged nothing before
+            // this change, so a throwing LogMessageEvent subscriber here would be a new failure mode:
+            // its exception would skip the flag write below and break the ServerMaster.AbortAll loop.
+            // Observability must never break the stop itself.
+            try
+            {
+                string callerFrames = "<unavailable>";
+
+                try
+                {
+                    System.Diagnostics.StackTrace trace = new System.Diagnostics.StackTrace(1, false);
+
+                    System.Diagnostics.StackFrame[] frames = trace.GetFrames();
+
+                    if (trace.FrameCount != 0 && frames != null)
+                    {
+                        System.Text.StringBuilder callerBuilder = new System.Text.StringBuilder();
+
+                        for (int i = 0; i < frames.Length && i < 4; i++)
+                        {
+                            System.Reflection.MethodBase method = frames[i].GetMethod();
+
+                            if (method == null)
+                            {
+                                continue;
+                            }
+
+                            if (callerBuilder.Length != 0)
+                            {
+                                callerBuilder.Append(" -> ");
+                            }
+
+                            callerBuilder.Append(method.DeclaringType == null
+                                ? method.Name
+                                : method.DeclaringType.FullName + "." + method.Name);
+                        }
+
+                        if (callerBuilder.Length != 0)
+                        {
+                            callerFrames = callerBuilder.ToString();
+                        }
+                    }
+                }
+                catch (Exception error)
+                {
+                    // bug-0809: describing the caller must not break the stop, the exception goes into the line
+                    callerFrames = "<unavailable: " + error.GetType().Name + ">";
+                }
+
+                SendLogMessage("[StopServer] caller: " + callerFrames, LogMessageType.System);
+
+                if (ServerStatus == ServerConnectStatus.Connect || _subscribeSecurities.Count > 0)
+                {
+                    // bug-0809: stopping a live server or one with subscriptions is the case that at night
+                    // looked like a silent death of the connector, it must be visible as Error
+                    SendLogMessage("[StopServer] stop while connected/subscribed (status=" + ServerStatus
+                        + ", subscriptions=" + _subscribeSecurities.Count + ")", LogMessageType.Error);
+                }
+            }
+            catch (Exception error)
+            {
+                // bug-0809 (F1): the logging channel itself threw (subscriber of LogMessageEvent).
+                // Re-logging through the same channel is not safe, Trace is non-throwing. The stop continues.
+                System.Diagnostics.Trace.WriteLine("bug-0809 StopServer: stop logging skipped, stop continues. " + error);
+            }
+
                 UserWantsDisconnect?.Invoke();
             _serverStatusNeed = ServerConnectStatus.Disconnect;
         }
@@ -1502,6 +1573,15 @@ namespace OsEngine.Market.Servers
                     if (ServerRealization.ServerStatus == ServerConnectStatus.Connect
                         && _serverStatusNeed == ServerConnectStatus.Disconnect)
                     {
+                        if (_subscribeSecurities.Count > 0)
+                        {
+                            // bug-0809: stop accepted with live subscriptions, the state machine will not
+                            // bring the server back until StartServer (intentional stop). Counted before
+                            // Dispose. Message9 below stays the only stop marker per tick
+                            SendLogMessage("[StopServer] stop accepted with " + _subscribeSecurities.Count
+                                + " active subscriptions: no auto-reconnect until StartServer", LogMessageType.Error);
+                        }
+
                         SendLogMessage(OsLocalization.Market.Message9, LogMessageType.System);
                         ServerRealization.Dispose();
                         DeleteCandleManager();
