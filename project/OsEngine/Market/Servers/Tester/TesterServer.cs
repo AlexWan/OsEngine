@@ -879,8 +879,13 @@ namespace OsEngine.Market.Servers.Tester
                 // BUG-0831: the clock starts at the test start time, not at midnight of the start day.
                 // The old midnight init made the worker run a dead zone (every second as a no-op tick)
                 // before the period, and GetTesterStatus reported negative progress until it was passed.
-                // The alignment while-loops below the second were unreachable on a midnight value (dead code)
-                TimeNow = TimeStart;
+                // The seed is cut to the start of the start minute: candle delivery matches TimeNow against
+                // the candle TimeStart, so a fractional seed (.500/:37) never equalled an aligned candle
+                // and dropped the whole file as a false exhaustion. The dead zone is at most 59s and the
+                // progress is clamped. The alignment while-loops below the second stay unreachable here.
+                DateTime timeStartSeed = new DateTime(TimeStart.Year, TimeStart.Month, TimeStart.Day,
+                    TimeStart.Hour, TimeStart.Minute, 0);
+                TimeNow = timeStartSeed;
                 _firstLoadPending = true;
 
                 if (_portfolios != null && _portfolios.Count != 0)
