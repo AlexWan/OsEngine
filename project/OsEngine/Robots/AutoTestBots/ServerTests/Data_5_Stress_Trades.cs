@@ -69,7 +69,7 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
         private List<Security> GetActivateSecurities(string securitiesInStr)
         {
-            string[] secInArray = securitiesInStr.Split('_');
+            string[] secInArray = securitiesInStr.Split(new[] { SecuritiesSeparator }, StringSplitOptions.None);
 
             List<Security> securitiesFromServer = Server.Securities;
 
