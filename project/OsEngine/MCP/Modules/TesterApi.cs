@@ -734,13 +734,7 @@ namespace OsEngine.MCP.Modules
             TesterServer server = GetTesterServerRequired();
             EnsureSubscribed(server);
 
-            double progressPercent = 0;
-            if (server.TimeEnd > server.TimeStart)
-            {
-                long totalTicks = server.TimeEnd.Ticks - server.TimeStart.Ticks;
-                long currentTicks = server.TimeNow.Ticks - server.TimeStart.Ticks;
-                progressPercent = Math.Round((currentTicks * 100.0) / totalTicks, 2);
-            }
+            double progressPercent = CalcProgressPercent(server);
 
             return new
             {
@@ -752,6 +746,32 @@ namespace OsEngine.MCP.Modules
                 is_already_started = server.IsAlreadyStarted,
                 progress_percent = progressPercent
             };
+        }
+
+        // One progress formula for the status and the tester.test.progress event,
+        // clamped to [0;100]: outside the test period the raw ratio leaves that range
+        private static double CalcProgressPercent(TesterServer server)
+        {
+            if (server.TimeEnd <= server.TimeStart)
+            {
+                return 0;
+            }
+
+            long totalTicks = server.TimeEnd.Ticks - server.TimeStart.Ticks;
+            long currentTicks = server.TimeNow.Ticks - server.TimeStart.Ticks;
+            double progressPercent = Math.Round((currentTicks * 100.0) / totalTicks, 2);
+
+            if (progressPercent < 0)
+            {
+                return 0;
+            }
+
+            if (progressPercent > 100)
+            {
+                return 100;
+            }
+
+            return progressPercent;
         }
 
         private void EnsureSubscribed(TesterServer server)
@@ -833,13 +853,7 @@ namespace OsEngine.MCP.Modules
 
             _lastProgressEventTime = now;
 
-            double progressPercent = 0;
-            if (server.TimeEnd > server.TimeStart)
-            {
-                long totalTicks = server.TimeEnd.Ticks - server.TimeStart.Ticks;
-                long currentTicks = server.TimeNow.Ticks - server.TimeStart.Ticks;
-                progressPercent = Math.Round((currentTicks * 100.0) / totalTicks, 2);
-            }
+            double progressPercent = CalcProgressPercent(server);
 
             PublishEvent("tester.test.progress", new
             {
