@@ -6975,15 +6975,15 @@ namespace OsEngine.Market.Servers.Tester
 
         private long _tradesId;
 
-        // bug-0835: ReadLine не отдаёт номера строк, ведём сами. Инкремент на каждом
+        // ReadLine не отдаёт номера строк, ведём сами. Инкремент на каждом
         // чтении, включая отклонённые строки и null на EOF, — иначе номер в отклон-записи врёт
         private long _tickLineNo;
 
-        // bug-0835: число отклонённых пустых/whitespace строк за тест, включая не залогированные
+        // Число отклонённых пустых/whitespace строк за тест, включая не залогированные
         // анти-флудом. Сброс только в Clear()
         private long _rejectedBlankLines;
 
-        // bug-0835: отклонения от текущего открытия ридера — база анти-флуд лимитера:
+        // Отклонения от текущего открытия ридера — база анти-флуд лимитера:
         // первые 10 пишутся в лог индивидуально, далее каждый сотый
         private int _rejectedBlankLinesFromOpen;
 
@@ -7000,7 +7000,7 @@ namespace OsEngine.Market.Servers.Tester
             if (_reader == null || (_reader.EndOfStream && LastTrade == null))
             {
                 _reader = new StreamReader(FileAddress);
-                // bug-0835: новое открытие файла — нумерация строк и база анти-флуда начинаются заново
+                // Новое открытие файла — нумерация строк и база анти-флуда начинаются заново
                 _tickLineNo = 0;
                 _rejectedBlankLinesFromOpen = 0;
             }
@@ -7023,7 +7023,7 @@ namespace OsEngine.Market.Servers.Tester
                 _lastString = _reader.ReadLine();
                 _tickLineNo++;
                 LastTrade = new Trade();
-                // bug-0835: пустая первая строка отклоняется, но плейсхолдер LastTrade остаётся —
+                // Пустая первая строка отклоняется, но плейсхолдер LastTrade остаётся —
                 // перемотка первой секунды ниже допишет в него реальный тик (самоизлечение
                 // сохранено), призрачный тик в доставку не пойдёт
                 if (string.IsNullOrWhiteSpace(_lastString))
@@ -7072,7 +7072,7 @@ namespace OsEngine.Market.Servers.Tester
             {
                 _lastString = _reader.ReadLine();
                 _tickLineNo++;
-                // bug-0835: пустая/whitespace строка отклоняется до парсера — Trade не создаётся,
+                // Пустая/whitespace строка отклоняется до парсера — Trade не создаётся,
                 // серия не загрязняется, IdInTester не расходуется, NeedToCheckOrders на
                 // призраке не вызывается
                 if (string.IsNullOrWhiteSpace(_lastString))
@@ -7121,7 +7121,7 @@ namespace OsEngine.Market.Servers.Tester
         }
 
         /// <summary>
-        /// bug-0835: отклонение пустой/whitespace строки тикового файла. Призрак
+        /// Отклонение пустой/whitespace строки тикового файла. Призрак
         /// Time=MinValue/Price=0/Volume=0 из молчаливого return Trade.SetTradeFromString
         /// не должен попадать в NewTradesEvent
         /// </summary>
@@ -7133,8 +7133,8 @@ namespace OsEngine.Market.Servers.Tester
             // запись на 1-м отклонении (0 % 100) и сдвиг меток на 11/101/201
             if (_rejectedBlankLinesFromOpen <= 10 || _rejectedBlankLinesFromOpen % 100 == 0)
             {
-                // тип Error приходит форвардом TesterServer_LogMessageEvent: контракт события
-                // Action<string> тип не перевозит, расширять его ради одного сообщения не будем
+                // Тип Error приходит форвардом TesterServer_LogMessageEvent: контракт события
+                // Action<string> тип не перевозит
                 SendLogMessage(OsLocalization.ConvertToLocString("Eng:Empty or whitespace line in tick file. The line is rejected_Ru:Пустая или пробельная строка в тиковом файле. Строка отклонена_")
                     + " " + FileAddress + ":" + _tickLineNo);
             }
@@ -7879,7 +7879,7 @@ namespace OsEngine.Market.Servers.Tester
                 _isFirstFrame = true;
                 _pendingStreamType = -1;
                 _tradesId = 0;
-                // bug-0835: счётчики отклонённых строк сбрасываются только здесь,
+                // Счётчики отклонённых строк сбрасываются только здесь,
                 // Start()/RestartServer их не трогают
                 _tickLineNo = 0;
                 _rejectedBlankLines = 0;
