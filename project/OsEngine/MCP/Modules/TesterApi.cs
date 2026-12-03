@@ -748,9 +748,8 @@ namespace OsEngine.MCP.Modules
             };
         }
 
-        // BUG-0831: one progress formula for the status and the tester.test.progress event,
-        // clamped to [0;100]. The old duplicated one had no clamp: before the period start it went
-        // negative (observed -6000 on midnight start) and after the data end it passed 100 (110)
+        // One progress formula for the status and the tester.test.progress event,
+        // clamped to [0;100]: outside the test period the raw ratio leaves that range
         private static double CalcProgressPercent(TesterServer server)
         {
             if (server.TimeEnd <= server.TimeStart)

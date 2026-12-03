@@ -876,13 +876,9 @@ namespace OsEngine.Market.Servers.Tester
                     return;
                 }
 
-                // BUG-0831: the clock starts at the test start time, not at midnight of the start day.
-                // The old midnight init made the worker run a dead zone (every second as a no-op tick)
-                // before the period, and GetTesterStatus reported negative progress until it was passed.
-                // The seed is cut to the start of the start minute: candle delivery matches TimeNow against
-                // the candle TimeStart, so a fractional seed (.500/:37) never equalled an aligned candle
-                // and dropped the whole file as a false exhaustion. The dead zone is at most 59s and the
-                // progress is clamped. The alignment while-loops below the second stay unreachable here.
+                // The clock starts at the test start time. The seed is cut to the start of the start
+                // minute: candle delivery matches TimeNow against the candle TimeStart, so a fractional
+                // seed never equals an aligned candle. The dead zone is at most 59s and progress is clamped.
                 DateTime timeStartSeed = new DateTime(TimeStart.Year, TimeStart.Month, TimeStart.Day,
                     TimeStart.Hour, TimeStart.Minute, 0);
                 TimeNow = timeStartSeed;
@@ -1228,9 +1224,8 @@ namespace OsEngine.Market.Servers.Tester
 
         private bool _dataIsActive;
 
-        // BUG-0831: the first tick after TestingStart must sample data at TimeStart itself,
-        // the way the old midnight crawl passed through TimeStart exactly one second at a time.
-        // Without it the candle sitting on the period start would be skipped by the advance
+        // The first tick after TestingStart must sample data at TimeStart itself:
+        // advancing first would skip the candle sitting on the period start
         private bool _firstLoadPending;
 
         private bool _needToReloadSecurities;
@@ -1366,8 +1361,8 @@ namespace OsEngine.Market.Servers.Tester
                 return;
             }
 
-            // BUG-0831: the first tick after start does not advance: the clock was seeded at TimeStart
-            // and must deliver the data of the period start itself. Every later tick advances as before
+            // The first tick after start does not advance: the clock was seeded at TimeStart
+            // and must deliver the data of the period start itself
             if (_firstLoadPending)
             {
                 _firstLoadPending = false;
@@ -1399,10 +1394,9 @@ namespace OsEngine.Market.Servers.Tester
                 _candleSeriesTesterActivate[i].Load(TimeNow);
             }
 
-            // BUG-0831: the data ended before the period. Every active candle file has reported
-            // EOF (SecurityTester.DataExhausted) while the clock stays inside the period, so the
-            // timer stop is far ahead. Without this stop the run goes silent and burns the period
-            // doing nothing. Finish the test through the standard end path instead.
+            // Every active candle file has reported EOF (SecurityTester.DataExhausted) while the clock
+            // stays inside the period, so the timer stop is far ahead. Stop through the standard end
+            // path: otherwise the run goes silent and burns the period doing nothing
             // Ticks and market depth keep their own end-of-data semantics and are not matched here
             if (_dataIsActive && AllCandleDataExhausted())
             {
@@ -1443,11 +1437,11 @@ namespace OsEngine.Market.Servers.Tester
 
         private DateTime _timeLastCandle;
 
-        // BUG-0831: true when every activated entry is a candle file with no data left ahead
+        // True when every activated entry is a candle file with no data left ahead
         // of the running clock. Two seals count: the EOF flag from CheckCandles, and a per-security
         // data end strictly inside the period (the gate in CheckCandles then suppresses reads, so
         // the flag never appears). A mixed candle+tick run stays false on purpose: ticks report
-        // neither seal and must run to the period stop as before
+        // neither seal and must run to the period stop
         private bool AllCandleDataExhausted()
         {
             List<SecurityTester> entries = _candleSeriesTesterActivate;
@@ -4899,9 +4893,8 @@ namespace OsEngine.Market.Servers.Tester
                     security[security.Count - 1].TimeStart = candle.TimeStart;
 
                     Candle candle2 = new Candle();
-                    // BUG-0831: a single-record file is valid data: the second row may be absent,
-                    // this probe only advances the reader. SetCandleFromString(null) threw an NRE
-                    // and the file was rejected silently in the catch below
+                    // A single-record file is valid data: the second row may be absent,
+                    // this probe only advances the reader
                     string secondRowInFile = reader.ReadLine();
                     if (secondRowInFile != null)
                     {
@@ -5085,11 +5078,11 @@ namespace OsEngine.Market.Servers.Tester
 
                     // last data / последняя дата
 
-                    // BUG-0831: the header and price scans above can leave this reader at EOF
-                    // (short files) or mid-file (reopens in the price loop). The old code then skipped
-                    // the scan below and silently used the first row as the last one: TimeEnd became
-                    // the time of the first candle and the candle gate in CheckCandles killed every
-                    // later tick. Rewind and scan the whole file instead
+                    // The header and price scans above can leave this reader at EOF
+                    // (short files) or mid-file (reopens in the price loop). Rewind and scan the whole
+                    // file: otherwise the first row is silently used as the last one, TimeEnd becomes
+                    // the time of the first candle and the candle gate in CheckCandles kills every
+                    // later tick
                     reader.DiscardBufferedData();
                     reader.BaseStream.Seek(0, SeekOrigin.Begin);
 
@@ -5108,8 +5101,7 @@ namespace OsEngine.Market.Servers.Tester
 
                     if (lastString == null)
                     {
-                        // BUG-0831: no last record established — the old fallback "last row = first row"
-                        // hid it; reject the file with a log line instead
+                        // No last record established: reject the file with a log line
                         SendLogMessage(OsLocalization.ConvertToLocString(
                             "Eng:The last record was not found in the file. The file is rejected_Ru:Последняя запись в файле не найдена. Файл отклонён_")
                             + " " + files[i], LogMessageType.System);
@@ -5122,7 +5114,7 @@ namespace OsEngine.Market.Servers.Tester
                     security[security.Count - 1].TimeEnd = candle3.TimeStart;
                     security[security.Count - 1].Security.Expiration = candle3.TimeStart;
 
-                    // BUG-0831: records in descending order make TimeEnd earlier than TimeStart;
+                    // Records in descending order make TimeEnd earlier than TimeStart;
                     // such a period silently delivers nothing, the file is not data in this shape
                     if (security[security.Count - 1].TimeEnd < security[security.Count - 1].TimeStart)
                     {
@@ -5254,8 +5246,7 @@ namespace OsEngine.Market.Servers.Tester
                 // ticks ver.2 / тики 2 вар: 20151006,040529,3010,5,Buy/Sell/Unknown
 
                 string firstRowInFile = reader.ReadLine();
-                // BUG-0831 (symmetric, preventive): no "last row = first row" fallback;
-                // the last record must be established by the reads below or the file is rejected
+                // The last record must be established by the reads below, otherwise the file is rejected
                 string lastString2 = null;
 
                 if (string.IsNullOrEmpty(firstRowInFile))
@@ -5275,7 +5266,7 @@ namespace OsEngine.Market.Servers.Tester
                     security[security.Count - 1].TimeStart = trade.Time;
                     security[security.Count - 1].DataType = SecurityTesterDataType.Tick;
 
-                    // BUG-0831 (symmetric): rewind to the file start so the reads below track the last
+                    // Rewind to the file start so the reads below track the last
                     // record for every file size, including files shorter than the price-step loop
                     reader.DiscardBufferedData();
                     reader.BaseStream.Seek(0, SeekOrigin.Begin);
@@ -5410,8 +5401,8 @@ namespace OsEngine.Market.Servers.Tester
 
                     if (lastString2 == null)
                     {
-                        // BUG-0831 (symmetric): same rule as the candle loader — no last record
-                        // established means reject with a log, not a silent first-row fallback
+                        // Same rule as the candle loader: no last record
+                        // established means reject with a log
                         SendLogMessage(OsLocalization.ConvertToLocString(
                             "Eng:The last record was not found in the file. The file is rejected_Ru:Последняя запись в файле не найдена. Файл отклонён_")
                             + " " + files[i], LogMessageType.System);
@@ -5425,7 +5416,7 @@ namespace OsEngine.Market.Servers.Tester
                     security[security.Count - 1].TimeEnd = trade2.Time;
                     security[security.Count - 1].Security.Expiration = trade2.Time;
 
-                    // BUG-0831 (symmetric): descending records make an empty period, reject as candles do
+                    // Descending records make an empty period, reject as candles do
                     if (trade2.Time < security[security.Count - 1].TimeStart)
                     {
                         SendLogMessage(OsLocalization.ConvertToLocString(
@@ -6952,9 +6943,9 @@ namespace OsEngine.Market.Servers.Tester
 
         private void CheckCandles(DateTime now)
         {
-            // BUG-0831: the rewind at EndOfStream replayed the finished file from the start on every
-            // later tick of a run whose data ended before the period; the run below then read the
-            // first records again as fresh ones. A repeat run re-creates the reader in Clear()
+            // No rewind at EndOfStream: it would replay the finished file from the start on every
+            // later tick, and the run would read the first records again as fresh ones.
+            // A repeat run re-creates the reader in Clear()
             if (_reader == null)
             {
                 _reader = new StreamReader(FileAddress);
@@ -7042,10 +7033,8 @@ namespace OsEngine.Market.Servers.Tester
             while (LastCandle == null ||
                 LastCandle.TimeStart < now)
             {
-                // BUG-0831: the file ended ahead of the period: ReadLine returns null and
-                // SetCandleFromString(null) threw an NRE that the worker thread logged as a critical
-                // error, then the gate suppressed everything else. Data exhausted is a state now,
-                // not a crash: the flag stops the run via LoadNextData
+                // The file ended ahead of the period: ReadLine returns null.
+                // Data exhausted is a state, not a crash: the flag stops the run via LoadNextData
                 string nextRow = _reader.ReadLine();
 
                 if (string.IsNullOrEmpty(nextRow))
@@ -7953,9 +7942,8 @@ namespace OsEngine.Market.Servers.Tester
 
         private StreamReader _reader;
 
-        // BUG-0831: the candle file reached EOF while the test period was still running.
-        // The flag replaces the NRE-on-null data feed and lets LoadNextData stop the run
-        // as finished instead of spinning silently
+        // The candle file reached EOF while the test period was still running.
+        // The flag lets LoadNextData stop the run as finished
         public bool DataExhausted;
 
         private void MarkDataExhausted()
