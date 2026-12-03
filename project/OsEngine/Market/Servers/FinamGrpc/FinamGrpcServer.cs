@@ -1930,14 +1930,17 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
         public List<Candle> GetCandleDataToSecurity(Security security, TimeFrameBuilder timeFrameBuilder, DateTime startTime, DateTime endTime, DateTime actualTime)
         {
+            long generation = 0;
+
             try
             {
+                generation = _generation;
+
                 if (security == null || timeFrameBuilder == null || ServerStatus != ServerConnectStatus.Connect)
                 {
                     return null;
                 }
 
-                long generation = _generation;
                 FTimeFrame frame = ConvertTimeFrame(timeFrameBuilder.TimeFrame);
 
                 if (frame == FTimeFrame.Unspecified)
@@ -2033,6 +2036,12 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 }
 
                 return candles.Count == 0 ? null : candles;
+            }
+            // Exits from an already closed generation are fallout of our own Disconnect, not a live failure.
+            catch (Exception) when (generation != 0 && generation != _generation)
+            {
+                SendLogMessage("Finam candles request stopped by session close.", LogMessageType.System);
+                return null;
             }
             catch (Exception error)
             {
