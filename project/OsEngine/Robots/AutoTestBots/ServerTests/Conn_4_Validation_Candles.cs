@@ -158,7 +158,7 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
                 return null;
             }
 
-            string[] secsInString = SecutiesToSubscribe.Split(SecuritiesSeparator[0]);
+            string[] secsInString = SecutiesToSubscribe.Split(new[] { SecuritiesSeparator }, StringSplitOptions.None);
 
             List<Security> secsToTest = new List<Security>();
 
