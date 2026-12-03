@@ -83,7 +83,7 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
             // при ненулевом остатке невалидна любая нога: SHORT не даст шорт (Error 12), LONG сломается на Error 9; до гарда нет ни подписок, ни ордеров
 
-            // bug-0814: гард — по Flat(M): все совпавшие строки нулевые, Σ|ValueCurrent|==0.
+            // Гард — по Flat(M): все совпавшие строки нулевые, Σ|ValueCurrent|==0.
             // Знаковая net-сумма обнулилась бы на остатке +14 LONG / −14 SHORT (ложный хедж)
 
             bool startFlat;
@@ -224,8 +224,8 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
             SendSellOrder(mySecurity, md.Bids[0].Price.ToDecimal(), OrderPositionConditionType.Close);
 
-            // 5 ждём закрытия: все совпавшие строки портфеля нулевые (bug-0814).
-            // «value изменилось» пропускало остаток +14/−14 net-нулём и теряло защиту tr 509
+            // 5 ждём закрытия: все совпавшие строки портфеля нулевые (Flat(M)).
+            // Net-нулёвой остаток (+14/−14) — не закрытие, поэтому критерий — сумма модулей
 
             endWaitTime = DateTime.Now.AddSeconds(15);
 
@@ -327,8 +327,8 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
             SendBuyOrder(mySecurity, md.Asks[0].Price.ToDecimal(), OrderPositionConditionType.Close);
 
-            // 5 ждём закрытия: все совпавшие строки портфеля нулевые (bug-0814).
-            // «value изменилось» пропускало остаток +14/−14 net-нулём и теряло защиту tr 509
+            // 5 ждём закрытия: все совпавшие строки портфеля нулевые (Flat(M)).
+            // Net-нулёвой остаток (+14/−14) — не закрытие, поэтому критерий — сумма модулей
 
             endWaitTime = DateTime.Now.AddSeconds(15);
 
@@ -372,10 +372,8 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
                 return false;
             }
 
-            // bug-0814: знаковая сумма Σ ValueCurrent по всем совпавшим строкам M (было first-match).
-            // Для one-way (одна строка) значение побайтно прежнее. Дубли строки одного состояния
-            // удваивают сумму при разноимённых дублях (WS BinanceF мёртв, одноимённые мержит SetNewPosition),
-            // но не меняют знак, ноль и факт изменения
+            // Знаковая сумма Σ ValueCurrent по всем совпавшим строкам M.
+            // Значимы знак, ноль и факт изменения, а не величина
 
             decimal sum = 0;
 
@@ -458,7 +456,7 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
             // bug-0813: коннекторы декларируют схему имён строк портфеля через permission. Без этого
             // балансовая строка «USDT» линейного контракта читается гардом Error 57 как позиция,
             // а позиции с суффиксами _LONG/_SHORT/_BOTH не видны матчеру (Error 8 после Buy).
-            // bug-0814: те же exceptions и trimming, но собираются ВСЕ совпавшие строки, не first-match
+            // Те же exceptions и trimming: собираются ВСЕ совпавшие строки
 
             IServerPermission permission = ServerMaster.GetServerPermission(Server.ServerType);
 
@@ -469,10 +467,6 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
             string[] trimSuffixes = permission == null
                 ? null
                 : permission.ManuallyClosePositionOnBoard_ValuesForTrimmingName;
-
-            // при permission == null и пустых/нулевых списках остаётся прежний OR точных имён;
-            // «побайтно как до bug-0813/bug-0814» верно при <2 совпавших строк: при >=2 база брала
-            // first-match, здесь ΣV (:380) — знак, ноль и факт изменения совпадают, величина — нет
 
             for (int i = 0; i < myPositions.Count; i++)
             {
@@ -802,7 +796,7 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
             order.Price = price;
             order.Volume = volume;
             order.Side = side;
-            order.PositionConditionType = condition; // bug-0814: Close на закрывающей ноге. На hedge-коннекторах None+Sell трактуется биржей как открытие шорта, а не закрытие лонга
+            order.PositionConditionType = condition; // На hedge-коннекторах None+Sell трактуется биржей как открытие шорта, а не закрытие лонга
             order.NumberUser = NumberGen.GetNumberOrder(StartProgram.IsOsTrader);
             order.ServerType = Server.ServerType;
             order.TypeOrder = OrderPriceType.Limit;
