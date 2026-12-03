@@ -526,6 +526,7 @@ namespace OsEngine.Market.Servers.BinGxSpot
 
                     if (response.code == "0")
                     {
+                        SendLogMessage($"RequestCandleHistory accepted code {response.code}, klines {response.data?.Count ?? 0}", LogMessageType.System);
                         return ConvertCandles(response.data);
                     }
                     else
@@ -684,7 +685,32 @@ namespace OsEngine.Market.Servers.BinGxSpot
             }
             while (true);
 
-            return allCandles;
+            // A code 0 payload can carry candles outside the window; only in-window candles are data
+            // Bounds are compared in the wire ms encoding: the request truncates the window to ms
+            long windowStartMs = TimeManager.GetTimeStampMilliSecondsToDateTime(startTime);
+            long windowEndMs = TimeManager.GetTimeStampMilliSecondsToDateTime(endTime);
+            List<Candle> inWindow = new List<Candle>();
+            int dropped = 0;
+
+            for (int i = 0; i < allCandles.Count; i++)
+            {
+                long candleMs = TimeManager.GetTimeStampMilliSecondsToDateTime(allCandles[i].TimeStart);
+                if (candleMs >= windowStartMs && candleMs <= windowEndMs)
+                {
+                    inWindow.Add(allCandles[i]);
+                }
+                else
+                {
+                    dropped++;
+                }
+            }
+
+            if (dropped > 0)
+            {
+                SendLogMessage($"GetCandleDataToSecurity dropped {dropped} candles outside the requested window", LogMessageType.Warning);
+            }
+
+            return inWindow;
         }
 
         private bool CheckTime(DateTime startTime, DateTime endTime, DateTime actualTime)
