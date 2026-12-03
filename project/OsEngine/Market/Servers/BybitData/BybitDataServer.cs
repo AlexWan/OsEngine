@@ -38,9 +38,7 @@ namespace OsEngine.Market.Servers.BybitData
 
         private static readonly TimeSpan StaleRunAge = TimeSpan.FromMinutes(60);
 
-        // BUG-0733: every transport wait below is bounded. Static mutable, NOT readonly: .NET 10 reflection
-        // refuses initonly static fields (FieldAccessException, proven by RED pin P0), and the loopback
-        // stall-robot stand must override these caps to seconds. Production assigns them at type init only.
+        // Non-readonly: .NET reflection cannot assign initonly static fields (FieldAccessException).
         private static TimeSpan HttpHeadTimeout = TimeSpan.FromSeconds(30);
         private static TimeSpan DownloadTimeout = TimeSpan.FromMinutes(10);
         private static TimeSpan GateTimeout = TimeSpan.FromSeconds(30);
@@ -115,8 +113,6 @@ namespace OsEngine.Market.Servers.BybitData
         {
             ConfigureHttpClientForString();
 
-            // BUG-0733: bounded probe. Was an unguarded .Result: a transport throw escaped Connect
-            // and broke the reconnect cycle of the host.
             try
             {
                 using CancellationTokenSource cts = new CancellationTokenSource(HttpHeadTimeout);
@@ -250,7 +246,6 @@ namespace OsEngine.Market.Servers.BybitData
                         SendLogMessage($"Securities error. category={category}, page={pageCount}: no http response", LogMessageType.Error);
                         break;
                     }
-                    // BUG-0733: CT overload replaces bare .Result, bounded at HttpHeadTimeout
                     using CancellationTokenSource cts = new CancellationTokenSource(HttpHeadTimeout);
                     string response_msg = responseMessage.Content.ReadAsStringAsync(cts.Token).GetAwaiter().GetResult();
 
@@ -531,9 +526,7 @@ namespace OsEngine.Market.Servers.BybitData
 
                     if (responseMessage == null)
                     {
-                        // BUG-0733 A1: single refusal from CreatePublicQuery (timeout / gate). Break keeps collected
-                        // candles = partial series; this Error is the mandatory truncation signature - a cut
-                        // page must not look like a complete load.
+                        // A cut page must not look like a complete load: kept candles are a partial series.
                         SendLogMessage($"Candle History error. No http response. symbol={security.Name}. Series truncated, loaded pages kept", LogMessageType.Error);
                         break;
                     }
@@ -596,9 +589,7 @@ namespace OsEngine.Market.Servers.BybitData
 
                 if (responseMessage == null)
                 {
-                    // BUG-0733 A1: null = transport timeout or gate refusal (CreatePublicQuery already logged it).
-                    // Break WITHOUT the sleep-retry: a gate timeout is not 10006, 3x(timeout+sleep) would
-                    // re-create the quasi-hang this fix removes.
+                    // Timeout or gate refusal, already logged by CreatePublicQuery. Not a rate-limit 10006: no retry sleep.
                     break;
                 }
 
@@ -773,8 +764,6 @@ namespace OsEngine.Market.Servers.BybitData
                     }
                     else
                     {
-                        // BUG-0733: was System. A skipped day is now a signed failure (bounded download refusal,
-                        // single attempt), the per-archive Error above carries the transport reason.
                         SendLogMessage($"No data. File: " + archivesNames[i], LogMessageType.Error);
                     }
                 }
@@ -822,10 +811,7 @@ namespace OsEngine.Market.Servers.BybitData
 
                 ConfigureHttpClientForFile();
 
-                // BUG-0733: HeadersRead + streamed copy under one hard cap (DownloadTimeout). The old form
-                // buffered the whole archive in RAM and CopyTo had no bound at all: a stalled body hung
-                // the tick-loading thread forever. A cut transfer leaves a partial gz in runDir - the day
-                // is skipped by the caller (one attempt per archive per run), the file dies in the purge.
+                // One cap covers headers through body end. A cut transfer leaves a partial gz in runDir; the caller skips the day, the purge removes the file.
                 using CancellationTokenSource cts = new CancellationTokenSource(DownloadTimeout);
 
                 using (HttpResponseMessage response = _httpClient.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, cts.Token).GetAwaiter().GetResult())
@@ -914,8 +900,7 @@ namespace OsEngine.Market.Servers.BybitData
         {
             ConfigureHttpClientForString();
 
-            // BUG-0733: bounded listing fetch. Throw propagates to GetTickDataToSecurity (catch logs,
-            // finally purges runDir); the day-skip path of the caller stays as is, one attempt per listing.
+            // Throw propagates to GetTickDataToSecurity: it logs and purges runDir in finally.
             string html;
             try
             {
@@ -1100,15 +1085,13 @@ namespace OsEngine.Market.Servers.BybitData
 
             lock (_httpClientLocker)
             {
-                // BUG-0733: bounded gate wait. Was WaitToProceed() = Infinite on a static monitor: one stuck
-                // token blocked every CreatePublicQuery caller in the process (the H-B amplifier).
+                // Bounded wait: _httpClientLocker is process-wide, an unbounded gate wait would block every caller.
                 gatePassed = _rateGate.WaitToProceed(GateTimeout);
             }
 
             if (!gatePassed)
             {
-                // Single refusal upward, NO retry loop (TZ v2 A6): a gate timeout is not a rate-limit echo,
-                // hammering the exchange would only amplify 10006.
+                // A gate timeout is not a rate-limit echo: single refusal upward, no retry loop.
                 SendLogMessage($"CreatePublicQuery: rate gate timeout {(int)GateTimeout.TotalMilliseconds}ms, request dropped. {uri}", LogMessageType.Error);
                 return null;
             }
