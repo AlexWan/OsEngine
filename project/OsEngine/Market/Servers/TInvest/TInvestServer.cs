@@ -6069,8 +6069,9 @@ namespace OsEngine.Market.Servers.TInvest
                             order.StopPrice = activeOrder.StopPrice;
                         }
 
-                        if (order.State != OrderStateType.Active)
-                        {
+                        if (order.State != OrderStateType.Active
+                            && state.Status != StopOrderStatusOption.StopOrderStatusUnspecified)
+                        {   // StopOrderStatusUnspecified — unset-поле стрима, не состояние. Живой стоп не вытесняем
                             _activeStopOrders.Remove(activeOrder);
                         }
                     }
@@ -6091,6 +6092,12 @@ namespace OsEngine.Market.Servers.TInvest
                 if (isOurOrder == false)
                 {
                     // стоп-ордер не наш, игнорируем
+                    return;
+                }
+
+                if (state.Status == StopOrderStatusOption.StopOrderStatusUnspecified)
+                {   // StopOrderStatusUnspecified — unset-поле, не состояние. Фиксируем и пропускаем
+                    LogOrderInFullLog(order, "StopOrderState UNSPECIFIED — skip (transient)");
                     return;
                 }
 
@@ -8440,6 +8447,11 @@ namespace OsEngine.Market.Servers.TInvest
 
                         if (stop.Status == StopOrderStatusOption.StopOrderStatusActive)
                         {
+                            continue;
+                        }
+
+                        if (stop.Status == StopOrderStatusOption.StopOrderStatusUnspecified)
+                        {   // StopOrderStatusUnspecified — unset-поле, не состояние. None-строку в историю не добавляем
                             continue;
                         }
 
