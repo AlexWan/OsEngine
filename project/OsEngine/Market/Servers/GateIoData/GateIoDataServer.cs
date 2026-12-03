@@ -382,22 +382,15 @@ namespace OsEngine.Market.Servers.GateIoData
                     }
                 }
 
-                if (maxStartTime > currMonthStart)
-                {
-                    SendLogMessage("Maximum interval is 10,000 candles from today!", LogMessageType.Error);
-                }
-
+                // No separate "Maximum interval" here: when REST clamps inside the current month,
+                // the single cut record below reports the same fact (no duplicate Error per cause)
                 DateTime restStart = maxStartTime > currMonthStart ? maxStartTime : currMonthStart;
 
-                bool restFailed = false;
+                bool restFailed;
 
-                List<Candle> restPart = GetCandlesCurrMonth(security, timeFrameBuilder.TimeFrameTimeSpan, restStart, endTime);
+                List<Candle> restPart = GetCandlesCurrMonth(security, timeFrameBuilder.TimeFrameTimeSpan, restStart, endTime, out restFailed);
 
-                if (restPart == null) // REST error must not drop the archive part
-                {
-                    restFailed = true;
-                }
-                else
+                if (restPart != null) // REST error must not drop the archive part
                 {
                     allCandles.AddRange(restPart);
                 }
@@ -412,14 +405,18 @@ namespace OsEngine.Market.Servers.GateIoData
                 // Window filter by the original startTime (the floor/clamp must not widen the user window)
                 List<Candle> inWindow = allCandles.FindAll(c => c.TimeStart >= startTime && c.TimeStart < endTime);
 
-                if (inWindow.Count > 0 && (inWindow[0].TimeStart > startTime.AddMinutes(tfTotalMinutes)
+                if (inWindow.Count == 0
+                    || inWindow[0].TimeStart > startTime.AddMinutes(tfTotalMinutes)
                     || restFailed
-                    || restStart > currMonthStart
-                    || (restPart != null && restPart.Count == 0 && restStart < endTime)))
+                    || restStart > currMonthStart)
                 {
+                    string realStart = inWindow.Count > 0
+                        ? inWindow[0].TimeStart.ToString("yyyy-MM-dd HH:mm")
+                        : "none in window";
+
                     SendLogMessage($"Candles result cut for {security.Name} {interval}: requested start {startTime:yyyy-MM-dd HH:mm}, " +
-                        $"real start {inWindow[0].TimeStart:yyyy-MM-dd HH:mm}, REST error: {restFailed}, REST back-window start {maxStartTime:yyyy-MM-dd HH:mm}. " +
-                        $"Requested head or tail may be missing.", LogMessageType.Error);
+                        $"real start {realStart}, REST error: {restFailed}, REST back-window start {maxStartTime:yyyy-MM-dd HH:mm}. " +
+                        $"Requested head, middle or tail may be missing.", LogMessageType.Error);
                 }
 
                 return inWindow;
@@ -621,7 +618,19 @@ namespace OsEngine.Market.Servers.GateIoData
 
         private List<Candle> GetCandlesCurrMonth(Security security, TimeSpan tf, DateTime startTime, DateTime endTime)
         {
+            bool restFailed;
+            return GetCandlesCurrMonth(security, tf, startTime, endTime, out restFailed);
+        }
+
+        /// <summary>
+        /// Load current-month candles over REST chunks. restFailed is set on any REST error,
+        /// including one after a partial collection: then the return is non-null but the tail is lost
+        /// </summary>
+        private List<Candle> GetCandlesCurrMonth(Security security, TimeSpan tf, DateTime startTime, DateTime endTime, out bool restFailed)
+        {
             List<Candle> candlesResult = new List<Candle>();
+
+            restFailed = false;
 
             DateTime startTimeData = startTime;
             DateTime partEndTime = startTimeData.AddMinutes(tf.TotalMinutes * 500);
@@ -636,9 +645,11 @@ namespace OsEngine.Market.Servers.GateIoData
                 List<Candle> candles = GetCandlesHistory(security, interval, from, to);
 
                 // A REST error is not "no data": error before the first chunk fails the call (null);
-                // error after chunks were collected returns what we have, same as the tick path
+                // error mid-way keeps the collected part but flags the call (the tail is lost)
                 if (candles == null)
                 {
+                    restFailed = true;
+
                     return candlesResult.Count > 0 ? candlesResult : null;
                 }
 
