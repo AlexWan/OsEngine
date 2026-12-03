@@ -133,8 +133,8 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
             // разовый пик и FAIL-ил все итерации; справочно он остаётся в SERVICE INFO
             // bug-0734 (G4): база не до подписки — первая подписка 30 серий грузит историю
             // в кучу, над пустой базой прирост давал >20% и ложный Error 2 на первой же
-            // итерации. База фиксируется на первом замере после первой успешной подписки
-            // (в цикле ниже); сравнение >120 и тексты сообщений прежние
+            // итерации.
+            // Base is captured after the heap settles, not on the first post-subscribe sample
 
             long startMemory = 0;
 
@@ -166,8 +166,13 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
                         if (startMemory == 0)
                         {
-                            // bug-0734 (G4): база = первый замер сразу после первой успешной
-                            // подписки 30 серий; все итерации сравниваются с этой базой
+                            // Settling waits for the async history load before the memory base is captured
+                            curMemory = WaitHeapSettled();
+
+                            if (_settleWindowExpired)
+                            {
+                                this.SetNewServiceInfo("Memory base settle window expired");
+                            }
 
                             startMemory = curMemory;
                             this.SetNewServiceInfo("Memory on start: " + startMemory);
@@ -290,6 +295,36 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
             }
 
             _subscribedSeries.Clear();
+        }
+
+        private static bool _settleWindowExpired;
+
+        private static long WaitHeapSettled()
+        {
+            _settleWindowExpired = false;
+
+            long prev = GetMeasuredMemory();
+            long last = prev;
+            int waited = 0;
+
+            while (waited < 120000)
+            {
+                Thread.Sleep(5000);
+                waited += 5000;
+                long cur = GetMeasuredMemory();
+                last = cur;
+                long diff = cur >= prev ? cur - prev : prev - cur;
+
+                if (diff <= prev / 20)
+                {
+                    return cur;
+                }
+
+                prev = cur;
+            }
+
+            _settleWindowExpired = true;
+            return last;
         }
 
         /// <summary>
