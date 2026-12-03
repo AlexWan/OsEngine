@@ -309,9 +309,7 @@ namespace OsEngine.Market.Servers.GateIoData
 
             NewSecurityCheck(security.Name);
 
-            // Gate.io rejects from earlier than 10,000 candles back (400 "Candlestick too long ago"),
-            // so the clamp keeps a 10-point margin for server clock and latency and is rounded up
-            // to the TF grid from the Unix epoch: Gate.io aligns candle times (4h/Day start at 00:00 UTC)
+            // Gate.io rejects from beyond 10,000 candles back, so the clamp keeps a 10-point margin
             int timeRange = tfTotalMinutes * (10000 - 10);
 
             DateTime maxStartTime = RoundUpToTfGrid(DateTime.UtcNow.AddMinutes(-timeRange), timeFrameBuilder.TimeFrameTimeSpan);
@@ -356,9 +354,7 @@ namespace OsEngine.Market.Servers.GateIoData
                 SendLogMessage($"Atention! The loading of candles for the current month can be very long.\n" +
                    $"For fast loading, set end time to {currMonthStart.ToShortDateString()}.", LogMessageType.Error);
 
-                // Cross-month window = archive months up to the previous month + REST for the current month.
-                // GetMonthsList includes the upper bound month, hence AddMonths(-1): the current month archive
-                // is not on the server and its 404 would poison _notExistingArchives until reconnect
+                // Cross-month window is archive months through the previous month plus REST for the current month
                 string interval = GetInterval(timeFrameBuilder.TimeFrameTimeSpan);
 
                 DateTime archiveStartTime = startTime;
@@ -368,8 +364,7 @@ namespace OsEngine.Market.Servers.GateIoData
                     archiveStartTime = new DateTime(2022, 01, 01);
                 }
 
-                // Month-granular list: GetMonthsList is month-based, its only guard against
-                // the current month is the AddMonths(-1) upper bound (T03: never empty in this branch)
+                // AddMonths(-1): current-month archives 404 and would poison _notExistingArchives until reconnect
                 List<string> archiveDates = GetMonthsList(archiveStartTime, currMonthStart.AddMonths(-1));
 
                 for (int i = 0; i < archiveDates.Count; i++)
@@ -382,8 +377,7 @@ namespace OsEngine.Market.Servers.GateIoData
                     }
                 }
 
-                // No separate "Maximum interval" here: when REST clamps inside the current month,
-                // the single cut record below reports the same fact (no duplicate Error per cause)
+                // A clamped REST start is reported once, by the cut record below
                 DateTime restStart = maxStartTime > currMonthStart ? maxStartTime : currMonthStart;
 
                 bool restFailed;
@@ -622,10 +616,6 @@ namespace OsEngine.Market.Servers.GateIoData
             return GetCandlesCurrMonth(security, tf, startTime, endTime, out restFailed);
         }
 
-        /// <summary>
-        /// Load current-month candles over REST chunks. restFailed is set on any REST error,
-        /// including one after a partial collection: then the return is non-null but the tail is lost
-        /// </summary>
         private List<Candle> GetCandlesCurrMonth(Security security, TimeSpan tf, DateTime startTime, DateTime endTime, out bool restFailed)
         {
             List<Candle> candlesResult = new List<Candle>();
@@ -644,8 +634,7 @@ namespace OsEngine.Market.Servers.GateIoData
 
                 List<Candle> candles = GetCandlesHistory(security, interval, from, to);
 
-                // A REST error is not "no data": error before the first chunk fails the call (null);
-                // error mid-way keeps the collected part but flags the call (the tail is lost)
+                // A REST error is not "no data": partial chunks are kept and the lost tail is flagged
                 if (candles == null)
                 {
                     restFailed = true;
@@ -692,10 +681,7 @@ namespace OsEngine.Market.Servers.GateIoData
             return candlesResult;
         }
 
-        /// <summary>
-        /// Round a moment up to the time-frame grid anchored at the Unix epoch. Gate.io aligns candle
-        /// times to this grid (4h/Day boundaries fall on 00:00 UTC), so a clamped REST start must sit on it
-        /// </summary>
+        // Gate.io aligns candle times to the TF grid from the Unix epoch, so a clamped start must sit on it
         private static DateTime RoundUpToTfGrid(DateTime time, TimeSpan timeFrame)
         {
             long tfSeconds = (long)timeFrame.TotalSeconds;
@@ -717,9 +703,6 @@ namespace OsEngine.Market.Servers.GateIoData
             return TimeManager.GetDateTimeFromTimeStampSeconds(unixSeconds - remainder + tfSeconds);
         }
 
-        /// <summary>
-        /// Sort candles by TimeStart and drop same-time duplicates (month seam: archive + REST may overlap)
-        /// </summary>
         private static List<Candle> SortAndClearDuplicateCandles(List<Candle> candles)
         {
             candles.Sort((x, y) => x.TimeStart.CompareTo(y.TimeStart));
