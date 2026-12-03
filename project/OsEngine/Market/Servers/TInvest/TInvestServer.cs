@@ -5796,10 +5796,11 @@ namespace OsEngine.Market.Servers.TInvest
                         // ни к какому состоянию, кроме None (его гасит AServer). Пустой/pseudo-id — skip без
                         // терминальной чистки _orderNumbers: маппинг держим до подтверждённого события, хаб
                         // доверит статус missed-check'ом. Ложный терминал опаснее пропуска (пропуск долечивается)
-                        // Re-poll по REST после skip НЕ внедрён сознательно: у GetOrderStateRequest в вендорном
-                        // TInvestApi.dll нет поля OrderNum — ре-полл по событию с пустым OrderId технически
-                        // невозможен, а лишние unary-вызовы через общий rate-gate не дают ответа там, где
-                        // штатный missed-check хаба (AServerOrdersHub, ~5-25 с) делает то же дешевле
+                        // Re-poll по REST после skip НЕ внедрён сознательно: запрос по request-id семантически
+                        // возможен (OrderIdType.ORDER_ID_TYPE_REQUEST в proto), но отвергнут по цене: GetOrderState
+                        // — unary через общий rate-gate, блокирует читалку стрима до дедлайна 15 с, REQUEST-режим
+                        // живым прогоном не валидирован. Штатный missed-check хаба (AServerOrdersHub, ~5-25 с)
+                        // долечивает состояние дешевле — на нём и стоим
                         if ((order.State == OrderStateType.Active || order.State == OrderStateType.Partial
                              || order.State == OrderStateType.Done || order.State == OrderStateType.Fail
                              || order.State == OrderStateType.Cancel)
@@ -6726,11 +6727,18 @@ namespace OsEngine.Market.Servers.TInvest
                 Guid newUid = Guid.NewGuid();
                 string orderId = newUid.ToString();
 
+                int trimmedEntries = 0;
+
                 lock (_orderNumbersLocker)
                 {
-                    SweepOrderMapsUnderLock();
+                    trimmedEntries = SweepOrderMapsUnderLock();
                     _orderNumbers.Add(orderId, order.NumberUser);
                     _orderNumberAddedUtc[orderId] = DateTime.UtcNow;
+                }
+
+                if (trimmedEntries > 0)
+                {
+                    SendLogMessage($"Order maps trimmed: {trimmedEntries} entries older than {OrderMapEntryMaxAge.TotalHours} h removed (map over cap {OrderMapTrimThreshold})", LogMessageType.System);
                 }
 
                 _orderPrices[orderId] = order.Price;
@@ -7457,11 +7465,12 @@ namespace OsEngine.Market.Servers.TInvest
         // заявки, чьи подтверждённые терминалы так и не пришли (вечно-pseudo id у брокера),
         // иначе оседают на весь процесс. Вызов только под _orderNumbersLocker, точка — постинг.
         // Удалённая пара живой заявки восстанавливается каналом recreate (выше по GetOrderStatusWithTrades)
-        private void SweepOrderMapsUnderLock()
+        // Возвращает число снесённых пар: лог пишется вызывающим ВНЕ _orderNumbersLocker (review-013/019)
+        private int SweepOrderMapsUnderLock()
         {
             if (_orderNumbers.Count <= OrderMapTrimThreshold)
             {
-                return;
+                return 0;
             }
 
             DateTime cutoff = DateTime.UtcNow - OrderMapEntryMaxAge;
@@ -7484,10 +7493,7 @@ namespace OsEngine.Market.Servers.TInvest
                 removed++;
             }
 
-            if (removed > 0)
-            {
-                SendLogMessage($"Order maps trimmed: {removed} entries older than {OrderMapEntryMaxAge.TotalHours} h removed (map over cap {OrderMapTrimThreshold})", LogMessageType.System);
-            }
+            return removed;
         }
 
         public OrderStateType GetOrderStatusWithTrades(Order order, bool processTrades, string source = "")
@@ -7505,7 +7511,7 @@ namespace OsEngine.Market.Servers.TInvest
             }
 
             // Снимок биржевого номера после rate-gate: по нему строится запрос и по нему сверяется ответ (BUG-0802, review-013 minor).
-            // До ожидания брать было поздно: живой order.NumberMarket гонит с перестановкой :6995 в ChangeOrderPrice,
+            // До ожидания брать было поздно: живой order.NumberMarket гонит с перестановкой :7175 в ChangeOrderPrice,
             // а сверка со значением «до ожидания» давала бы ложный mismatch при легитимной перестановке за время ожидания
             string brokerOrderIdSnapshot = order.NumberMarket;
 
@@ -7551,7 +7557,7 @@ namespace OsEngine.Market.Servers.TInvest
                     return OrderStateType.None;
                 }
                 // BUG-0802/bug-0801: состояние из ответа применяем только при подтверждённой идентичности.
-                // Сверка со снимком номера на входе: живое order.NumberMarket гонит с :6995 (ChangeOrderPrice).
+                // Сверка со снимком номера на входе: живое order.NumberMarket гонит с :7175 (ChangeOrderPrice).
                 // Гейд до NoteOrderFound: не сбрасывать счётчик not-found по неподтверждённому ответу (контур BUG-0123)
                 if (string.IsNullOrEmpty(state.OrderId))
                 {
