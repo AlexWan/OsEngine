@@ -534,8 +534,7 @@ namespace OsEngine.Entity
 
         public void UpdateAllCandles()
         {
-            // An update event with no candles carries no data and breaks subscribers that
-            // treat the list as "candles are available"; mirrors the finished-event guard in ConnectorCandles.
+            // An update event with no candles carries no data and breaks list-trusting subscribers.
             if (CandlesAll == null || CandlesAll.Count == 0)
             {
                 return;
