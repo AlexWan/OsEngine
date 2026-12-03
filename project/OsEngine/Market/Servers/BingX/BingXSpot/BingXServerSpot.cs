@@ -560,7 +560,7 @@ namespace OsEngine.Market.Servers.BinGxSpot
 
                     candle.State = CandleState.Finished;
                     candle.TimeStart = TimeManager.GetDateTimeFromTimeStamp(Convert.ToInt64(current[0]));
-                    candle.Volume = current[7].ToDecimal();
+                    candle.Volume = current[5].ToDecimal();
                     candle.Close = current[4].ToDecimal();
                     candle.High = current[2].ToDecimal();
                     candle.Low = current[3].ToDecimal();
