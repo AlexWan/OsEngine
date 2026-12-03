@@ -1003,7 +1003,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             if (col == 2)
             {
-                if (row >= _pairsGrid.Rows.Count)
+                if (row < 0 || row >= _pairsGrid.Rows.Count)
                 {
                     return;
                 }
