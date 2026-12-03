@@ -83,17 +83,21 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
             // при ненулевом остатке невалидна любая нога: SHORT не даст шорт (Error 12), LONG сломается на Error 9; до гарда нет ни подписок, ни ордеров
 
-            decimal start;
+            // Гард — по Flat(M): все совпавшие строки нулевые, Σ|ValueCurrent|==0.
+            // Знаковая net-сумма обнулилась бы на остатке +14 LONG / −14 SHORT (ложный хедж)
 
-            if (!TryGetCurValueBySecurity(mySecurity, out start))
+            bool startFlat;
+            decimal startAbsValue;
+
+            if (!TryGetPositionFlatBySecurity(mySecurity, out startFlat, out startAbsValue))
             {
                 TestEnded();
                 return;
             }
 
-            if (start != 0)
+            if (!startFlat)
             {
-                SetNewError("Error 57. Start position is not flat: " + start);
+                SetNewError("Error 57. Start position is not flat: " + startAbsValue);
                 TestEnded();
                 return;
             }
@@ -168,7 +172,7 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
             // 2 ордер на покупку
 
-            SendBuyOrder(mySecurity, md.Asks[0].Price.ToDecimal());
+            SendBuyOrder(mySecurity, md.Asks[0].Price.ToDecimal(), OrderPositionConditionType.None);
 
             if (this._errors != null &&
                 this._errors.Count > 0)
@@ -218,9 +222,10 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
                 return false;
             }
 
-            SendSellOrder(mySecurity, md.Bids[0].Price.ToDecimal());
+            SendSellOrder(mySecurity, md.Bids[0].Price.ToDecimal(), OrderPositionConditionType.Close);
 
-            // 5 ждём когда состояние портфеля изменится
+            // 5 ждём закрытия: все совпавшие строки портфеля нулевые (Flat(M)).
+            // Net-нулёвой остаток (+14/−14) — не закрытие, поэтому критерий — сумма модулей
 
             endWaitTime = DateTime.Now.AddSeconds(15);
 
@@ -232,16 +237,17 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
                     return false;
                 }
 
-                decimal value;
+                bool isFlat;
+                decimal absValue;
 
-                if (!TryGetCurValueBySecurity(mySecurity, out value))
+                if (!TryGetPositionFlatBySecurity(mySecurity, out isFlat, out absValue))
                 {
                     return false;
                 }
 
-                if (value != currentValue)
+                if (isFlat)
                 {
-                    currentValue = value;
+                    currentValue = 0;
                     break;
                 }
             }
@@ -268,7 +274,7 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
             // 2 ордер на покупку
 
-            SendSellOrder(mySecurity, md.Bids[0].Price.ToDecimal());
+            SendSellOrder(mySecurity, md.Bids[0].Price.ToDecimal(), OrderPositionConditionType.None);
 
             if (this._errors != null &&
                 this._errors.Count > 0)
@@ -319,9 +325,10 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
                 return false;
             }
 
-            SendBuyOrder(mySecurity, md.Asks[0].Price.ToDecimal());
+            SendBuyOrder(mySecurity, md.Asks[0].Price.ToDecimal(), OrderPositionConditionType.Close);
 
-            // 5 ждём когда состояние портфеля изменится
+            // 5 ждём закрытия: все совпавшие строки портфеля нулевые (Flat(M)).
+            // Net-нулёвой остаток (+14/−14) — не закрытие, поэтому критерий — сумма модулей
 
             endWaitTime = DateTime.Now.AddSeconds(15);
 
@@ -333,16 +340,17 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
                     return false;
                 }
 
-                decimal value;
+                bool isFlat;
+                decimal absValue;
 
-                if (!TryGetCurValueBySecurity(mySecurity, out value))
+                if (!TryGetPositionFlatBySecurity(mySecurity, out isFlat, out absValue))
                 {
                     return false;
                 }
 
-                if (value != currentValue)
+                if (isFlat)
                 {
-                    currentValue = value;
+                    currentValue = 0;
                     break;
                 }
             }
@@ -356,13 +364,67 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
         private bool TryGetCurValueBySecurity(Security sec, out decimal value)
         {
+            List<PositionOnBoard> matched;
+
+            if (!GetMatchedPositions(out matched))
+            {
+                value = 0;
+                return false;
+            }
+
+            // Знаковая сумма Σ ValueCurrent по всем совпавшим строкам M.
+            // Значимы знак, ноль и факт изменения, а не величина
+
+            decimal sum = 0;
+
+            for (int i = 0; i < matched.Count; i++)
+            {
+                sum += matched[i].ValueCurrent;
+            }
+
+            value = sum;
+            return true;
+        }
+
+        /// <summary>
+        /// Flat(M): все совпавшие строки портфеля нулевые, Σ|ValueCurrent| == 0. M пусто — плоско
+        /// </summary>
+        private bool TryGetPositionFlatBySecurity(Security sec, out bool flat, out decimal absValue)
+        {
+            List<PositionOnBoard> matched;
+
+            if (!GetMatchedPositions(out matched))
+            {
+                flat = false;
+                absValue = 0;
+                return false;
+            }
+
+            decimal absSum = 0;
+
+            for (int i = 0; i < matched.Count; i++)
+            {
+                absSum += Math.Abs(matched[i].ValueCurrent);
+            }
+
+            flat = absSum == 0;
+            absValue = absSum;
+            return true;
+        }
+
+        /// <summary>
+        /// Совпавшие строки портфеля M по инструменту торговли и активу портфеля
+        /// </summary>
+        private bool GetMatchedPositions(out List<PositionOnBoard> matched)
+        {
+            matched = new List<PositionOnBoard>();
+
             List<Portfolio> portfolious = Server.Portfolios;
 
             if (portfolious == null ||
                 portfolious.Count == 0)
             {
                 SetNewError("Error 14. No Portfolio found");
-                value = 0;
                 return false;
             }
 
@@ -380,7 +442,6 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
             if (myPorftolio == null)
             {
                 SetNewError("Error 15. Portfolio not found");
-                value = 0;
                 return false;
             }
 
@@ -389,15 +450,13 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
             if (myPositions == null)
             {
                 // коннектор ещё ни разу не прислал позицию. легальный плоский старт, не отказ чтения
-                value = 0;
                 return true;
             }
 
-            PositionOnBoard myPositionOnBoard = null;
-
             // bug-0813: коннекторы декларируют схему имён строк портфеля через permission. Без этого
             // балансовая строка «USDT» линейного контракта читается гардом Error 57 как позиция,
-            // а позиции с суффиксами _LONG/_SHORT/_BOTH не видны матчеру (Error 8 после Buy)
+            // а позиции с суффиксами _LONG/_SHORT/_BOTH не видны матчеру (Error 8 после Buy).
+            // Те же exceptions и trimming: собираются ВСЕ совпавшие строки
 
             IServerPermission permission = ServerMaster.GetServerPermission(Server.ServerType);
 
@@ -418,45 +477,33 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
                     continue;
                 }
 
-                if (positionName.Equals(SecurityNameToTrade)
-                    || positionName == AssetInPortfolio)
-                {
-                    myPositionOnBoard = myPositions[i];
-                    break;
-                }
+                bool isMatched = positionName.Equals(SecurityNameToTrade)
+                    || positionName == AssetInPortfolio;
 
-                if (trimSuffixes == null)
+                if (!isMatched
+                    && trimSuffixes != null
+                    && SecurityNameToTrade != null)
                 {
-                    continue;
-                }
-
-                for (int j = 0; j < trimSuffixes.Length; j++)
-                {
-                    if (trimSuffixes[j] != null
-                        && trimSuffixes[j].Length > 0
-                        && positionName.EndsWith(trimSuffixes[j], StringComparison.Ordinal)
-                        && positionName.Substring(0, positionName.Length - trimSuffixes[j].Length)
-                            .Equals(SecurityNameToTrade, StringComparison.Ordinal))
+                    for (int j = 0; j < trimSuffixes.Length; j++)
                     {
-                        myPositionOnBoard = myPositions[i];
-                        break;
+                        if (trimSuffixes[j] != null
+                            && trimSuffixes[j].Length > 0
+                            && positionName.EndsWith(trimSuffixes[j], StringComparison.Ordinal)
+                            && positionName.Substring(0, positionName.Length - trimSuffixes[j].Length)
+                                .Equals(SecurityNameToTrade, StringComparison.Ordinal))
+                        {
+                            isMatched = true;
+                            break;
+                        }
                     }
                 }
 
-                if (myPositionOnBoard != null)
+                if (isMatched)
                 {
-                    break;
+                    matched.Add(myPositions[i]);
                 }
             }
 
-            if (myPositionOnBoard == null)
-            {
-                // нет строки позиции по инструменту/активу: легальное «плоско», ждём дальше (Error 8..13 по таймауту)
-                value = 0;
-                return true;
-            }
-
-            value = myPositionOnBoard.ValueCurrent;
             return true;
         }
 
@@ -478,13 +525,13 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
             return false;
         }
 
-        private void SendBuyOrder(Security mySec, decimal price)
+        private void SendBuyOrder(Security mySec, decimal price, OrderPositionConditionType condition)
         {
             decimal volume = VolumeToTrade;
 
             price = Math.Round(price + mySec.PriceStep * 2, mySec.Decimals); // смещение на 2 тика выше аска для гарантированного исполнения
 
-            Order newOrder = CreateOrder(mySec, price, volume, Side.Buy);
+            Order newOrder = CreateOrder(mySec, price, volume, Side.Buy, condition);
             _waitSide = Side.Buy;
             _waitOrderNumberUser = newOrder.NumberUser;
             _waitOrderMarketNumber = null;
@@ -577,13 +624,13 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
             ClearOrders();
         }
 
-        private void SendSellOrder(Security mySec, decimal price)
+        private void SendSellOrder(Security mySec, decimal price, OrderPositionConditionType condition)
         {
             decimal volume = VolumeToTrade;
 
             price = Math.Round(price - mySec.PriceStep * 2, mySec.Decimals); // смещение на 2 тика ниже бида для гарантированного исполнения
 
-            Order newOrder = CreateOrder(mySec, price, volume, Side.Sell);
+            Order newOrder = CreateOrder(mySec, price, volume, Side.Sell, condition);
             _waitSide = Side.Sell;
             _waitOrderNumberUser = newOrder.NumberUser;
             _waitOrderMarketNumber = null;
@@ -742,13 +789,14 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
             }
         }
 
-        private Order CreateOrder(Security sec, decimal price, decimal volume, Side side)
+        private Order CreateOrder(Security sec, decimal price, decimal volume, Side side, OrderPositionConditionType condition)
         {
             Order order = new Order();
 
             order.Price = price;
             order.Volume = volume;
             order.Side = side;
+            order.PositionConditionType = condition; // На hedge-коннекторах None+Sell трактуется биржей как открытие шорта, а не закрытие лонга
             order.NumberUser = NumberGen.GetNumberOrder(StartProgram.IsOsTrader);
             order.ServerType = Server.ServerType;
             order.TypeOrder = OrderPriceType.Limit;
