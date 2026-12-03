@@ -70,7 +70,7 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
         private List<Security> GetActivateSecurities(string securitiesInStr, string classCode)
         {
-            string[] secInArray = securitiesInStr.Split(SecuritiesSeparator[0]);
+            string[] secInArray = securitiesInStr.Split(new[] { SecuritiesSeparator }, StringSplitOptions.None);
 
             List<Security> securitiesFromServer = Server.Securities;
 
