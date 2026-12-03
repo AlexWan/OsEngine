@@ -38,6 +38,11 @@ namespace OsEngine.Market.Servers.BybitData
 
         private static readonly TimeSpan StaleRunAge = TimeSpan.FromMinutes(60);
 
+        // Non-readonly: .NET reflection cannot assign initonly static fields (FieldAccessException).
+        private static TimeSpan HttpHeadTimeout = TimeSpan.FromSeconds(30);
+        private static TimeSpan DownloadTimeout = TimeSpan.FromMinutes(10);
+        private static TimeSpan GateTimeout = TimeSpan.FromSeconds(30);
+
         public BybitDataServerRealization()
         {
             ServerStatus = ServerConnectStatus.Disconnect;
@@ -108,20 +113,27 @@ namespace OsEngine.Market.Servers.BybitData
         {
             ConfigureHttpClientForString();
 
-            HttpResponseMessage response = _httpClient.GetAsync(_mainFtpUrl).Result;
-
-            if (response.StatusCode == HttpStatusCode.OK)
+            try
             {
+                using CancellationTokenSource cts = new CancellationTokenSource(HttpHeadTimeout);
+                using HttpResponseMessage response = _httpClient.GetAsync(_mainFtpUrl, cts.Token).GetAwaiter().GetResult();
 
-                ServerStatus = ServerConnectStatus.Connect;
-                ConnectEvent?.Invoke();
+                if (response.StatusCode == HttpStatusCode.OK)
+                {
+
+                    ServerStatus = ServerConnectStatus.Connect;
+                    ConnectEvent?.Invoke();
+                }
+                else
+                {
+                    SendLogMessage($"Connect server error: {response.StatusCode}", LogMessageType.Error);
+                }
             }
-            else
+            catch (Exception ex)
             {
-                SendLogMessage($"Connect server error: {response.StatusCode}", LogMessageType.Error);
+                // No ConnectEvent emulation on failure: state stays Disconnect, host reconnects.
+                SendLogMessage("Connect server error: " + ex.Message, LogMessageType.Error);
             }
-
-            response.Dispose();
         }
 
         public void Dispose()
@@ -234,7 +246,8 @@ namespace OsEngine.Market.Servers.BybitData
                         SendLogMessage($"Securities error. category={category}, page={pageCount}: no http response", LogMessageType.Error);
                         break;
                     }
-                    string response_msg = responseMessage.Content.ReadAsStringAsync().Result;
+                    using CancellationTokenSource cts = new CancellationTokenSource(HttpHeadTimeout);
+                    string response_msg = responseMessage.Content.ReadAsStringAsync(cts.Token).GetAwaiter().GetResult();
 
                     // BUG-0578 постоянные page-логи: пагинация и любая обрезка должны быть видны в логе движка
                     SendLogMessage($"Securities page category={category} http={(int)responseMessage.StatusCode} bytes={response_msg.Length} request_no={pageCount}", LogMessageType.System);
@@ -511,7 +524,15 @@ namespace OsEngine.Market.Servers.BybitData
                 {
                     HttpResponseMessage responseMessage = RequestCandleHistoryWithRetries(parametrs, "/v5/market/kline");
 
-                    string response_msg = responseMessage.Content.ReadAsStringAsync().Result;
+                    if (responseMessage == null)
+                    {
+                        // A cut page must not look like a complete load: kept candles are a partial series.
+                        SendLogMessage($"Candle History error. No http response. symbol={security.Name}. Series truncated, loaded pages kept", LogMessageType.Error);
+                        break;
+                    }
+
+                    using CancellationTokenSource cts = new CancellationTokenSource(HttpHeadTimeout);
+                    string response_msg = responseMessage.Content.ReadAsStringAsync(cts.Token).GetAwaiter().GetResult();
 
                     if (responseMessage.StatusCode != HttpStatusCode.OK)
                     {
@@ -565,7 +586,15 @@ namespace OsEngine.Market.Servers.BybitData
             for (int i = 0; i < 3; i++)
             {
                 responseMessage = CreatePublicQuery(parameters, HttpMethod.Get, "/v5/market/kline");
-                string response_msg = responseMessage.Content.ReadAsStringAsync().Result;
+
+                if (responseMessage == null)
+                {
+                    // Timeout or gate refusal, already logged by CreatePublicQuery. Not a rate-limit 10006: no retry sleep.
+                    break;
+                }
+
+                using CancellationTokenSource cts = new CancellationTokenSource(HttpHeadTimeout);
+                string response_msg = responseMessage.Content.ReadAsStringAsync(cts.Token).GetAwaiter().GetResult();
 
                 if (responseMessage.Content != null
                     && !response_msg.Contains("\"retCode\":10006"))
@@ -735,7 +764,7 @@ namespace OsEngine.Market.Servers.BybitData
                     }
                     else
                     {
-                        SendLogMessage($"No data. File: " + archivesNames[i], LogMessageType.System);
+                        SendLogMessage($"No data. File: " + archivesNames[i], LogMessageType.Error);
                     }
                 }
 
@@ -782,15 +811,18 @@ namespace OsEngine.Market.Servers.BybitData
 
                 ConfigureHttpClientForFile();
 
-                using (HttpResponseMessage response = _httpClient.GetAsync(path).GetAwaiter().GetResult())
+                // One cap covers headers through body end. A cut transfer leaves a partial gz in runDir; the caller skips the day, the purge removes the file.
+                using CancellationTokenSource cts = new CancellationTokenSource(DownloadTimeout);
+
+                using (HttpResponseMessage response = _httpClient.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, cts.Token).GetAwaiter().GetResult())
                 {
                     response.EnsureSuccessStatusCode();
 
-                    using (Stream contentStream = response.Content.ReadAsStreamAsync().GetAwaiter().GetResult())
+                    using (Stream contentStream = response.Content.ReadAsStreamAsync(cts.Token).GetAwaiter().GetResult())
 
                     using (FileStream fileStream = new FileStream(tempGzipPath, FileMode.Create, FileAccess.Write, FileShare.None))
                     {
-                        contentStream.CopyTo(fileStream);
+                        contentStream.CopyToAsync(fileStream, 81920, cts.Token).GetAwaiter().GetResult();
                     }
                 }
 
@@ -798,7 +830,7 @@ namespace OsEngine.Market.Servers.BybitData
             }
             catch (Exception ex)
             {
-                SendLogMessage("Сouldn't upload zip archive.\n" + ex, LogMessageType.Error);
+                SendLogMessage($"Couldn't upload zip archive. File: {Path.GetFileName(path)}\n" + ex, LogMessageType.Error);
                 return null;
             }
         }
@@ -868,7 +900,18 @@ namespace OsEngine.Market.Servers.BybitData
         {
             ConfigureHttpClientForString();
 
-            string html = _httpClient.GetStringAsync(url).Result;
+            // Throw propagates to GetTickDataToSecurity: it logs and purges runDir in finally.
+            string html;
+            try
+            {
+                using CancellationTokenSource cts = new CancellationTokenSource(HttpHeadTimeout);
+                html = _httpClient.GetStringAsync(url, cts.Token).GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                SendLogMessage($"directory listing failed/timed out: {url} {ex.Message}", LogMessageType.Error);
+                throw;
+            }
 
             Regex regex = new Regex(@"<a href=""([^""]+)"">([^<]+)</a>");
             MatchCollection matches = regex.Matches(html);
@@ -1038,9 +1081,19 @@ namespace OsEngine.Market.Servers.BybitData
 
         private HttpResponseMessage CreatePublicQuery(Dictionary<string, object> parameters, HttpMethod httpMethod, string uri)
         {
+            bool gatePassed;
+
             lock (_httpClientLocker)
             {
-                _rateGate.WaitToProceed();
+                // Bounded wait: _httpClientLocker is process-wide, an unbounded gate wait would block every caller.
+                gatePassed = _rateGate.WaitToProceed(GateTimeout);
+            }
+
+            if (!gatePassed)
+            {
+                // A gate timeout is not a rate-limit echo: single refusal upward, no retry loop.
+                SendLogMessage($"CreatePublicQuery: rate gate timeout {(int)GateTimeout.TotalMilliseconds}ms, request dropped. {uri}", LogMessageType.Error);
+                return null;
             }
 
             try
@@ -1048,7 +1101,9 @@ namespace OsEngine.Market.Servers.BybitData
                 string jsonPayload = parameters.Count > 0 ? GenerateQueryString(parameters) : "";
 
                 HttpRequestMessage request = new HttpRequestMessage(httpMethod, _restUrl + uri + $"?{jsonPayload}");
-                HttpResponseMessage response = _httpClient?.SendAsync(request).Result;
+
+                using CancellationTokenSource cts = new CancellationTokenSource(HttpHeadTimeout);
+                HttpResponseMessage response = _httpClient?.SendAsync(request, cts.Token).GetAwaiter().GetResult();
 
                 if (response == null)
                 {
