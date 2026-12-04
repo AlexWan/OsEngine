@@ -946,11 +946,11 @@ namespace OsEngine.Market.Servers.BinanceData
                 ? DateTime.ParseExact(fullMonths[0] + "-01", "yyyy-MM-dd", null)
                 : endTime.AddDays(1);
 
-            while (tempDate < firstFullMonthStart && tempDate <= endTime)
+            while (tempDate.Date < firstFullMonthStart && tempDate.Date <= endTime.Date)
             {
-                remainingDays.Add(tempDate.ToString("yyyy-MM-dd"));
+                remainingDays.Add(tempDate.Date.ToString("yyyy-MM-dd"));
 
-                tempDate = tempDate.AddDays(1);
+                tempDate = tempDate.Date.AddDays(1);
             }
 
             //  Processing of days after last full month
