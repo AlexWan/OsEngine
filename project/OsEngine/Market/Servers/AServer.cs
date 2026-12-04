@@ -709,12 +709,9 @@ namespace OsEngine.Market.Servers
         /// </summary>
         private void SaveParam()
         {
-            // Атомарная замена файла (BUG-0167, по образцу OptimizerMaster.WriteFileAtomic / BUG-0404):
-            // строки пишутся в .tmp рядом, Flush(true), затем File.Replace (File.Move, если цели нет).
-            // Отказ записи (залоченный шифратор, disk full, блокировка цели) оставляет предыдущий
-            // Params.txt целым; ошибка — в лог, рваный .tmp удаляется.
+            // Atomic save: parameters go to a unique temp file, then it replaces the target only on success.
             string filePath = @"Engine\" + ServerNameUnique + @"Params.txt";
-            string tempFilePath = filePath + @".tmp";
+            string tempFilePath = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             bool committed = false;
             // фолбэк Delete+Move: если и возврат копией не удался, .tmp — единственная копия данных, не чистить
             bool tempIsOnlyCopy = false;
@@ -837,7 +834,16 @@ namespace OsEngine.Market.Servers
                     {
                         if (File.Exists(tempFilePath))
                         {
-                            File.Delete(tempFilePath);
+                            try
+                            {
+                                File.Delete(tempFilePath);
+                            }
+                            catch (IOException)
+                            {
+                                // A scanner handle on a fresh temp file is usually released within milliseconds
+                                Thread.Sleep(100);
+                                File.Delete(tempFilePath);
+                            }
                         }
                     }
                     catch (Exception cleanupError)
