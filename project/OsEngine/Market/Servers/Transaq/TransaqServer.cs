@@ -418,7 +418,9 @@ namespace OsEngine.Market.Servers.Transaq
 
         public event Action DisconnectEvent;
 
-        public event Action ForceCheckOrdersAfterReconnectEvent { add { } remove { } }
+        // FEATURE-0144: field-like event. A no-op add{}/remove{} accessor swallows the
+        // AServer subscription, so the soft-reconnect signal in Converter never reaches it.
+        public event Action ForceCheckOrdersAfterReconnectEvent;
 
         public bool IsCompletelyDeleted { get; set; }
 
@@ -2737,6 +2739,12 @@ namespace OsEngine.Market.Servers.Transaq
                             {
                                 if (ServerStatus == ServerConnectStatus.Connect)
                                 {
+                                    // FEATURE-0144: soft-branch insurance invoke. The order hub is dormant
+                                    // for Transaq (CanQueryOrdersAfterReconnect and CanQueryOrderStatus are
+                                    // false); AServer re-arms the order re-check on successful reconnect.
+                                    // Keeps the signal if teardown stops routing through Disconnected.
+                                    ForceCheckOrdersAfterReconnectEvent?.Invoke();
+
                                     Dispose();
                                 }
                             }
