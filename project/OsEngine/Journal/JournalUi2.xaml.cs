@@ -267,29 +267,40 @@ namespace OsEngine.Journal
 
                 if (_chartEquity != null)
                 {
+                    // Drop the reference before mutating: a failing teardown must not leave a hosted chart with zero areas
+                    Chart chartToDispose = _chartEquity;
+                    _chartEquity = null;
+
+                    if (HostEquity != null)
+                    {
+                        HostEquity.Child = null;
+                    }
+
                     try
                     {
-                        _chartEquity.MouseMove -= _chartEquity_MouseMove;
-                        _chartEquity.MouseWheel -= _chartEquity_MouseWheel;
+                        chartToDispose.MouseMove -= _chartEquity_MouseMove;
+                        chartToDispose.MouseWheel -= _chartEquity_MouseWheel;
                         RectangleEquity.MouseDown -= RectangleEquity_MouseDown;
                         RectangleLong.MouseDown -= RectangleLong_MouseDown;
                         RectangleShort.MouseDown -= RectangleShort_MouseDown;
 
-                        _chartEquity.Series.Clear();
-                        _chartEquity.ChartAreas.Clear();
-
-                        if (HostEquity != null)
-                        {
-                            HostEquity.Child = null;
-                        }
-
-                        _chartEquity.Dispose();
-                        _chartEquity = null;
-                        HostEquity = null;
+                        chartToDispose.Series.Clear();
+                        chartToDispose.ChartAreas.Clear();
                     }
                     catch (Exception error)
                     {
                         SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                    }
+                    finally
+                    {
+                        try
+                        {
+                            chartToDispose.Dispose();
+                        }
+                        catch (Exception error)
+                        {
+                            SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                        }
                     }
                 }
 
@@ -595,13 +606,13 @@ namespace OsEngine.Journal
         {
             try
             {
-                CreatePositionsLists();
-
                 if (!TabControlPrime.CheckAccess())
                 {
                     TabControlPrime.Dispatcher.Invoke(RePaint);
                     return;
                 }
+
+                CreatePositionsLists();
 
                 if (IsErase == true)
                 {
@@ -1067,12 +1078,77 @@ namespace OsEngine.Journal
 
         private Chart _chartEquity;
 
+        // Single lookup for area bindings: a missing area must never be referenced by a new series
+        private bool ChartAreaExists(string name)
+        {
+            for (int i = 0; i < _chartEquity.ChartAreas.Count; i++)
+            {
+                if (_chartEquity.ChartAreas[i].Name == name)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Layout signature is area count and heights; a mismatch means the period crossed a threshold
+        private bool ChartLayoutMatchesAreas(List<(float Height, float Y)> areaLayout)
+        {
+            if (_chartEquity == null || areaLayout == null || _chartEquity.ChartAreas.Count != areaLayout.Count)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _chartEquity.ChartAreas.Count; i++)
+            {
+                if (Math.Abs(_chartEquity.ChartAreas[i].Position.Height - areaLayout[i].Height) > 0.01f)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // Areas are built once in CreateChartProfit; recreation keeps one build site and resets zoom
+        private void RebuildChartAreas(List<(float, float)> areaLayout)
+        {
+            CreateChartProfit(areaLayout);
+        }
+
         private void CreateChartProfit(List<(float, float)> areaLayout)
         {
             try
             {
                 if (areaLayout == null)
                     return;
+
+                if (_chartEquity != null)
+                {
+                    _chartEquity.MouseMove -= _chartEquity_MouseMove;
+                    _chartEquity.MouseWheel -= _chartEquity_MouseWheel;
+                    RectangleEquity.MouseDown -= RectangleEquity_MouseDown;
+                    RectangleLong.MouseDown -= RectangleLong_MouseDown;
+                    RectangleShort.MouseDown -= RectangleShort_MouseDown;
+
+                    if (HostEquity != null)
+                    {
+                        HostEquity.Child = null;
+                    }
+
+                    Chart chartToDispose = _chartEquity;
+                    _chartEquity = null;
+
+                    try
+                    {
+                        chartToDispose.Dispose();
+                    }
+                    catch (Exception error)
+                    {
+                        SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                    }
+                }
 
                 _chartEquity = new Chart();
                 HostEquity.Child = _chartEquity;
@@ -1566,6 +1642,10 @@ namespace OsEngine.Journal
                 {
                     CreateChartProfit(areaLayout);
                 }
+                else if (!ChartLayoutMatchesAreas(areaLayout))
+                {
+                    RebuildChartAreas(areaLayout);
+                }
 
                 _chartEquity.Series.Clear();
 
@@ -1615,17 +1695,7 @@ namespace OsEngine.Journal
 
                 if (monthlyProfit != null && monthlyProfit.Count > 0)
                 {
-                    bool haveChart = false;
-                    for(int i = 0;i < _chartEquity.ChartAreas.Count;i++)
-                    {
-                        if (_chartEquity.ChartAreas[i].Name == "ChartAreaMonthlyBar")
-                        {
-                            haveChart = true;
-                            break;
-                        }
-                    }
-
-                    if (haveChart == true)
+                    if (ChartAreaExists("ChartAreaMonthlyBar") == true)
                     {
                         profitMonthlyBar = new Series("SeriesMonthlyProfitBar");
                         profitMonthlyBar.ChartType = SeriesChartType.Column;
@@ -1640,17 +1710,7 @@ namespace OsEngine.Journal
 
                 if (yearlyProfit != null && yearlyProfit.Count > 0)
                 {
-                    bool haveChart = false;
-                    for (int i = 0; i < _chartEquity.ChartAreas.Count; i++)
-                    {
-                        if (_chartEquity.ChartAreas[i].Name == "ChartAreaYearlyBar")
-                        {
-                            haveChart = true;
-                            break;
-                        }
-                    }
-
-                    if (haveChart == true)
+                    if (ChartAreaExists("ChartAreaYearlyBar") == true)
                     {
                         profitYearlyBar = new Series("SeriesYearlyProfitBar");
                         profitYearlyBar.ChartType = SeriesChartType.Column;

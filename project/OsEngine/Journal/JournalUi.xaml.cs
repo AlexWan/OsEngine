@@ -931,6 +931,20 @@ namespace OsEngine.Journal
 
         Chart _chartEquity;
 
+        // Single lookup for area bindings: a missing area must never be referenced by a new series
+        private bool ChartAreaExists(string name)
+        {
+            for (int i = 0; i < _chartEquity.ChartAreas.Count; i++)
+            {
+                if (_chartEquity.ChartAreas[i].Name == name)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private void CreateChartProfit(List<(float, float)> areaLayout)
         {
             try
@@ -1290,7 +1304,7 @@ namespace OsEngine.Journal
                 Series profitMonthlyBar = null;
                 Series profitYearlyBar = null;
 
-                if (monthlyProfit != null && monthlyProfit.Count > 0)
+                if (monthlyProfit != null && monthlyProfit.Count > 0 && ChartAreaExists("ChartAreaMonthlyBar"))
                 {
                     profitMonthlyBar = new Series("SeriesMonthlyProfitBar");
                     profitMonthlyBar.ChartType = SeriesChartType.Column;
@@ -1300,7 +1314,7 @@ namespace OsEngine.Journal
                     profitMonthlyBar.SetCustomProperty("PointWidth", "1.0");
                 }
 
-                if (yearlyProfit != null && yearlyProfit.Count > 0)
+                if (yearlyProfit != null && yearlyProfit.Count > 0 && ChartAreaExists("ChartAreaYearlyBar"))
                 {
                     profitYearlyBar = new Series("SeriesYearlyProfitBar");
                     profitYearlyBar.ChartType = SeriesChartType.Column;
