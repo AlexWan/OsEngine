@@ -228,6 +228,10 @@ namespace OsEngine.Charts.CandleChart
                     {
                         _pendingSeriesRemovals.Clear();
                     }
+                    if (_pendingAreaRemovals != null)
+                    {
+                        _pendingAreaRemovals.Clear();
+                    }
                 });
 
                 if (_host != null)
@@ -445,6 +449,16 @@ ContextMenuStrip menu)
 
                     _chart.Series.Clear();
                     _chart.ChartAreas.Clear();
+
+                    if (_pendingSeriesRemovals != null)
+                    {
+                        _pendingSeriesRemovals.Clear();
+                    }
+                    if (_pendingAreaRemovals != null)
+                    {
+                        _pendingAreaRemovals.Clear();
+                    }
+                    _paintPurgeSubscribed = false;
 
                     if (_host != null)
                     {
@@ -672,6 +686,10 @@ ContextMenuStrip menu)
                 if (_pendingSeriesRemovals != null)
                 {
                     _pendingSeriesRemovals.Clear();
+                }
+                if (_pendingAreaRemovals != null)
+                {
+                    _pendingAreaRemovals.Clear();
                 }
                 _paintPurgeSubscribed = false;
 
@@ -1073,10 +1091,7 @@ ContextMenuStrip menu)
                 {
                     return;
                 }
-                _chart.ChartAreas.Remove(FindAreaByNameSafe(indicator.NameArea));
-                ShowAreaOnChart();
-
-                _areaPositions = new List<ChartAreaPosition>();
+                RemoveAreaOnNextPaint(area);
             }
             catch (Exception error)
             {
@@ -5292,7 +5307,10 @@ ContextMenuStrip menu)
         /// только на UI-потоке (RunOnUi, событие Paint) — locker не нужен.
         /// серии, помеченные к отложенному удалению; удаляются внутри Chart.Paint, после align библиотеки
         /// </summary>
-        private List<Series> _pendingSeriesRemovals;
+        private List<Series> _pendingSeriesRemovals = new List<Series>();
+
+        // Areas marked for deferred teardown; drained in _chart_Paint after the series pass. UI-only
+        private List<ChartArea> _pendingAreaRemovals = new List<ChartArea>();
 
         /// <summary>
         /// whether Paint is subscribed for the current _chart. UI-only
@@ -5341,36 +5359,113 @@ ContextMenuStrip menu)
             });
         }
 
-        /// <summary>
-        /// removes series marked via RemoveSeriesOnNextPaint. Fires inside Paint, after the library align
-        /// rebuilt the area cache, so empty pending series are no longer referenced there.
-        /// удаляет серии, помеченные RemoveSeriesOnNextPaint. Исполляется внутри Paint, после align библиотеки
-        /// </summary>
-        private void _chart_Paint(object sender, PaintEventArgs e)
+        // Defers area teardown to _chart_Paint; immediate ChartAreas.Remove breaks live pending series references
+        private void RemoveAreaOnNextPaint(ChartArea area)
         {
-            try
+            if (_chart == null || area == null)
             {
-                if (_chart == null || _pendingSeriesRemovals == null || _pendingSeriesRemovals.Count == 0)
+                return;
+            }
+
+            RunOnUi(() =>
+            {
+                // Stands built via GetUninitializedObject bypass field initializers
+                if (_pendingAreaRemovals == null)
+                {
+                    _pendingAreaRemovals = new List<ChartArea>();
+                }
+
+                if (_pendingAreaRemovals.Contains(area))
                 {
                     return;
                 }
 
-                List<Series> batch = new List<Series>(_pendingSeriesRemovals);
-                _pendingSeriesRemovals.Clear();
+                _pendingAreaRemovals.Add(area);
 
-                foreach (Series series in batch)
+                if (!_paintPurgeSubscribed)
                 {
-                    if (series == null || series.Points.Count > 0)
+                    _chart.Paint += _chart_Paint;
+                    _paintPurgeSubscribed = true;
+                }
+            });
+        }
+
+        /// <summary>
+        /// removes series and areas marked via RemoveSeriesOnNextPaint / RemoveAreaOnNextPaint. Fires inside
+        /// Paint, after the library align rebuilt the area cache. Series drain first; an area is torn down only
+        /// when no live series still references it, then the layout recomputes once.
+        /// </summary>
+        // A live series never references a missing area; series and areas exit only in _chart_Paint.
+        private void _chart_Paint(object sender, PaintEventArgs e)
+        {
+            try
+            {
+                List<Series> series = _pendingSeriesRemovals;
+                List<ChartArea> areas = _pendingAreaRemovals;
+
+                if (_chart == null || (series.Count == 0 && areas.Count == 0))
+                {
+                    return;
+                }
+
+                List<Series> batch = new List<Series>(series);
+                series.Clear();
+
+                foreach (Series marked in batch)
+                {
+                    if (marked == null || marked.Points.Count > 0)
                     {
                         // линия вернулась в обновлении данных — удаление отменено
                         continue;
                     }
 
                     // дренаж строго по ссылке: одноимённая новая серия не должна попасть под удаление
-                    if (_chart.Series.Contains(series))
+                    if (_chart.Series.Contains(marked))
                     {
-                        _chart.Series.Remove(series);
+                        _chart.Series.Remove(marked);
                     }
+                }
+
+                List<ChartArea> areaBatch = new List<ChartArea>(areas);
+                areas.Clear();
+
+                bool areaTornDown = false;
+
+                foreach (ChartArea marked in areaBatch)
+                {
+                    if (marked == null)
+                    {
+                        continue;
+                    }
+
+                    bool referenced = false;
+
+                    foreach (Series live in _chart.Series)
+                    {
+                        // A series refilled after marking holds its area
+                        if (live.Points.Count > 0 && live.ChartArea == marked.Name)
+                        {
+                            referenced = true;
+                            break;
+                        }
+                    }
+
+                    if (referenced)
+                    {
+                        continue;
+                    }
+
+                    if (_chart.ChartAreas.Contains(marked))
+                    {
+                        _chart.ChartAreas.Remove(marked);
+                        areaTornDown = true;
+                    }
+                }
+
+                if (areaTornDown)
+                {
+                    ShowAreaOnChart();
+                    _areaPositions = new List<ChartAreaPosition>();
                 }
             }
             catch (Exception error)
