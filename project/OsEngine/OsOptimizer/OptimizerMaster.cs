@@ -103,13 +103,10 @@ namespace OsEngine.OsOptimizer
             }
         }
 
-        // Атомарная замена файла (BUG-0404): строки пишутся в .tmp рядом, Flush(true),
-        // затем File.Replace (File.Move, если цели нет). Обрыв посреди записи или
-        // внешняя блокировка цели оставляет предыдущий файл целым; рваный файл больше
-        // не читается. Ошибка — наружу, коллеры пишут её в лог; .tmp чистится best-effort.
+        // Atomic replace: unique temp file per write; a leftover temp file never blocks the next write.
         private void WriteFileAtomic(string path, Action<StreamWriter> writeBody)
         {
-            string tempPath = path + @".tmp";
+            string tempPath = path + "." + Path.GetRandomFileName() + ".tmp";
 
             try
             {
@@ -139,7 +136,16 @@ namespace OsEngine.OsOptimizer
                 {
                     if (File.Exists(tempPath))
                     {
-                        File.Delete(tempPath);
+                        try
+                        {
+                            File.Delete(tempPath);
+                        }
+                        catch (IOException)
+                        {
+                            // one retry: a transient lock on own temp may release within milliseconds
+                            Thread.Sleep(100);
+                            File.Delete(tempPath);
+                        }
                     }
                 }
                 catch (Exception cleanupError)
