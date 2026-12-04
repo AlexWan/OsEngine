@@ -892,7 +892,17 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
 
                 candles = RequestCandleHistory(security.Name, interval, 1200, from, to); // maximum 1440 candles
 
-                if (candles == null || candles.Count == 0)
+                // A failed request must reach the caller as null; a legit empty BingX window is code 0 with an empty data array.
+                if (candles == null)
+                {
+                    if (allCandles.Count == 0)
+                    {
+                        return null;
+                    }
+                    break;
+                }
+
+                if (candles.Count == 0)
                 {
                     break;
                 }

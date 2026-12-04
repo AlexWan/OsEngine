@@ -534,7 +534,8 @@ namespace OsEngine.Entity
 
         public void UpdateAllCandles()
         {
-            if (CandlesAll == null)
+            // An update event with no candles carries no data and breaks list-trusting subscribers.
+            if (CandlesAll == null || CandlesAll.Count == 0)
             {
                 return;
             }
