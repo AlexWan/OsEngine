@@ -477,6 +477,9 @@ namespace OsEngine
                 return;
             }
 
+            string sig = Logging.CrashReportThrottle.Signature(e.ExceptionObject as Exception, "THREAD");
+            if (PrimeSettingsMaster.ReportCriticalErrors != false && !Logging.CrashReportThrottle.Shared.ShouldReport(sig)) return;
+
             string message = OsLocalization.MainWindow.Message5 + " THREAD " + e.ExceptionObject;
 
             message = _startProgram + "  " + message;
@@ -496,12 +499,7 @@ namespace OsEngine
             }
         }
 
-        // BUG-0202: WinForms-канал необработанных исключений. Механизм ThreadContext покрывает главный
-        // UI-тред; второстепенные Forms-циклы не покрыты осознанно. Метка THREAD/TASK/UI — третья ветка,
-        // антидубль по экземпляру: соседний повтор того же исключения не отчитывается второй раз.
-        // Аргумент делегата живёт в System.Threading (в System.Windows.Forms его нет — CS0234 на net10).
-        private object _lastWinFormsThreadException;
-
+        // ThreadExceptionEventArgs lives in System.Threading; System.Windows.Forms has no such type on net10.
         void WinForms_ThreadException(object sender, System.Threading.ThreadExceptionEventArgs e)
         {
             try
@@ -519,10 +517,8 @@ namespace OsEngine
                 { // игнорируем прерывания потока за делом по кансел токену
                     return;
                 }
-                if (ReferenceEquals(Interlocked.Exchange(ref _lastWinFormsThreadException, ex), ex))
-                {
-                    return;
-                }
+                string sig = Logging.CrashReportThrottle.Signature(ex, "WINFORMS");
+                if (PrimeSettingsMaster.ReportCriticalErrors != false && !Logging.CrashReportThrottle.Shared.ShouldReport(sig)) return;
                 string error = ex.ToString();
                 if (error.Length > 32768)
                 { // хардканим канал: гигантская строка рвёт отчёт (и сам дефолтный диалог до фикса)
@@ -558,6 +554,9 @@ namespace OsEngine
             { // игнорируем прерывания потока за делом по кансел токену
                 return;
             }
+
+            string sig = Logging.CrashReportThrottle.Signature(e.Exception, "TASK");
+            if (PrimeSettingsMaster.ReportCriticalErrors != false && !Logging.CrashReportThrottle.Shared.ShouldReport(sig)) return;
 
             string message = OsLocalization.MainWindow.Message5 + " TASK " + e.Exception.ToString();
 
@@ -616,6 +615,9 @@ namespace OsEngine
                 // исключение не фатальное: помечаем обработанным сразу, до отчёта и диалога,
                 // чтобы ошибка внутри отчёта/Reboot/MessageBox не привела к повторному крашу
                 e.Handled = true;
+
+                string sig = Logging.CrashReportThrottle.Signature(e.Exception, "UI");
+                if (PrimeSettingsMaster.ReportCriticalErrors != false && !Logging.CrashReportThrottle.Shared.ShouldReport(sig)) return;
 
                 string message = OsLocalization.MainWindow.Message5 + " UI " + e.Exception;
 
