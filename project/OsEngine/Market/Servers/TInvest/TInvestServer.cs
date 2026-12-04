@@ -8004,7 +8004,15 @@ namespace OsEngine.Market.Servers.TInvest
 
                         }
 
-                        newOrder.NumberMarket = state.OrderId;
+                        if (IsBrokerOrderIdConfirmed(state.OrderId))
+                        {
+                            newOrder.NumberMarket = state.OrderId;
+                        }
+                        else
+                        {
+                            // Reissue must carry the mapped state; an unconfirmed broker id stays out of NumberMarket
+                            SendLogMessage($"DIAG|b0802 site=reconnect. Order state with unconfirmed order id, NumberMarket not set. NumberUser: {newOrder.NumberUser}, orderId: {state.OrderId}", LogMessageType.System);
+                        }
                         newOrder.TimeCallBack = TimeZoneInfo.ConvertTimeFromUtc(state.OrderDate.ToDateTime(), _mskTimeZone);// convert to MSK
                         newOrder.Side = state.Direction == OrderDirection.Buy ? Side.Buy : Side.Sell;
 
