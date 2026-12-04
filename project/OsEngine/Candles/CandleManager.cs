@@ -241,27 +241,6 @@ namespace OsEngine.Entity
                 return;
             }
 
-            // Unreachable while the guard above rejects started series without pending history.
-            if (series.IsStarted && series.HistoryPending == false)
-            {
-                if (series.CandleMarketDataType == CandleMarketDataType.MarketDepth)
-                {
-                    if (_activeSeriesBasedOnMd != null)
-                    {
-                        _activeSeriesBasedOnMd.Add(series);
-                    }
-                }
-                else if (series.CandleMarketDataType == CandleMarketDataType.Tick)
-                {
-                    if (_activeSeriesBasedOnTrades != null)
-                    {
-                        _activeSeriesBasedOnTrades.Add(series);
-                    }
-                }
-
-                return;
-            }
-
             ServerType serverType = _server.ServerType;
 
             if (serverType == ServerType.Tester)
