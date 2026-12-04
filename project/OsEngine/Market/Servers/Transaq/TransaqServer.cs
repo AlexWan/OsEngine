@@ -418,7 +418,9 @@ namespace OsEngine.Market.Servers.Transaq
 
         public event Action DisconnectEvent;
 
-        public event Action ForceCheckOrdersAfterReconnectEvent { add { } remove { } }
+        // Field-like event: AServer subscribes here and the Converter thread raises
+        // it on the soft-reconnect branch below.
+        public event Action ForceCheckOrdersAfterReconnectEvent;
 
         public bool IsCompletelyDeleted { get; set; }
 
@@ -2737,6 +2739,11 @@ namespace OsEngine.Market.Servers.Transaq
                             {
                                 if (ServerStatus == ServerConnectStatus.Connect)
                                 {
+                                    // Order-hub query flags are false for Transaq, so the hub thread cannot
+                                    // re-check orders here. The signal reaches AServer and clears cancel
+                                    // suppression: cancels for orders still Active are re-sent after reconnect.
+                                    ForceCheckOrdersAfterReconnectEvent?.Invoke();
+
                                     Dispose();
                                 }
                             }
