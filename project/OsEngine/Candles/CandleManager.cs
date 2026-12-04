@@ -472,11 +472,12 @@ namespace OsEngine.Entity
             }
             catch(Exception ex)
             {
-                SendLogMessage(ex.ToString(), LogMessageType.Error);
-
                 // a failed start must leave the series retryable, as the null-request rollback does
                 series.IsSendInStandardStarter = false;
                 MarkHistoryPending(series);
+
+                // a log subscriber throwing must not leave the series stuck in-flight
+                SendLogMessage(ex.ToString(), LogMessageType.Error);
             }
         }
 
