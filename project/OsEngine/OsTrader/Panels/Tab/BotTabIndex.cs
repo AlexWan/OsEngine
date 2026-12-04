@@ -663,7 +663,7 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         public void DeleteSecurityTab(int index)
         {
-            if (Tabs == null || Tabs.Count <= index)
+            if (Tabs == null || index < 0 || Tabs.Count <= index)
             {
                 return;
             }
