@@ -5403,7 +5403,8 @@ ContextMenuStrip menu)
                 List<Series> series = _pendingSeriesRemovals;
                 List<ChartArea> areas = _pendingAreaRemovals;
 
-                if (_chart == null || (series.Count == 0 && areas.Count == 0))
+                // Null operands are reachable through stands that bypass field initializers
+                if (_chart == null || series == null || areas == null || (series.Count == 0 && areas.Count == 0))
                 {
                     return;
                 }
@@ -5442,8 +5443,8 @@ ContextMenuStrip menu)
 
                     foreach (Series live in _chart.Series)
                     {
-                        // A series refilled after marking holds its area
-                        if (live.Points.Count > 0 && live.ChartArea == marked.Name)
+                        // Any remaining series holds its area, including an unfilled series created after the marking
+                        if (live.ChartArea == marked.Name)
                         {
                             referenced = true;
                             break;
