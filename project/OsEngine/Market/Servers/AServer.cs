@@ -3799,9 +3799,6 @@ namespace OsEngine.Market.Servers
 
                 lock (_newTradesLocker)
                 {
-                    _tradesToSend.Enqueue(trade);
-
-
                     // save / сохраняем
                     if (_allTrades == null)
                     {
@@ -3866,6 +3863,8 @@ namespace OsEngine.Market.Servers
                             _allTrades = allTradesNew;
                         }
                     }
+
+                    _tradesToSend.Enqueue(trade);
                 }
             }
             catch (Exception error)
