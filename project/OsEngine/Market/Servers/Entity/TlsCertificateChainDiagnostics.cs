@@ -46,6 +46,16 @@ namespace OsEngine.Market.Servers.Entity
         private static string[] _embeddedNuCsThumbprints;
         private static readonly object _thumbprintsLocker = new object();
 
+        // V1 (ревью ОДТФ): при инжектированном storeReader (офлайн-тест) реальное Disallowed
+        // не открывается для дозаполнения полей — иначе машинострока зависит от хранилищ машины теста.
+        [ThreadStatic] private static bool _storeReaderInjected;
+
+        // V2 (ревью ОДТФ, до 6 ReadOnly-открытий на секвенированный вызов): классификация по
+        // реальному пути запоминает совпавший сертификат Disallowed, машинострока берёт поля
+        // из кэша и заново хранилище не открывает.
+        [ThreadStatic] private static string _disallowedCertField;
+        [ThreadStatic] private static string _disallowedThumbField;
+
         /// <summary>Цепочечная ли это ошибка TLS: тип AuthenticationException первичен, текстовые признаки — дополнение.</summary>
         public static bool IsCertificateChainFailure(Exception error)
         {
@@ -95,6 +105,10 @@ namespace OsEngine.Market.Servers.Entity
         {
             try
             {
+                _storeReaderInjected = storeReader != null;
+                _disallowedCertField = null;
+                _disallowedThumbField = null;
+
                 Func<StoreName, StoreLocation, List<X509Certificate2>> reader = storeReader ?? ReadStoreCertificates;
 
                 StoreLocation[] locations = new StoreLocation[] { StoreLocation.LocalMachine, StoreLocation.CurrentUser };
@@ -106,6 +120,11 @@ namespace OsEngine.Market.Servers.Entity
                     {
                         if (CertificateMatchesNuCs(certificate, false))
                         {
+                            if (storeReader == null)
+                            {
+                                _disallowedCertField = SanitizeToken(certificate.Subject);
+                                _disallowedThumbField = NormalizeThumbprint(certificate.Thumbprint);
+                            }
                             return CodeStoreDisallowed;
                         }
                     }
@@ -147,7 +166,10 @@ namespace OsEngine.Market.Servers.Entity
         /// TLS_CERT_DIAG|v=1|code=…|cert=…|store=…|thumb=…|host=…|fix=… .
         /// Пустые поля печатаются как "-", IP-литерал в host заменяется на "-", store вне
         /// закрытого набора выводится из кода. Для CERT_STORE_DISALLOWED без полей поля
-        /// добираются чтением реального Disallowed (еддиничное, только чтение, never-throw).
+        /// берутся из совпадения последней классификации (кэш, без повторного открытия
+        /// хранилищ — V1/V2 ревью ОДТФ); при инжектированном классификаторе дозаполнение
+        /// реальным Disallowed пропускается; вне секвенированного вызова — единичное
+        /// ReadOnly-чтение, never-throw.
         /// </summary>
         public static string BuildMachineLine(string code, string certSubject, string store, string thumbprintHex, string host)
         {
@@ -159,7 +181,19 @@ namespace OsEngine.Market.Servers.Entity
 
                 if (codeOut == CodeStoreDisallowed && certOut == "-" && thumbOut == "-")
                 {
-                    FillDisallowedFieldsFromStore(out certOut, out thumbOut);
+                    if (_storeReaderInjected)
+                    {
+                        // V1: офлайн-классификация не должна протекать в реальное хранилище машины
+                    }
+                    else if (_disallowedCertField != null)
+                    {
+                        certOut = _disallowedCertField;
+                        thumbOut = _disallowedThumbField == null ? "-" : _disallowedThumbField;
+                    }
+                    else
+                    {
+                        FillDisallowedFieldsFromStore(out certOut, out thumbOut);
+                    }
                 }
 
                 string storeOut = NormalizeStoreField(store, codeOut);
@@ -314,21 +348,17 @@ namespace OsEngine.Market.Servers.Entity
 
         private static List<X509Certificate2> ReadStoreCertificates(StoreName name, StoreLocation location)
         {
+            // V2 (ревью ОДТФ): недоступное хранилище не проглатывается в пустой список — иначе
+            // отказ чтения выдаётся классификатором как «корня нет» (CERT_ROOT_MISSING). Бросок
+            // уходит в catch-all ClassifyChainFailure: отказоустойчивый код CERT_CHAIN_UNTRUSTED_ROOT.
             List<X509Certificate2> result = new List<X509Certificate2>();
-            try
+            using (X509Store store = new X509Store(name, location))
             {
-                using (X509Store store = new X509Store(name, location))
+                store.Open(OpenFlags.ReadOnly);
+                foreach (X509Certificate2 certificate in store.Certificates)
                 {
-                    store.Open(OpenFlags.ReadOnly);
-                    foreach (X509Certificate2 certificate in store.Certificates)
-                    {
-                        result.Add(certificate);
-                    }
+                    result.Add(certificate);
                 }
-            }
-            catch
-            {
-                // недоступное хранилище = пустой список; LocalMachine/CurrentUser перебирает классификатор
             }
             return result;
         }
