@@ -385,6 +385,7 @@ namespace OsEngine.Entity
 
         /// <summary>
         /// merge two trades data arrays
+        /// May return a new list; the result must be assigned
         /// </summary>
         public static List<Trade> Merge(this List<Trade> oldTrades, List<Trade> tradesToMerge)
         {
@@ -404,9 +405,8 @@ namespace OsEngine.Entity
                 tradesToMerge[tradesToMerge.Count - 1].Time >= oldTrades[oldTrades.Count - 1].Time)
             {
                 // начало массива в новых свечках раньше. Конец позже. Перезаписываем полностью 
-                oldTrades.Clear();
-                oldTrades.AddRange(tradesToMerge);
-                return oldTrades;
+                // A new list instead of Clear()+AddRange: live readers must never see a half-empty list
+                return new List<Trade>(tradesToMerge);
             }
 
             if (oldTrades[oldTrades.Count - 1].Time < tradesToMerge[0].Time)
