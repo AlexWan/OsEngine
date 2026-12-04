@@ -486,9 +486,8 @@ namespace OsEngine
 
             message = System.Reflection.Assembly.GetExecutingAssembly() + "\n" + message;
 
-            _messageToCrashServer = "Crash% " + message;
             Thread worker = new Thread(SendMessageInCrashServer);
-            worker.Start();
+            worker.Start("Crash% " + message);
 
             ServerMaster.SendNewLogMessage(message, Logging.LogMessageType.Error);
 
@@ -528,9 +527,8 @@ namespace OsEngine
                 string message = OsLocalization.MainWindow.Message5 + " WinForms THREAD " + error;
                 message = _startProgram + "  " + message;
                 message = System.Reflection.Assembly.GetExecutingAssembly() + "\n" + message;
-                _messageToCrashServer = "Crash% " + message;
                 Thread worker = new Thread(SendMessageInCrashServer);
-                worker.Start();
+                worker.Start("Crash% " + message);
                 ServerMaster.SendNewLogMessage(message, Logging.LogMessageType.Error);
                 return; // политика «продолжить»: дефолтного диалога Continue/Quit больше нет
             }
@@ -564,9 +562,8 @@ namespace OsEngine
 
             message = System.Reflection.Assembly.GetExecutingAssembly() + "\n" + message;
 
-            _messageToCrashServer = "Crash% " + message;
             Thread worker = new Thread(SendMessageInCrashServer);
-            worker.Start();
+            worker.Start("Crash% " + message);
 
             ServerMaster.SendNewLogMessage(message, Logging.LogMessageType.Error);
 
@@ -625,9 +622,8 @@ namespace OsEngine
 
                 message = System.Reflection.Assembly.GetExecutingAssembly() + "\n" + message;
 
-                _messageToCrashServer = "Crash% " + message;
                 Thread worker = new Thread(SendMessageInCrashServer);
-                worker.Start();
+                worker.Start("Crash% " + message);
 
                 ServerMaster.SendNewLogMessage(message, Logging.LogMessageType.Error);
 
@@ -1604,9 +1600,7 @@ namespace OsEngine
 
         internal const int CrashServerPort = 11000;
 
-        string _messageToCrashServer;
-
-        private void SendMessageInCrashServer()
+        private void SendMessageInCrashServer(object messageToCrashServer)
         {
             try
             {
@@ -1615,10 +1609,17 @@ namespace OsEngine
                     return;
                 }
 
+                // Payload arrives by parameter; a shared field races across concurrent handlers.
+                string payload = messageToCrashServer as string;
+                if (string.IsNullOrWhiteSpace(payload))
+                {
+                    return;
+                }
+
                 TcpClient newClient = new TcpClient();
                 newClient.Connect(CrashServerHost, CrashServerPort);
                 NetworkStream tcpStream = newClient.GetStream();
-                byte[] sendBytes = Encoding.UTF8.GetBytes(_messageToCrashServer);
+                byte[] sendBytes = Encoding.UTF8.GetBytes(payload);
                 tcpStream.Write(sendBytes, 0, sendBytes.Length);
                 newClient.Close();
             }
