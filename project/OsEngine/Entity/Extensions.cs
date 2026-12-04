@@ -395,6 +395,21 @@ namespace OsEngine.Entity
                 return oldTrades;
             }
 
+            // External callers may pass lists with null entries and every merge branch below dereferences them.
+            for (int i = 0; i < tradesToMerge.Count; i++)
+            {
+                if (tradesToMerge[i] == null)
+                {
+                    tradesToMerge.RemoveAt(i);
+                    i--;
+                }
+            }
+
+            if (tradesToMerge.Count == 0)
+            {
+                return oldTrades;
+            }
+
             if (oldTrades.Count == 0)
             {
                 oldTrades.AddRange(tradesToMerge);
