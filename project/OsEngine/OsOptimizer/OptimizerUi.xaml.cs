@@ -1362,6 +1362,17 @@ namespace OsEngine.OsOptimizer
 
         private void ReloadStrategy()
         {
+            if (_isClosed)
+            {
+                return;
+            }
+
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.Invoke(ReloadStrategy);
+                return;
+            }
+
             _parameters = _master.Parameters;
             _parametersActive = _master.ParametersOn;
             PaintTableSources();
@@ -1579,6 +1590,17 @@ namespace OsEngine.OsOptimizer
 
         private void _master_NewSecurityEvent(List<Security> securities)
         {
+            if (_isClosed)
+            {
+                return;
+            }
+
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.Invoke(new Action<List<Security>>(_master_NewSecurityEvent), securities);
+                return;
+            }
+
             PaintTableSources();
         }
 
