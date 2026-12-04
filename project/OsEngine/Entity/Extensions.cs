@@ -349,22 +349,14 @@ namespace OsEngine.Entity
             {
                 Candle candle = candlesToMerge[i];
 
-                bool candleInsertInOldArray = false;
-
-                for (int i2 = indxStart; i2 < newCandles.Count - 2; i2++)
+                for (int i2 = indxStart; i2 < newCandles.Count - 1; i2++)
                 {
                     if (candle.TimeStart > newCandles[i2].TimeStart &&
                         candle.TimeStart < newCandles[i2 + 1].TimeStart)
                     {
                         newCandles.Insert(i2 + 1, candle);
-                        candleInsertInOldArray = true;
                         break;
                     }
-                }
-
-                if(candleInsertInOldArray == false)
-                {
-                    i += 10;
                 }
             }
 
