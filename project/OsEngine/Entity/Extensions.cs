@@ -415,81 +415,97 @@ namespace OsEngine.Entity
                 return oldTrades;
             }
 
-            // смотрим более ранние свечи в новой серии
+            // The merge path must not reorder either caller list, so the input is sorted as a local copy.
+            List<Trade> sortedTrades = new List<Trade>(tradesToMerge);
+            sortedTrades.Sort((x, y) => x.Time.CompareTo(y.Time));
 
-            List<Trade> newTrades = new List<Trade>();
+            // Single-pass linear merge into a new list: appends only, no mid-list Insert.
+            List<Trade> newTrades = new List<Trade>(oldTrades.Count + tradesToMerge.Count);
 
-            int indexLastInsertCandle = 0;
+            DateTime lastExistingTime = oldTrades[oldTrades.Count - 1].Time;
+            Trade seamTrade = null;
+            int lastExistingIndex = -1;
+            DateTime? emittedMergeTime = null;
 
-            for (int i = 0; i < tradesToMerge.Count; i++)
+            int iOld = 0;
+            int iNew = 0;
+
+            while (iNew < sortedTrades.Count)
             {
-                if (tradesToMerge[i].Time < oldTrades[0].Time)
+                Trade trade = sortedTrades[iNew];
+
+                if (emittedMergeTime.HasValue && trade.Time == emittedMergeTime.Value)
                 {
-                    newTrades.Add(tradesToMerge[i]);
+                    iNew++;
+                    continue;
                 }
-                else
+
+                while (iOld < oldTrades.Count && oldTrades[iOld].Time < trade.Time)
                 {
-                    indexLastInsertCandle = i;
+                    lastExistingIndex = newTrades.Count;
+                    newTrades.Add(oldTrades[iOld]);
+                    iOld++;
+                }
+
+                if (iOld == oldTrades.Count)
+                {
+                    // Existing list is exhausted, so this and every later entry is strictly post-last.
                     break;
                 }
-            }
 
-            newTrades.AddRange(oldTrades);
-
-            // обновляем последнюю свечку в старых данных
-
-            if (newTrades.Count != 0)
-            {
-                Trade lastTrade = tradesToMerge.Find(c => c.Time == newTrades[newTrades.Count - 1].Time);
-
-                if (lastTrade != null)
+                if (oldTrades[iOld].Time == trade.Time)
                 {
-                    newTrades[newTrades.Count - 1] = lastTrade;
-                }
-            }
-
-            // вставляем новые свечи в середину объединённого массива. Смотрим последние 500 свечек, не более
-
-            int indxStart = newTrades.Count - 500;
-
-            if (indxStart < 0)
-            {
-                indxStart = 0;
-            }
-
-            for (int i = indexLastInsertCandle; i < tradesToMerge.Count; i++)
-            {
-                Trade trade = tradesToMerge[i];
-
-                bool tradesInsertInOldArray = false;
-
-                for (int i2 = indxStart; i2 < newTrades.Count - 2; i2++)
-                {
-                    if (trade.Time > newTrades[i2].Time &&
-                        trade.Time < newTrades[i2 + 1].Time)
+                    // Directed dedup: a merge entry never duplicates an existing time.
+                    // The entry matching the last existing time feeds the content update and the one seam duplicate.
+                    if (trade.Time == lastExistingTime)
                     {
-                        newTrades.Insert(i2 + 1, trade);
-                        tradesInsertInOldArray = true;
-                        break;
+                        seamTrade = trade;
                     }
+
+                    emittedMergeTime = trade.Time;
+                    iNew++;
+                    continue;
                 }
 
-                if (tradesInsertInOldArray == false)
-                {
-                    i += 10;
-                }
+                newTrades.Add(trade);
+                emittedMergeTime = trade.Time;
+                iNew++;
             }
 
-            // вставляем новые свечи в конец объединённого массива
-
-            for (int i = 0; i < tradesToMerge.Count; i++)
+            while (iOld < oldTrades.Count)
             {
-                Trade tradeNew = tradesToMerge[i];
+                lastExistingIndex = newTrades.Count;
+                newTrades.Add(oldTrades[iOld]);
+                iOld++;
+            }
 
-                if (tradeNew.Time >= newTrades[newTrades.Count - 1].Time)
+            if (seamTrade != null)
+            {
+                // Content update hits the last existing record, then the tail keeps its single seam duplicate.
+                newTrades[lastExistingIndex] = seamTrade;
+                newTrades.Add(seamTrade);
+            }
+
+            // Entries strictly after the last existing time are emitted exactly once each.
+            DateTime? postLastTime = null;
+
+            while (iNew < sortedTrades.Count)
+            {
+                Trade trade = sortedTrades[iNew];
+                iNew++;
+
+                if (trade.Time <= lastExistingTime)
                 {
-                    newTrades.Add(tradeNew);
+                    continue;
                 }
+
+                if (postLastTime.HasValue && trade.Time == postLastTime.Value)
+                {
+                    continue;
+                }
+
+                newTrades.Add(trade);
+                postLastTime = trade.Time;
             }
 
             return newTrades;
