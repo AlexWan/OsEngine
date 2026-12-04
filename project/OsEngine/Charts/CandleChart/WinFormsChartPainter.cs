@@ -7442,7 +7442,7 @@ ContextMenuStrip menu)
                 }
                 else
                 {
-                    if (_chart.ChartAreas[0].AxisX.ScaleView.Size == double.NaN)
+                    if (double.IsNaN(_chart.ChartAreas[0].AxisX.ScaleView.Size))
                     {
                         return;
                     }
@@ -7901,8 +7901,17 @@ ContextMenuStrip menu)
                     return;
                 }
 
-                area.AxisY2.Maximum = max;
-                area.AxisY2.Minimum = min;
+                double safeMin;
+                double safeMax;
+
+                if (!AxisBoundsGuard.TryFiniteBounds(min, max, out safeMin, out safeMax))
+                {
+                    SendLogMessage("ResizeYAxisOnArea. Axis bounds rejected as not decimal-representable: min=" + min + " max=" + max, LogMessageType.Error);
+                    return;
+                }
+
+                area.AxisY2.Maximum = safeMax;
+                area.AxisY2.Minimum = safeMin;
 
                 int rounder = areaSize.Decimals + 2;
                 if (rounder > 15)
@@ -7994,7 +8003,7 @@ ContextMenuStrip menu)
                 double max = series.Points[x].YValues.Max();
 
                 if (max != 0 &&
-                    max != double.NaN &&
+                    !double.IsNaN(max) &&
                     max > currentLength.Ymax)
                 {
                     currentLength.Ymax = max;
@@ -8003,7 +8012,7 @@ ContextMenuStrip menu)
                 double min = series.Points[x].YValues.Min();
 
                 if (min != 0
-                    && min != double.NaN
+                    && !double.IsNaN(min)
                     && min < currentLength.Ymin)
                 {
                     currentLength.Ymin = min;
@@ -8308,9 +8317,17 @@ ContextMenuStrip menu)
                     return;
                 }
 
+                double safeMin;
+                double safeMax;
 
-                area.AxisY2.Maximum = maxResult;
-                area.AxisY2.Minimum = minResult;
+                if (!AxisBoundsGuard.TryFiniteBounds(minResult, maxResult, out safeMin, out safeMax))
+                {
+                    SendLogMessage("ResizeTickArea. Axis bounds rejected as not decimal-representable: min=" + minResult + " max=" + maxResult, LogMessageType.Error);
+                    return;
+                }
+
+                area.AxisY2.Maximum = safeMax;
+                area.AxisY2.Minimum = safeMin;
             }
             catch (Exception error)
             {

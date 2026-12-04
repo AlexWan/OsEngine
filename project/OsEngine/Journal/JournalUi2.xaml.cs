@@ -3,6 +3,7 @@
  * Ваши права на использование кода регулируются данной лицензией http://o-s-a.net/doc/license_simple_engine.pdf
 */
 
+using OsEngine.Charts;
 using OsEngine.Entity;
 using OsEngine.Instructions;
 using OsEngine.Journal.Internal;
@@ -1265,7 +1266,7 @@ namespace OsEngine.Journal
                 {
                     return;
                 }
-                if (_chartEquity.ChartAreas[0].AxisX.ScaleView.Size == double.NaN)
+                if (double.IsNaN(_chartEquity.ChartAreas[0].AxisX.ScaleView.Size))
                 {
                     return;
                 }
@@ -1897,9 +1898,17 @@ namespace OsEngine.Journal
                             _benchmark = null;
                         }
 
+                        bool skippedBenchmarkPoint = false;
+
                         for (int i = 0; i < benchmarkLine.Points.Count; i++)
                         {
-                            decimal benchmarkValue = (decimal)benchmarkLine.Points[i].YValues[0];
+                            decimal benchmarkValue;
+
+                            if (!TryDecimalFromDouble(benchmarkLine.Points[i].YValues[0], out benchmarkValue))
+                            {
+                                skippedBenchmarkPoint = true;
+                                continue;
+                            }
 
                             if (benchmarkValue > maxYVal)
                             {
@@ -1910,6 +1919,11 @@ namespace OsEngine.Journal
                             {
                                 minYval = benchmarkValue;
                             }
+                        }
+
+                        if (skippedBenchmarkPoint)
+                        {
+                            SendNewLogMessage("JournalUi2. Benchmark points with Y not decimal-representable were skipped", LogMessageType.Error);
                         }
                     }
                 }
@@ -1930,9 +1944,19 @@ namespace OsEngine.Journal
 
                         if (axisMax > axisMin)
                         {
-                            _chartEquity.ChartAreas[0].AxisY2.Maximum = axisMax;
-                            _chartEquity.ChartAreas[0].AxisY2.Minimum = axisMin;
-                            _chartEquity.ChartAreas[0].AxisY2.LabelStyle.Format = "F3";
+                            double safeMin;
+                            double safeMax;
+
+                            if (!AxisBoundsGuard.TryFiniteBounds(axisMin, axisMax, out safeMin, out safeMax))
+                            {
+                                SendNewLogMessage("JournalUi2. Equity chart axis bounds rejected as not decimal-representable: min=" + axisMin + " max=" + axisMax, LogMessageType.Error);
+                            }
+                            else
+                            {
+                                _chartEquity.ChartAreas[0].AxisY2.Maximum = safeMax;
+                                _chartEquity.ChartAreas[0].AxisY2.Minimum = safeMin;
+                                _chartEquity.ChartAreas[0].AxisY2.LabelStyle.Format = "F3";
+                            }
                         }
                     }
                 }
@@ -1952,9 +1976,19 @@ namespace OsEngine.Journal
 
                         if (axisMax > axisMin)
                         {
-                            _chartEquity.ChartAreas[1].AxisY2.Maximum = axisMax;
-                            _chartEquity.ChartAreas[1].AxisY2.Minimum = axisMin;
-                            _chartEquity.ChartAreas[1].AxisY2.LabelStyle.Format = "F3";
+                            double safeMin;
+                            double safeMax;
+
+                            if (!AxisBoundsGuard.TryFiniteBounds(axisMin, axisMax, out safeMin, out safeMax))
+                            {
+                                SendNewLogMessage("JournalUi2. Profit bars chart axis bounds rejected as not decimal-representable: min=" + axisMin + " max=" + axisMax, LogMessageType.Error);
+                            }
+                            else
+                            {
+                                _chartEquity.ChartAreas[1].AxisY2.Maximum = safeMax;
+                                _chartEquity.ChartAreas[1].AxisY2.Minimum = safeMin;
+                                _chartEquity.ChartAreas[1].AxisY2.LabelStyle.Format = "F3";
+                            }
                         }
                     }
                 }
@@ -1974,9 +2008,19 @@ namespace OsEngine.Journal
 
                         if (axisMax > axisMin)
                         {
-                            _chartEquity.ChartAreas[2].AxisY2.Maximum = axisMax;
-                            _chartEquity.ChartAreas[2].AxisY2.Minimum = axisMin;
-                            _chartEquity.ChartAreas[2].AxisY2.LabelStyle.Format = "F3";
+                            double safeMin;
+                            double safeMax;
+
+                            if (!AxisBoundsGuard.TryFiniteBounds(axisMin, axisMax, out safeMin, out safeMax))
+                            {
+                                SendNewLogMessage("JournalUi2. Monthly bars chart axis bounds rejected as not decimal-representable: min=" + axisMin + " max=" + axisMax, LogMessageType.Error);
+                            }
+                            else
+                            {
+                                _chartEquity.ChartAreas[2].AxisY2.Maximum = safeMax;
+                                _chartEquity.ChartAreas[2].AxisY2.Minimum = safeMin;
+                                _chartEquity.ChartAreas[2].AxisY2.LabelStyle.Format = "F3";
+                            }
                         }
                     }
                 }
@@ -1996,9 +2040,19 @@ namespace OsEngine.Journal
 
                         if (axisMax > axisMin)
                         {
-                            _chartEquity.ChartAreas[3].AxisY2.Maximum = axisMax;
-                            _chartEquity.ChartAreas[3].AxisY2.Minimum = axisMin;
-                            _chartEquity.ChartAreas[3].AxisY2.LabelStyle.Format = "F3";
+                            double safeMin;
+                            double safeMax;
+
+                            if (!AxisBoundsGuard.TryFiniteBounds(axisMin, axisMax, out safeMin, out safeMax))
+                            {
+                                SendNewLogMessage("JournalUi2. Yearly bars chart axis bounds rejected as not decimal-representable: min=" + axisMin + " max=" + axisMax, LogMessageType.Error);
+                            }
+                            else
+                            {
+                                _chartEquity.ChartAreas[3].AxisY2.Maximum = safeMax;
+                                _chartEquity.ChartAreas[3].AxisY2.Minimum = safeMin;
+                                _chartEquity.ChartAreas[3].AxisY2.LabelStyle.Format = "F3";
+                            }
                         }
                     }
                 }
@@ -2011,6 +2065,19 @@ namespace OsEngine.Journal
             {
                 SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
+        }
+
+        private static bool TryDecimalFromDouble(double value, out decimal result)
+        {
+            result = 0m;
+
+            if (!double.IsFinite(value) || Math.Abs(value) > AxisBoundsGuard.DecimalSafeBound)
+            {
+                return false;
+            }
+
+            result = (decimal)value;
+            return true;
         }
 
         private Benchmark _benchmark;
@@ -2663,10 +2730,23 @@ namespace OsEngine.Journal
                     maxVolume != 0 &&
                     minVolume != maxVolume)
                 {
-                    areaLineSecurity.AxisY2.Maximum = Convert.ToDouble(maxVolume + (maxVolume * 0.05m));
-                    areaLineSecurity.AxisY2.Minimum = Convert.ToDouble(minVolume - (maxVolume * 0.05m));
-                    double interval = Convert.ToDouble(Math.Abs(maxVolume - minVolume) / 8);
-                    areaLineSecurity.AxisY2.Interval = interval;
+                    double axisMax = Convert.ToDouble(maxVolume + (maxVolume * 0.05m));
+                    double axisMin = Convert.ToDouble(minVolume - (maxVolume * 0.05m));
+
+                    double safeMin;
+                    double safeMax;
+
+                    if (!AxisBoundsGuard.TryFiniteBounds(axisMin, axisMax, out safeMin, out safeMax))
+                    {
+                        SendNewLogMessage("JournalUi2. Volume chart axis bounds rejected as not decimal-representable: min=" + axisMin + " max=" + axisMax, LogMessageType.Error);
+                    }
+                    else
+                    {
+                        areaLineSecurity.AxisY2.Maximum = safeMax;
+                        areaLineSecurity.AxisY2.Minimum = safeMin;
+                        double interval = Convert.ToDouble(Math.Abs(maxVolume - minVolume) / 8);
+                        areaLineSecurity.AxisY2.Interval = interval;
+                    }
                 }
             }
             catch (Exception error)
@@ -2919,7 +2999,7 @@ namespace OsEngine.Journal
                 {
                     return;
                 }
-                if (_chartPortfolio.ChartAreas[0].AxisX.ScaleView.Size == double.NaN)
+                if (double.IsNaN(_chartPortfolio.ChartAreas[0].AxisX.ScaleView.Size))
                 {
                     return;
                 }
@@ -3269,14 +3349,24 @@ namespace OsEngine.Journal
 
                     if (valueMax > valueMin)
                     {
-                        _chartPortfolio.ChartAreas["ChartAreaPortfolio"].AxisY2.Maximum = valueMax;
-                        _chartPortfolio.ChartAreas["ChartAreaPortfolio"].AxisY2.Minimum = valueMin;
-                        double interval = Convert.ToDouble(Math.Abs(maxVolume - minVolume) / 8);
+                        double safeMin;
+                        double safeMax;
 
-                        interval = Math.Round(interval, 4);
+                        if (!AxisBoundsGuard.TryFiniteBounds(valueMin, valueMax, out safeMin, out safeMax))
+                        {
+                            SendNewLogMessage("JournalUi2. Portfolio chart axis bounds rejected as not decimal-representable: min=" + valueMin + " max=" + valueMax, LogMessageType.Error);
+                        }
+                        else
+                        {
+                            _chartPortfolio.ChartAreas["ChartAreaPortfolio"].AxisY2.Maximum = safeMax;
+                            _chartPortfolio.ChartAreas["ChartAreaPortfolio"].AxisY2.Minimum = safeMin;
+                            double interval = Convert.ToDouble(Math.Abs(maxVolume - minVolume) / 8);
 
-                        _chartPortfolio.ChartAreas["ChartAreaPortfolio"].AxisY2.Interval = interval;
+                            interval = Math.Round(interval, 4);
 
+                            _chartPortfolio.ChartAreas["ChartAreaPortfolio"].AxisY2.Interval = interval;
+
+                        }
                     }
                 }
 
@@ -3456,7 +3546,7 @@ namespace OsEngine.Journal
         {
             try
             {
-                if (_chartDd.ChartAreas[0].AxisX.ScaleView.Size == double.NaN)
+                if (double.IsNaN(_chartDd.ChartAreas[0].AxisX.ScaleView.Size))
                 {
                     return;
                 }
@@ -3630,8 +3720,19 @@ namespace OsEngine.Journal
                     {
                         _chartDd.ChartAreas[0].AxisY2.IntervalType = DateTimeIntervalType.Number;
                         _chartDd.ChartAreas[0].AxisY2.IntervalOffsetType = DateTimeIntervalType.Number;
-                        _chartDd.ChartAreas[0].AxisY2.Maximum = axisMax;
-                        _chartDd.ChartAreas[0].AxisY2.Minimum = axisMin;
+
+                        double safeMin;
+                        double safeMax;
+
+                        if (!AxisBoundsGuard.TryFiniteBounds(axisMin, axisMax, out safeMin, out safeMax))
+                        {
+                            SendNewLogMessage("JournalUi2. Drawdown chart axis bounds rejected as not decimal-representable: min=" + axisMin + " max=" + axisMax, LogMessageType.Error);
+                        }
+                        else
+                        {
+                            _chartDd.ChartAreas[0].AxisY2.Maximum = safeMax;
+                            _chartDd.ChartAreas[0].AxisY2.Minimum = safeMin;
+                        }
                     }
                 }
 
@@ -3725,8 +3826,19 @@ namespace OsEngine.Journal
                     {
                         _chartDd.ChartAreas[1].AxisY2.IntervalType = DateTimeIntervalType.Number;
                         _chartDd.ChartAreas[1].AxisY2.IntervalOffsetType = DateTimeIntervalType.Number;
-                        _chartDd.ChartAreas[1].AxisY2.Maximum = axisMax;
-                        _chartDd.ChartAreas[1].AxisY2.Minimum = axisMin;
+
+                        double safeMin;
+                        double safeMax;
+
+                        if (!AxisBoundsGuard.TryFiniteBounds(axisMin, axisMax, out safeMin, out safeMax))
+                        {
+                            SendNewLogMessage("JournalUi2. Drawdown percent chart axis bounds rejected as not decimal-representable: min=" + axisMin + " max=" + axisMax, LogMessageType.Error);
+                        }
+                        else
+                        {
+                            _chartDd.ChartAreas[1].AxisY2.Maximum = safeMax;
+                            _chartDd.ChartAreas[1].AxisY2.Minimum = safeMin;
+                        }
                     }
                 }
             }

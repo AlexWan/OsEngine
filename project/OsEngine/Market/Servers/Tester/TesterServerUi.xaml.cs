@@ -1240,8 +1240,17 @@ namespace OsEngine.Market.Servers.Tester
                     return;
                 }
 
-                area.AxisY2.Maximum = max;
-                area.AxisY2.Minimum = min;
+                double safeMin;
+                double safeMax;
+
+                if (!AxisBoundsGuard.TryFiniteBounds(min, max, out safeMin, out safeMax))
+                {
+                    _server?.SendLogMessage("TesterServerUi. Axis bounds rejected as not decimal-representable: min=" + min + " max=" + max, LogMessageType.Error);
+                    return;
+                }
+
+                area.AxisY2.Maximum = safeMax;
+                area.AxisY2.Minimum = safeMin;
             }
             catch (Exception ex)
             {
