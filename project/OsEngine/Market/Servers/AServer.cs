@@ -3320,23 +3320,24 @@ namespace OsEngine.Market.Servers
 
                 List<CandleSeries> series = _candleManager.GetSeries(timeFrameBuilder, security);
 
-                List<Candle> myCandles = new List<Candle>();
+                List<Candle> myCandles = null;
 
                 for (int i = 0; i < series.Count; i++)
                 {
                     CandleSeries currentSeries = series[i];
                     if (currentSeries.IsStarted == true
                         && currentSeries.CandlesAll != null
-                        && currentSeries.CandlesAll.Count > 0)
+                        && currentSeries.CandlesAll.Count > 0
+                        && (myCandles == null || currentSeries.CandlesAll.Count > myCandles.Count))
                     {
                         myCandles = currentSeries.CandlesAll;
-                        break;
                     }
                 }
 
                 if(myCandles == null 
-                    || myCandles.Count == 0)
+                    || myCandles.Count < candleCount)
                 {
+                    // a shallower cache must not mask the connector request
                     return null;
                 }
 

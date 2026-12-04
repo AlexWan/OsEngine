@@ -202,6 +202,16 @@ namespace OsEngine.Entity
         public bool IsSendInStandardStarter;
 
         /// <summary>
+        /// flag. The series was activated without full candle history and must repeat the history request on reconnect
+        /// </summary>
+        public bool HistoryPending
+        {
+            get { return _historyPending; }
+            set { _historyPending = value; }
+        }
+        private bool _historyPending;
+
+        /// <summary>
         /// whether to keep loading the object
         /// </summary>
         private bool _isStoped;
