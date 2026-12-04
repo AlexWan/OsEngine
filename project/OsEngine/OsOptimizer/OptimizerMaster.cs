@@ -863,11 +863,13 @@ namespace OsEngine.OsOptimizer
             {
                 try
                 {
+                    // A local reference keeps the loop atomic against a field reassignment mid-save.
+                    List<OrderClearing> clearings = ClearingTimes;
                     using (StreamWriter writer = new StreamWriter(@"Engine\" + @"OptimizerMasterClearings.txt", false))
                     {
-                        for (int i = 0; i < ClearingTimes.Count; i++)
+                        for (int i = 0; i < clearings.Count; i++)
                         {
-                            writer.WriteLine(ClearingTimes[i].GetSaveString());
+                            writer.WriteLine(clearings[i].GetSaveString());
                         }
 
                         writer.Close();
@@ -914,22 +916,28 @@ namespace OsEngine.OsOptimizer
 
         public void CreateNewClearing()
         {
-            OrderClearing newClearing = new OrderClearing();
+            lock (_settingsWriteLock)
+            {
+                OrderClearing newClearing = new OrderClearing();
 
-            newClearing.Time = new DateTime(2000, 1, 1, 19, 0, 0);
-            ClearingTimes.Add(newClearing);
-            SaveClearingInfo();
+                newClearing.Time = new DateTime(2000, 1, 1, 19, 0, 0);
+                ClearingTimes.Add(newClearing);
+                SaveClearingInfo();
+            }
         }
 
         public void RemoveClearing(int num)
         {
-            if (num > ClearingTimes.Count)
+            lock (_settingsWriteLock)
             {
-                return;
-            }
+                if (num > ClearingTimes.Count)
+                {
+                    return;
+                }
 
-            ClearingTimes.RemoveAt(num);
-            SaveClearingInfo();
+                ClearingTimes.RemoveAt(num);
+                SaveClearingInfo();
+            }
         }
 
         #endregion
@@ -944,11 +952,13 @@ namespace OsEngine.OsOptimizer
             {
                 try
                 {
+                    // A local reference keeps the loop atomic against a field reassignment mid-save.
+                    List<NonTradePeriod> periods = NonTradePeriods;
                     using (StreamWriter writer = new StreamWriter(@"Engine\" + @"OptimizerMasterNonTradePeriods.txt", false))
                     {
-                        for (int i = 0; i < NonTradePeriods.Count; i++)
+                        for (int i = 0; i < periods.Count; i++)
                         {
-                            writer.WriteLine(NonTradePeriods[i].GetSaveString());
+                            writer.WriteLine(periods[i].GetSaveString());
                         }
 
                         writer.Close();
@@ -995,21 +1005,27 @@ namespace OsEngine.OsOptimizer
 
         public void CreateNewNonTradePeriod()
         {
-            NonTradePeriod newClearing = new NonTradePeriod();
+            lock (_settingsWriteLock)
+            {
+                NonTradePeriod newClearing = new NonTradePeriod();
 
-            NonTradePeriods.Add(newClearing);
-            SaveNonTradePeriods();
+                NonTradePeriods.Add(newClearing);
+                SaveNonTradePeriods();
+            }
         }
 
         public void RemoveNonTradePeriod(int num)
         {
-            if (num > NonTradePeriods.Count)
+            lock (_settingsWriteLock)
             {
-                return;
-            }
+                if (num > NonTradePeriods.Count)
+                {
+                    return;
+                }
 
-            NonTradePeriods.RemoveAt(num);
-            SaveNonTradePeriods();
+                NonTradePeriods.RemoveAt(num);
+                SaveNonTradePeriods();
+            }
         }
 
         #endregion
