@@ -1832,6 +1832,11 @@ namespace OsEngine.Language
           "Eng:First, connect the bot to the portfolio to avoid deleting the quoted currency._" +
           "Ru:Сначала подключите бота к портфелю, чтобы избежать удаления котируемой валюты._");
 
+        // FEATURE-0145: инструкция при разрыве цепочки TLS-сертификатов НУЦ
+        public string Message114 => OsLocalization.ConvertToLocString(
+            "Eng:TLS certificate chain is not trusted. Russian Trusted Root CA or Russian Trusted Sub CA may be located in the Disallowed store. To fix, run certlm.msc, remove both Russian Trusted certificates from the Disallowed Certificates store, import the root certificate to Trusted Root Certification Authorities, import the sub CA certificate to Intermediate Certification Authorities and restart the terminal_" +
+            "Ru:Цепочка TLS-сертификатов не доверена. Возможно, корни НУЦ Минцифры Russian Trusted Root CA или Russian Trusted Sub CA лежат в хранилище Недоверенные сертификаты. Для исправления запустите certlm.msc, удалите оба сертификата НУЦ из хранилища Недоверенные сертификаты, импортируйте корневой сертификат в Доверенные корневые центры сертификации, сертификат суб-ЦА в Промежуточные цепочки сертификации и перезапустите терминал_");
+
         public string TitleTester => OsLocalization.ConvertToLocString(
             "Eng:Exchange emulator_" +
             "Ru:Эмулятор биржи_");

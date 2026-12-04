@@ -1615,6 +1615,19 @@ namespace OsEngine.Market.Servers
                 {
                     SendLogMessage(OsLocalization.Market.Message11, LogMessageType.Error);
                     SendLogMessage(error.ToString(), LogMessageType.Error);
+
+                    // FEATURE-0145: аддитивная диагностика цепочки сертификатов для всех
+                    // коннекторов этой воронки. Host здесь неизвестен — "-", не выдумывается.
+                    if (TlsCertificateChainDiagnostics.IsCertificateChainFailure(error))
+                    {
+                        string chainCode = TlsCertificateChainDiagnostics.ClassifyChainFailure(null);
+                        string chainHuman = TlsCertificateChainDiagnostics.BuildHumanMessage(error, null);
+                        if (chainHuman != null)
+                        {
+                            SendLogMessage(chainHuman, LogMessageType.Error);
+                        }
+                        SendLogMessage(TlsCertificateChainDiagnostics.BuildMachineLine(chainCode, "-", "-", "-", null), LogMessageType.Error);
+                    }
                     ServerStatus = ServerConnectStatus.Disconnect;
 
                     try

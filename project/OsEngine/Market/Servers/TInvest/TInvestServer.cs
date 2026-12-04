@@ -2890,11 +2890,37 @@ namespace OsEngine.Market.Servers.TInvest
                 catch (Exception ex)
                 {
                     SendLogMessage(ex.ToString(), LogMessageType.System);
+
+                    // FEATURE-0145: аддитивная диагностика цепочки сертификатов, две отдельные
+                    // записи лога. Хелпер never-throw, гарантии этого catch не меняются.
+                    if (TlsCertificateChainDiagnostics.IsCertificateChainFailure(ex))
+                    {
+                        string chainCode = TlsCertificateChainDiagnostics.ClassifyChainFailure(null);
+                        string chainHuman = TlsCertificateChainDiagnostics.BuildHumanMessage(ex, _gRPCHost);
+                        if (chainHuman != null)
+                        {
+                            SendLogMessage(chainHuman, LogMessageType.System);
+                        }
+                        SendLogMessage(TlsCertificateChainDiagnostics.BuildMachineLine(chainCode, "-", "-", "-", _gRPCHost), LogMessageType.System);
+                    }
                 }
             }
             catch (Exception exception)
             {
                 SendLogMessage(exception.ToString(), LogMessageType.System);
+
+                // FEATURE-0145: аддитивная диагностика цепочки сертификатов (внутренний
+                // catch её уже не увидит, если отказал сам разбор соединения).
+                if (TlsCertificateChainDiagnostics.IsCertificateChainFailure(exception))
+                {
+                    string chainCode = TlsCertificateChainDiagnostics.ClassifyChainFailure(null);
+                    string chainHuman = TlsCertificateChainDiagnostics.BuildHumanMessage(exception, _gRPCHost);
+                    if (chainHuman != null)
+                    {
+                        SendLogMessage(chainHuman, LogMessageType.System);
+                    }
+                    SendLogMessage(TlsCertificateChainDiagnostics.BuildMachineLine(chainCode, "-", "-", "-", _gRPCHost), LogMessageType.System);
+                }
             }
         }
 
