@@ -117,6 +117,9 @@ namespace OsEngine.Entity.WebSocketOsEngine
 
                 if (token.IsCancellationRequested)
                 {
+                    ReadyState = WebSocketState.Closed;
+                    await CloseCancelledClient(_client);
+
                     return;
                 }
 
@@ -125,6 +128,9 @@ namespace OsEngine.Entity.WebSocketOsEngine
             }
             catch (Exception ex)
             {
+                // OnOpen may throw after the socket is established; close it before reporting the error.
+                await CloseCancelledClient(_client);
+
                 ErrorEventArgs eventArgs = new ErrorEventArgs();
                 eventArgs.Exception = ex;
 
@@ -133,6 +139,30 @@ namespace OsEngine.Entity.WebSocketOsEngine
                     OnError(this, eventArgs);
                 }
             }
+        }
+
+        // Own token and unconditional Abort: the connect token is cancelled and the peer may never answer.
+        private async Task CloseCancelledClient(ClientWebSocket client)
+        {
+            try
+            {
+                if (client.State == System.Net.WebSockets.WebSocketState.Open
+                    || client.State == System.Net.WebSockets.WebSocketState.CloseSent
+                    || client.State == System.Net.WebSockets.WebSocketState.CloseReceived)
+                {
+                    using (var closeCts = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+                    {
+                        await client.CloseAsync(WebSocketCloseStatus.NormalClosure, "Connect cancelled", closeCts.Token);
+                    }
+                }
+            }
+            catch (Exception) { /* Ignore close errors, the close handshake might never complete */ }
+
+            try
+            {
+                client.Abort();
+            }
+            catch (Exception) { /* Ignore abort errors, the client might be disposed concurrently */ }
         }
 
         public void ConnectAsync(TimeSpan? timeout = null, HttpClient httpClient = null)
