@@ -36,6 +36,7 @@ namespace OsEngine.Entity
             _server.TimeServerChangeEvent += _server_TimeServerChangeEvent;
             _server.NewMarketDepthEvent += _server_NewMarketDepthEvent;
             _server.NeedToReconnectEvent += _server_NeedToReconnectEvent;
+            _server.ConnectStatusChangeEvent += _server_ConnectStatusChangeEvent;
             _candleSeriesNeedToStart = new Queue<CandleSeries>();
 
             _startProgram = startProgram;
@@ -88,6 +89,7 @@ namespace OsEngine.Entity
                     _server.TimeServerChangeEvent -= _server_TimeServerChangeEvent;
                     _server.NewMarketDepthEvent -= _server_NewMarketDepthEvent;
                     _server.NeedToReconnectEvent -= _server_NeedToReconnectEvent;
+                    _server.ConnectStatusChangeEvent -= _server_ConnectStatusChangeEvent;
                 }
             }
             catch
@@ -461,22 +463,21 @@ namespace OsEngine.Entity
 
                     bool hasDataInSeries = series.CandlesAll != null && series.CandlesAll.Count > 0;
 
-                    if (historyOk == false
-                        && hasDataInSeries == false)
+                    // an empty non-null answer over a live link is a valid start. Only null rolls the attempt back
+                    if (candles == null)
                     {
-                        // the series stays unstarted and retryable. Reconnect re-enqueues it from the pending registry
                         series.IsSendInStandardStarter = false;
                         MarkHistoryPending(series);
-                        return;
-                    }
 
-                    if (historyOk)
-                    {
-                        ClearHistoryPending(series);
+                        if (hasDataInSeries == false)
+                        {
+                            // the series stays unstarted and retryable. Reconnect re-enqueues it from the pending registry
+                            return;
+                        }
                     }
                     else
                     {
-                        MarkHistoryPending(series);
+                        ClearHistoryPending(series);
                     }
                 }
 
@@ -494,7 +495,7 @@ namespace OsEngine.Entity
             {
                 SendLogMessage(ex.ToString(), LogMessageType.Error);
 
-                // a failed start must leave the series retryable, as the empty-history rollback does
+                // a failed start must leave the series retryable, as the null-request rollback does
                 series.IsSendInStandardStarter = false;
                 MarkHistoryPending(series);
             }
@@ -566,6 +567,22 @@ namespace OsEngine.Entity
                 + ". The series is kept retryable, its history will be re-requested on reconnect.";
         }
 
+        // raised on the server thread. Retry becomes possible once the link is back
+        private void _server_ConnectStatusChangeEvent(string status)
+        {
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            if (status != ServerConnectStatus.Connect.ToString())
+            {
+                return;
+            }
+
+            RetryPendingHistory();
+        }
+
         // raised on the server thread. One retry enqueue per pending series
         private void _server_NeedToReconnectEvent()
         {
@@ -574,6 +591,11 @@ namespace OsEngine.Entity
                 return;
             }
 
+            RetryPendingHistory();
+        }
+
+        private void RetryPendingHistory()
+        {
             try
             {
                 // one lock over the registry walk and the Enqueue pair. Queue<T> is not thread safe
@@ -588,7 +610,12 @@ namespace OsEngine.Entity
                             continue;
                         }
 
-                        series.IsSendInStandardStarter = false;
+                        // queue residency gates a duplicate. An in-flight attempt is rejected later by the StartOneSeries guard
+                        if (_candleSeriesNeedToStart.Contains(series))
+                        {
+                            continue;
+                        }
+
                         _candleSeriesNeedToStart.Enqueue(series);
                     }
                 }
