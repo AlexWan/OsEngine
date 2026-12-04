@@ -446,9 +446,6 @@ namespace OsEngine.Market.Servers.GateIoData
 
         private List<Candle> GetCandlesByMonth(Security security, string archiveDate, string secGroup, string interval)
         {
-            if (_notExistingArchives.Contains(security.Name + archiveDate)) // данного архива нет на сервере
-                return null;
-
             try
             {
                 string archivePath = "https://download.gatedata.org/";
@@ -460,6 +457,12 @@ namespace OsEngine.Market.Servers.GateIoData
                 else
                 {
                     archivePath += secGroup + $"/candlesticks_{interval}/{archiveDate}/{security.Name}-{archiveDate}.csv.gz";
+                }
+
+                if (_notExistingArchives.Contains(archivePath))
+                {
+                    SendLogMessage($"Candles archive known missing, skipped: {archivePath}", LogMessageType.System);
+                    return null;
                 }
 
                 List<Candle> monthlyCandles = new List<Candle>();
@@ -978,9 +981,6 @@ namespace OsEngine.Market.Servers.GateIoData
 
         private bool TryGetTradesByMonth(Security security, string archiveDate, string secGroup)
         {
-            if (_notExistingArchives.Contains(security.Name + archiveDate)) // данного архива нет на сервере
-                return false;
-
             try
             {
                 string archivePath = "https://download.gatedata.org/";
@@ -992,6 +992,12 @@ namespace OsEngine.Market.Servers.GateIoData
                 else
                 {
                     archivePath += secGroup + $"/trades/{archiveDate}/{security.Name}-{archiveDate}.csv.gz";  // https://download.gatedata.org/futures_usdt/trades/202508/ADA_USDT-202508.csv.gz - ОК
+                }
+
+                if (_notExistingArchives.Contains(archivePath))
+                {
+                    SendLogMessage($"Trades archive known missing, skipped: {archivePath}", LogMessageType.System);
+                    return false;
                 }
 
                 string gzipArchivePath = DownloadGZipArchive(archivePath, archiveDate, security.Name);
@@ -1393,9 +1399,9 @@ namespace OsEngine.Market.Servers.GateIoData
                 }
                 else if (response.StatusCode == HttpStatusCode.NotFound)
                 {
-                    _notExistingArchives.Add(secName + archiveDate);
+                    _notExistingArchives.Add(path);
 
-                    SendLogMessage($"Monthly archive {secName} {archiveDate} not found. The listing date may have been later.", LogMessageType.Error);
+                    SendLogMessage($"Monthly archive {secName} {archiveDate} not found. The listing date may have been later. Url: {path}", LogMessageType.Error);
                     return null;
                 }
                 else
