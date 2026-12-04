@@ -153,49 +153,52 @@ namespace OsEngine.OsOptimizer
 
         private void Save()
         {
-            try
+            lock (_settingsWriteLock)
             {
-                WriteFileAtomic(@"Engine\OptimizerSettings.txt", writer =>
+                try
                 {
-                    writer.WriteLine(ThreadsCount);
-                    writer.WriteLine(StrategyName);
-                    writer.WriteLine(_startDeposit);
+                    WriteFileAtomic(@"Engine\OptimizerSettings.txt", writer =>
+                    {
+                        writer.WriteLine(ThreadsCount);
+                        writer.WriteLine(StrategyName);
+                        writer.WriteLine(_startDeposit);
 
-                    writer.WriteLine(_filterProfitValue);
-                    writer.WriteLine(_filterProfitIsOn);
-                    writer.WriteLine(_filterMaxDrawDownValue);
-                    writer.WriteLine(_filterMaxDrawDownIsOn);
-                    writer.WriteLine(_filterMiddleProfitValue);
-                    writer.WriteLine(_filterMiddleProfitIsOn);
-                    writer.WriteLine(_filterProfitFactorValue);
-                    writer.WriteLine(_filterProfitFactorIsOn);
+                        writer.WriteLine(_filterProfitValue);
+                        writer.WriteLine(_filterProfitIsOn);
+                        writer.WriteLine(_filterMaxDrawDownValue);
+                        writer.WriteLine(_filterMaxDrawDownIsOn);
+                        writer.WriteLine(_filterMiddleProfitValue);
+                        writer.WriteLine(_filterMiddleProfitIsOn);
+                        writer.WriteLine(_filterProfitFactorValue);
+                        writer.WriteLine(_filterProfitFactorIsOn);
 
-                    writer.WriteLine(_timeStart.ToString(CultureInfo.InvariantCulture));
-                    writer.WriteLine(_timeEnd.ToString(CultureInfo.InvariantCulture));
-                    writer.WriteLine(_percentOnFiltration);
+                        writer.WriteLine(_timeStart.ToString(CultureInfo.InvariantCulture));
+                        writer.WriteLine(_timeEnd.ToString(CultureInfo.InvariantCulture));
+                        writer.WriteLine(_percentOnFiltration);
 
-                    writer.WriteLine(_filterDealsCountValue);
-                    writer.WriteLine(_filterDealsCountIsOn);
-                    writer.WriteLine(_isScript);
-                    writer.WriteLine(_iterationCount);
-                    writer.WriteLine(_commissionType);
-                    writer.WriteLine(_commissionValue);
-                    writer.WriteLine(_lastInSample);
-                    writer.WriteLine(_orderExecutionType);
-                    writer.WriteLine(_slippageToSimpleOrder);
-                    writer.WriteLine(_slippageToStopOrder);
-                    writer.WriteLine(_cacheIndicatorsIsOn);
+                        writer.WriteLine(_filterDealsCountValue);
+                        writer.WriteLine(_filterDealsCountIsOn);
+                        writer.WriteLine(_isScript);
+                        writer.WriteLine(_iterationCount);
+                        writer.WriteLine(_commissionType);
+                        writer.WriteLine(_commissionValue);
+                        writer.WriteLine(_lastInSample);
+                        writer.WriteLine(_orderExecutionType);
+                        writer.WriteLine(_slippageToSimpleOrder);
+                        writer.WriteLine(_slippageToStopOrder);
+                        writer.WriteLine(_cacheIndicatorsIsOn);
 
-                    // FEATURE-0089: строка 26 — таймаут зависшего прогона; аддитивно в конец
-                    writer.WriteLine(_hangingTestTimeoutSeconds);
-                });
+                        // FEATURE-0089: строка 26 — таймаут зависшего прогона; аддитивно в конец
+                        writer.WriteLine(_hangingTestTimeoutSeconds);
+                    });
 
-                // FEATURE-0139 (AC7): файл перезаписан целиком — строка 1 точно валидна
-                ThreadsCountFileNeedsRepair = false;
-            }
-            catch (Exception error)
-            {
-                SendLogMessage(error.ToString(), LogMessageType.Error);
+                    // FEATURE-0139 (AC7): файл перезаписан целиком — строка 1 точно валидна
+                    ThreadsCountFileNeedsRepair = false;
+                }
+                catch (Exception error)
+                {
+                    SendLogMessage(error.ToString(), LogMessageType.Error);
+                }
             }
         }
 
@@ -856,21 +859,24 @@ namespace OsEngine.OsOptimizer
 
         public void SaveClearingInfo()
         {
-            try
+            lock (_settingsWriteLock)
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + @"OptimizerMasterClearings.txt", false))
+                try
                 {
-                    for (int i = 0; i < ClearingTimes.Count; i++)
+                    using (StreamWriter writer = new StreamWriter(@"Engine\" + @"OptimizerMasterClearings.txt", false))
                     {
-                        writer.WriteLine(ClearingTimes[i].GetSaveString());
-                    }
+                        for (int i = 0; i < ClearingTimes.Count; i++)
+                        {
+                            writer.WriteLine(ClearingTimes[i].GetSaveString());
+                        }
 
-                    writer.Close();
+                        writer.Close();
+                    }
                 }
-            }
-            catch (Exception)
-            {
-                // ignored
+                catch (Exception)
+                {
+                    // ignored
+                }
             }
         }
 
@@ -934,21 +940,24 @@ namespace OsEngine.OsOptimizer
 
         public void SaveNonTradePeriods()
         {
-            try
+            lock (_settingsWriteLock)
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + @"OptimizerMasterNonTradePeriods.txt", false))
+                try
                 {
-                    for (int i = 0; i < NonTradePeriods.Count; i++)
+                    using (StreamWriter writer = new StreamWriter(@"Engine\" + @"OptimizerMasterNonTradePeriods.txt", false))
                     {
-                        writer.WriteLine(NonTradePeriods[i].GetSaveString());
-                    }
+                        for (int i = 0; i < NonTradePeriods.Count; i++)
+                        {
+                            writer.WriteLine(NonTradePeriods[i].GetSaveString());
+                        }
 
-                    writer.Close();
+                        writer.Close();
+                    }
                 }
-            }
-            catch (Exception)
-            {
-                // ignored
+                catch (Exception)
+                {
+                    // ignored
+                }
             }
         }
 
@@ -1490,6 +1499,9 @@ namespace OsEngine.OsOptimizer
         // не входит — цикла нет.
         public readonly object ParametersLock = new object();
 
+        // Writers of all settings files take this lock. Lock order: ParametersLock -> _settingsWriteLock.
+        private readonly object _settingsWriteLock = new object();
+
         private List<IIStrategyParameter> _parameters;
 
         private void GetValueParameterSaveByUser(IIStrategyParameter parameter)
@@ -1526,31 +1538,34 @@ namespace OsEngine.OsOptimizer
             // сбрасывающий значения в Start, не должен вклиниться в середину записи (BUG-0341)
             lock (ParametersLock)
             {
-                if (_parameters == null ||
-                    _parameters.Count == 0)
+                lock (_settingsWriteLock)
                 {
-                    return;
-                }
+                    if (_parameters == null ||
+                        _parameters.Count == 0)
+                    {
+                        return;
+                    }
 
-                try
-                {
-                    // Сериализация в .tmp под тем же локом: обрыв посреди записи
-                    // оставляет предыдущий файл целым (BUG-0404)
-                    WriteFileAtomic(@"Engine\" + _strategyName + @"_StandartOptimizerParameters.txt",
-                        writer =>
-                        {
-                            for (int i = 0; i < _parameters.Count; i++)
+                    try
+                    {
+                        // Сериализация в .tmp под тем же локом: обрыв посреди записи
+                        // оставляет предыдущий файл целым (BUG-0404)
+                        WriteFileAtomic(@"Engine\" + _strategyName + @"_StandartOptimizerParameters.txt",
+                            writer =>
                             {
-                                writer.WriteLine(_parameters[i].GetStringToSave());
-                            }
-                        });
-                }
-                catch (Exception error)
-                {
-                    SendLogMessage(error.ToString(), LogMessageType.Error);
-                }
+                                for (int i = 0; i < _parameters.Count; i++)
+                                {
+                                    writer.WriteLine(_parameters[i].GetStringToSave());
+                                }
+                            });
+                    }
+                    catch (Exception error)
+                    {
+                        SendLogMessage(error.ToString(), LogMessageType.Error);
+                    }
 
-                SaveParametersOnOffByStrategy();
+                    SaveParametersOnOffByStrategy();
+                }
             }
         }
 
@@ -1614,28 +1629,30 @@ namespace OsEngine.OsOptimizer
 
         private void SaveParametersOnOffByStrategy()
         {
-            if (_parametersOn == null ||
-               _parametersOn.Count == 0)
+            lock (_settingsWriteLock)
             {
-                return;
-            }
+                if (_parametersOn == null ||
+                   _parametersOn.Count == 0)
+                {
+                    return;
+                }
 
-            try
-            {
-                WriteFileAtomic(@"Engine\" + _strategyName + @"_StandartOptimizerParametersOnOff.txt",
-                    writer =>
-                    {
-                        for (int i = 0; i < _parametersOn.Count; i++)
+                try
+                {
+                    WriteFileAtomic(@"Engine\" + _strategyName + @"_StandartOptimizerParametersOnOff.txt",
+                        writer =>
                         {
-                            writer.WriteLine(_parametersOn[i].ToString());
-                        }
-                    });
+                            for (int i = 0; i < _parametersOn.Count; i++)
+                            {
+                                writer.WriteLine(_parametersOn[i].ToString());
+                            }
+                        });
+                }
+                catch (Exception error)
+                {
+                    SendLogMessage(error.ToString(), LogMessageType.Error);
+                }
             }
-            catch (Exception error)
-            {
-                SendLogMessage(error.ToString(), LogMessageType.Error);
-            }
-
         }
 
         #endregion
