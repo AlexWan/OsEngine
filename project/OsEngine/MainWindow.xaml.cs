@@ -254,6 +254,7 @@ namespace OsEngine
 
         private int _shutdownRequested;
         private int _shutdownCompleted;
+        private int _mcpShutdownFinalized;
         private bool _applicationShutdownRequested;
 
         private void MainWindow_Closing(object sender, System.ComponentModel.CancelEventArgs e)
@@ -333,15 +334,12 @@ namespace OsEngine
                 return;
             }
 
-            // ссылку захватываем ДО StopMcpHost (он обнуляет _mcpMaster), уведомление — best-effort, не блокирует Kill
-            McpMaster mcp = _mcpMaster;
-
             try { ProccesIsWorked = false; } catch { }
             try { GlobalGUILayout.IsClosed = true; } catch { }
 
-            try { Task.Run(() => { try { mcp?.SendTerminalStopped("shutting_down"); } catch { } }); } catch { }
-
-            try { StopMcpHost(); } catch { }
+            // reboot and terminal_launch free the port instantly; kill and closing wait for a bounded send
+            int sendBudgetMs = (caller == "terminal_kill" || caller == "closing") ? 1500 : 0;
+            try { StopMcpForShutdown(sendBudgetMs); } catch { }
             try { Process.GetCurrentProcess().Kill(); } catch { }
         }
 
@@ -375,6 +373,8 @@ namespace OsEngine
                     try { await Task.Delay(12000).ConfigureAwait(false); } catch { }
                     if (Interlocked.Exchange(ref _shutdownCompleted, 1) == 0)
                     {
+                        // finalizer before Kill: after the kill nothing can run
+                        try { StopMcpForShutdown(1500); } catch { }
                         try { Process.GetCurrentProcess().Kill(); } catch { }
                     }
                 });
@@ -386,8 +386,7 @@ namespace OsEngine
                 try { ServerMaster.AbortAll(); }
                 catch (Exception ex) { ServerMaster.SendNewLogMessage(ex.ToString(), Logging.LogMessageType.Error); }
 
-                _mcpMaster?.SendTerminalStopped("shutting_down");
-                StopMcpHost();
+                // MCP is finalized at the Kill sites: teardown and the await window must keep answering commands
                 GlobalGUILayout.IsClosed = true;
 
                 try { _activeModeWindow?.Close(); } catch (Exception ex) { ServerMaster.SendNewLogMessage(ex.ToString(), Logging.LogMessageType.Error); }
@@ -718,6 +717,13 @@ namespace OsEngine
         {
             try
             {
+                // restart must not re-bind the port between the finalizer and the kill
+                if (ShutdownInProgress)
+                {
+                    ServerMaster.SendNewLogMessage("MCP host restart rejected: shutdown in progress", Logging.LogMessageType.Warning);
+                    return;
+                }
+
                 StopMcpHost();
                 StartMcpHost();
             }
@@ -731,6 +737,12 @@ namespace OsEngine
         {
             try
             {
+                if (ShutdownInProgress)
+                {
+                    ServerMaster.SendNewLogMessage("terminal_launch rejected: shutdown in progress", Logging.LogMessageType.Warning);
+                    return;
+                }
+
                 StopMcpHost();
 
                 string arguments = GetLaunchArguments(mode);
@@ -809,6 +821,12 @@ namespace OsEngine
         {
             try
             {
+                if (ShutdownInProgress)
+                {
+                    ServerMaster.SendNewLogMessage("terminal_stop rejected: shutdown in progress", Logging.LogMessageType.Warning);
+                    return;
+                }
+
                 if (Dispatcher.CheckAccess())
                 {
                     StopTerminalProgramInternal();
@@ -847,6 +865,12 @@ namespace OsEngine
         {
             try
             {
+                if (ShutdownInProgress)
+                {
+                    ServerMaster.SendNewLogMessage("terminal_open_mode rejected: shutdown in progress", Logging.LogMessageType.Warning);
+                    return;
+                }
+
                 if (Dispatcher.CheckAccess())
                 {
                     OpenMode(mode);
@@ -920,6 +944,34 @@ namespace OsEngine
             {
                 ServerMaster.SendNewLogMessage(ex.ToString(), Logging.LogMessageType.Error);
             }
+        }
+
+        private void StopMcpForShutdown(int sendBudgetMs)
+        {
+            if (Interlocked.CompareExchange(ref _mcpShutdownFinalized, 1, 0) != 0)
+            {
+                return;
+            }
+
+            McpMaster mcp = _mcpMaster;
+
+            if (sendBudgetMs > 0 && mcp != null)
+            {
+                try
+                {
+                    Task send = Task.Run(() => mcp.SendTerminalStopped("shutting_down"));
+                    if (!send.Wait(sendBudgetMs))
+                    {
+                        ServerMaster.SendNewLogMessage("Shutdown: terminal.stopped send exceeded budget " + sendBudgetMs + " ms", Logging.LogMessageType.Warning);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    ServerMaster.SendNewLogMessage("Shutdown: terminal.stopped send failed: " + ex.Message, Logging.LogMessageType.Warning);
+                }
+            }
+
+            StopMcpHost();
         }
 
         private McpTerminalStatus GetTerminalStatusForMcp()
