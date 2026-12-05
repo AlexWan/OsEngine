@@ -1600,6 +1600,8 @@ namespace OsEngine
 
         internal const int CrashServerPort = 11000;
 
+        private const int CrashReportTimeoutMs = 3000;
+
         private void SendMessageInCrashServer(object messageToCrashServer)
         {
             try
@@ -1616,12 +1618,21 @@ namespace OsEngine
                     return;
                 }
 
-                TcpClient newClient = new TcpClient();
-                newClient.Connect(CrashServerHost, CrashServerPort);
-                NetworkStream tcpStream = newClient.GetStream();
-                byte[] sendBytes = Encoding.UTF8.GetBytes(payload);
-                tcpStream.Write(sendBytes, 0, sendBytes.Length);
-                newClient.Close();
+                using (TcpClient newClient = new TcpClient())
+                {
+                    IAsyncResult connectResult = newClient.BeginConnect(CrashServerHost, CrashServerPort, null, null);
+
+                    if (!connectResult.AsyncWaitHandle.WaitOne(TimeSpan.FromMilliseconds(CrashReportTimeoutMs)))
+                    {
+                        return;
+                    }
+
+                    newClient.EndConnect(connectResult);
+                    newClient.SendTimeout = CrashReportTimeoutMs;
+                    byte[] sendBytes = Encoding.UTF8.GetBytes(payload);
+                    NetworkStream tcpStream = newClient.GetStream();
+                    tcpStream.Write(sendBytes, 0, sendBytes.Length);
+                }
             }
             catch
             {
