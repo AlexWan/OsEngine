@@ -3949,7 +3949,7 @@ namespace OsEngine.Market.Servers
         {
             while (true)
             {
-                await Task.Delay(2000);
+                await Task.Delay(2000).ConfigureAwait(false);
 
                 if (IsDeleted == true)
                 {
@@ -3972,7 +3972,67 @@ namespace OsEngine.Market.Servers
                 }
 
                 _needToBeepOnTrade = false;
-                SystemSounds.Asterisk.Play();
+                TryStartTradeBeep();
+            }
+        }
+
+        internal static Action TradeBeepAction = () => SystemSounds.Asterisk.Play();
+
+        // Process-wide gate: N servers leak one stuck beep thread each on hung audio, capped to one total.
+        private static int _tradeBeepInFlight;
+
+        private static void TryStartTradeBeep()
+        {
+            if (Interlocked.CompareExchange(ref _tradeBeepInFlight, 1, 0) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                new Thread(RunTradeBeep) { IsBackground = true, Name = "TradeBeep" }.Start();
+            }
+            catch (Exception error)
+            {
+                Interlocked.Exchange(ref _tradeBeepInFlight, 0);
+                ReportTradeBeepError(error);
+            }
+        }
+
+        private static void ReportTradeBeepError(Exception error)
+        {
+            try
+            {
+                ServerMaster.SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+            catch (Exception logError)
+            {
+                // A failing logger must not crash the beep thread: the caller has already released the gate.
+                System.Diagnostics.Trace.WriteLine(logError.ToString());
+            }
+        }
+
+        private static void RunTradeBeep()
+        {
+            bool released = false;
+            try
+            {
+                TradeBeepAction();
+            }
+            catch (Exception error)
+            {
+                // The gate is released before the journal write: a blocked logger must not hold it.
+                Interlocked.Exchange(ref _tradeBeepInFlight, 0);
+                released = true;
+                ReportTradeBeepError(error);
+            }
+            finally
+            {
+                // Single release only: a second zero could clobber the gate newly owned by the next beep.
+                if (!released)
+                {
+                    Interlocked.Exchange(ref _tradeBeepInFlight, 0);
+                }
             }
         }
 
