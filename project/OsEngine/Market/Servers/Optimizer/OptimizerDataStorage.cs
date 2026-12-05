@@ -732,7 +732,7 @@ namespace OsEngine.Market.Servers.Optimizer
 
                 for (int i = 0; i < directories.Length; i++)
                 {
-                    string name = directories[i].Split('\\')[3];
+                    string name = Path.GetFileName(directories[i]);
 
                     if (name == "MarketDepth" &&
                         (_typeTesterData == TesterDataType.MarketDepthAllCandleState ||
