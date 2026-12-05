@@ -710,6 +710,10 @@ namespace OsEngine.OsData
                 _set.BaseSettings.TimeEnd = DatePickerTimeEnd.SelectedDate.Value;
 
                 _set.ApplyTimeWindowToAllSecurities();
+
+                // the set on disk already carries the applied window, so later base refresh
+                // paths gated on IsSaved must repaint, not skip
+                IsSaved = true;
             }
             catch (Exception error)
             {

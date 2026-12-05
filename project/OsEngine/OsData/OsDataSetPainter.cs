@@ -468,19 +468,30 @@ namespace OsEngine.OsData
                         && _dataGrid.Rows[rowIndex].Cells[1].Value != null
                         && _dataGrid.Rows[rowIndex].Cells[1].Value.ToString() != "")
                     {
-                        string securityName = _dataGrid.Rows[rowIndex].Cells[1].Value.ToString();
+                        // SecuritiesLoad is keyed by SecId, names may repeat. The prime row
+                        // carries its 1-based row number in cell0, the same key that
+                        // ChangeCollapsedStateBySecurity uses for this grid
+                        int rowNumber;
 
-                        for (int i = 0; i < _set.SecuritiesLoad.Count; i++)
+                        try
                         {
-                            if (_set.SecuritiesLoad[i].SecName == securityName)
-                            {
-                                SecurityTimeWindowUi dateWindowUi = new SecurityTimeWindowUi(_set, _set.SecuritiesLoad[i]);
-                                dateWindowUi.ShowDialog();
-
-                                RePaintInterface();
-                                return;
-                            }
+                            rowNumber = Convert.ToInt32(_dataGrid.Rows[rowIndex].Cells[0].Value.ToString());
                         }
+                        catch
+                        {
+                            return;
+                        }
+
+                        if (rowNumber > 0
+                            && rowNumber <= _set.SecuritiesLoad.Count)
+                        {
+                            SecurityTimeWindowUi dateWindowUi = new SecurityTimeWindowUi(_set, _set.SecuritiesLoad[rowNumber - 1]);
+                            dateWindowUi.ShowDialog();
+
+                            RePaintInterface();
+                        }
+
+                        return;
                     }
                 }
                 else if (columnIndex == 10)
