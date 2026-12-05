@@ -244,6 +244,9 @@ namespace OsEngine.OsOptimizer
 
                 _isClosed = true;
 
+                // Stop the running grid search on confirmed close before the master is detached.
+                _master?.Stop();
+
                 OptimizerMaster.Master = null;
 
                 // The storage worker keeps firing events after close and each event reaches Save().
@@ -580,6 +583,12 @@ namespace OsEngine.OsOptimizer
             if (!Dispatcher.CheckAccess())
             {
                 Dispatcher.Invoke(() => _master_TestReadyEvent(reports));
+                return;
+            }
+
+            // Stop raises one final event with partial reports; drop it once the tab is closed.
+            if (_isClosed)
+            {
                 return;
             }
 
