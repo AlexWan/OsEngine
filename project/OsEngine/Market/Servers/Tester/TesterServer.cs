@@ -289,6 +289,13 @@ namespace OsEngine.Market.Servers.Tester
             {
                 // ignored
             }
+
+            // A persisted empty set name reads back as ''; null keeps the startup reload trigger honest.
+            // Normalizing after the catch also covers lines that break parsing partway through.
+            if (_activeSet == string.Empty)
+            {
+                _activeSet = null;
+            }
         }
 
         public void Save()
@@ -4765,6 +4772,8 @@ namespace OsEngine.Market.Servers.Tester
             {
                 if (string.IsNullOrWhiteSpace(_activeSet))
                 {
+                    // An unselected set is an incomplete configuration, so this reports System not Error.
+                    SendLogMessage(OsLocalization.ConvertToLocString("Eng:Tester data set is not selected. Select a set in Tester settings_Ru:Набор данных Тестера не выбран. Выберите набор в настройках Тестера_"), LogMessageType.System);
                     return;
                 }
 
