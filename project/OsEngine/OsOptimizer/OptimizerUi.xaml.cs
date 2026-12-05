@@ -49,6 +49,7 @@ namespace OsEngine.OsOptimizer
             _master.NewSecurityEvent += _master_NewSecurityEvent;
             _master.DateTimeStartEndChange += _master_DateTimeStartEndChange;
             _master.TestReadyEvent += _master_TestReadyEvent;
+            _master.RunStartedEvent += _master_RunStartedEvent;
             _master.TimeToEndChangeEvent += _master_TimeToEndChangeEvent;
 
             CreateTableSources();
@@ -298,6 +299,7 @@ namespace OsEngine.OsOptimizer
                 _master.NewSecurityEvent -= _master_NewSecurityEvent;
                 _master.DateTimeStartEndChange -= _master_DateTimeStartEndChange;
                 _master.TestReadyEvent -= _master_TestReadyEvent;
+                _master.RunStartedEvent -= _master_RunStartedEvent;
                 _master.TimeToEndChangeEvent -= _master_TimeToEndChangeEvent;
                 _master.NeedToMoveUiToEvent -= _master_NeedToMoveUiToEvent;
 
@@ -571,6 +573,38 @@ namespace OsEngine.OsOptimizer
             TextBoxStrategyName.IsEnabled = true;
             ButtonStrategyReload.IsEnabled = true;
             CheckBoxCacheIndicatorsIsOn.IsEnabled = true;
+        }
+
+        private void ApplyRunStartedUi()
+        {
+            ButtonGo.Content = OsLocalization.Optimizer.Label32;
+            StopUserActivity();
+
+            ProgressBarPrime.Value = 0;
+
+            if (_progressBars != null && _progressBars.Count > 0)
+            {
+                for (int i2 = 0; i2 < _progressBars.Count; i2++)
+                {
+                    _progressBars[i2].Value = 0;
+                }
+            }
+        }
+
+        private void _master_RunStartedEvent()
+        {
+            if (_isClosed)
+            {
+                return;
+            }
+
+            if (!ButtonGo.Dispatcher.CheckAccess())
+            {
+                ButtonGo.Dispatcher.Invoke(_master_RunStartedEvent);
+                return;
+            }
+
+            ApplyRunStartedUi();
         }
 
         private DateTime _lastTestEndEventTime = DateTime.MinValue;
@@ -1172,18 +1206,7 @@ namespace OsEngine.OsOptimizer
 
                 if (started)
                 {
-                    ButtonGo.Content = OsLocalization.Optimizer.Label32;
-                    StopUserActivity();
-
-                    ProgressBarPrime.Value = 0;
-
-                    if (_progressBars != null && _progressBars.Count > 0)
-                    {
-                        for (int i2 = 0; i2 < _progressBars.Count; i2++)
-                        {
-                            _progressBars[i2].Value = 0;
-                        }
-                    }
+                    ApplyRunStartedUi();
                 }
                 else if (ButtonGo.Content.ToString() == OsLocalization.Optimizer.Label32)
                 {
