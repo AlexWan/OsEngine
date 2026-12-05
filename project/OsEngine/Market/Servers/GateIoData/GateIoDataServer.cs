@@ -756,9 +756,12 @@ namespace OsEngine.Market.Servers.GateIoData
 
             if (startTime.Year < 2022)
             {
+                startTime = new DateTime(2022, 01, 01);
                 startArchiveDate = "202201";
-                endArchiveDate = "202201";
             }
+
+            // Month enumeration keeps the connector's 2022 floor at the list site.
+            DateTime clampedStart = startTime.Year < 2022 ? new DateTime(2022, 1, 1) : startTime;
 
             List<string> needsDayPaths = new List<string>();
 
@@ -788,11 +791,18 @@ namespace OsEngine.Market.Servers.GateIoData
                 SendLogMessage($"Atention! The loading of trades for the current month can be very long.\n" +
                    $"For fast loading, set end time to {currMonthStart.ToShortDateString()}.", LogMessageType.Error);
 
-                List<Trade> trades = GetOneMonthArchives(security, startArchiveDate, secGroup, needsDayPaths);
+                List<string> archiveDates = GetMonthsList(clampedStart, currMonthStart.AddMonths(-1));
 
-                if (trades != null && trades.Count > 0)
+                SendLogMessage($"Trades: downloading {archiveDates.Count} monthly archives for {security.Name}", LogMessageType.System);
+
+                for (int i = 0; i < archiveDates.Count; i++)
                 {
-                    allTrades.AddRange(trades);
+                    List<Trade> trades = GetOneMonthArchives(security, archiveDates[i], secGroup, needsDayPaths);
+
+                    if (trades != null && trades.Count > 0)
+                    {
+                        allTrades.AddRange(trades);
+                    }
                 }
 
                 List<Trade> currMonthTrades = GetTradesCurrMonth(security, currMonthStart, endTime);
@@ -806,10 +816,11 @@ namespace OsEngine.Market.Servers.GateIoData
             {
                 if (startArchiveDate != endArchiveDate)
                 {
-                    // взять из двух месячных архивов
-                    string[] archiveDates = [startArchiveDate, endArchiveDate];
+                    List<string> archiveDates = GetMonthsList(clampedStart, endTime);
 
-                    for (int i = 0; i < archiveDates.Length; i++)
+                    SendLogMessage($"Trades: downloading {archiveDates.Count} monthly archives for {security.Name}", LogMessageType.System);
+
+                    for (int i = 0; i < archiveDates.Count; i++)
                     {
                         string needDay = _dailyArchivesPaths.Find(p => p.Contains(security.Name + archiveDates[i]));
 
