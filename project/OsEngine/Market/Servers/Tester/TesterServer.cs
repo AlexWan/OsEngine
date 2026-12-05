@@ -1281,12 +1281,13 @@ namespace OsEngine.Market.Servers.Tester
             CheckOrders();
         }
 
-        private TimeSpan GetTimeSpan(StreamReader reader)
+        private TimeSpan GetTimeSpan(StreamReader reader, TimeSpan firstInterval)
         {
 
             Candle lastCandle = null;
 
-            TimeSpan lastTimeSpan = TimeSpan.MaxValue;
+            // A non-positive first interval must not seed the minimum: the file gate needs Zero on EOF
+            TimeSpan lastTimeSpan = firstInterval > TimeSpan.Zero ? firstInterval : TimeSpan.MaxValue;
 
             int counter = 0;
 
@@ -4924,17 +4925,29 @@ namespace OsEngine.Market.Servers.Tester
                     security[security.Count - 1].TimeStart = candle.TimeStart;
 
                     Candle candle2 = new Candle();
-                    // A single-record file is valid data: the second row may be absent,
-                    // this probe only advances the reader
+                    // The second row may be absent: the span gate below rejects such a file
                     string secondRowInFile = reader.ReadLine();
+                    TimeSpan firstInterval = TimeSpan.Zero;
                     if (secondRowInFile != null)
                     {
                         candle2.SetCandleFromString(secondRowInFile);
+                        firstInterval = candle2.TimeStart - candle.TimeStart;
                     }
 
                     security[security.Count - 1].DataType = SecurityTesterDataType.Candle;
-                    security[security.Count - 1].TimeFrameSpan = GetTimeSpan(reader);
-                    security[security.Count - 1].TimeFrame = GetTimeFrame(security[security.Count - 1].TimeFrameSpan);
+
+                    TimeSpan timeFrameSpan = GetTimeSpan(reader, firstInterval);
+                    if (timeFrameSpan == TimeSpan.Zero)
+                    {
+                        SendLogMessage(OsLocalization.ConvertToLocString(
+                            "Eng:Too few measurable intervals in the file. The file is rejected_Ru:В файле недостаточно измеримых интервалов. Файл отклонён_")
+                            + " " + files[i], LogMessageType.System);
+                        security.Remove(security[security.Count - 1]);
+                        continue;
+                    }
+
+                    security[security.Count - 1].TimeFrameSpan = timeFrameSpan;
+                    security[security.Count - 1].TimeFrame = GetTimeFrame(timeFrameSpan);
                     // step price / шаг цены
 
                     decimal minPriceStep = decimal.MaxValue;
@@ -6404,6 +6417,13 @@ namespace OsEngine.Market.Servers.Tester
             else if (frameSpan == new TimeSpan(1, 0, 0, 0))
             {
                 timeFrame = TimeFrame.Day;
+            }
+
+            if (timeFrame == TimeFrame.Min1 && frameSpan != new TimeSpan(0, 0, 1, 0))
+            {
+                SendLogMessage(OsLocalization.ConvertToLocString(
+                    "Eng:The measured interval does not match a known time frame. Min1 is substituted_Ru:Измеренный интервал не сопоставлен с известным ТФ. Подставлен Min1_")
+                    + " " + frameSpan, LogMessageType.System);
             }
 
             return timeFrame;
