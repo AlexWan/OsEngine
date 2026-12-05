@@ -5785,8 +5785,9 @@ namespace OsEngine.Market.Servers.Tester
                     }
                     else return;
                 }
-                catch
+                catch (Exception error)
                 {
+                    SendLogMessage(OsLocalization.ConvertToLocString("Eng:The binary tester file was not loaded and is rejected_Ru:Бинарный файл тестера не загружен и отклонён_") + " " + fileName + " " + file + " " + error.GetType().Name + " " + error.Message, LogMessageType.Error);
                     return;
                 }
             }
