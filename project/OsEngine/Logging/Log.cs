@@ -1317,14 +1317,61 @@ namespace OsEngine.Logging
                     ShowErrorLogUi();
                 }
 
-                if (PrimeSettingsMaster.ErrorLogBeepIsActive)
-                {
-                    SystemSounds.Beep.Play();
-                }
+                RequestErrorLogBeep();
             }
             catch
             {
                 // ignore
+            }
+        }
+
+        // SystemSounds.Play blocks in user32 and can hang the UI thread without an audio endpoint.
+        private static int _beepPending = 0;
+
+        // Sticky for the process life: the CAS in RequestErrorLogBeep creates one pump thread ever.
+        private static int _pumpStarted = 0;
+
+        private static readonly ManualResetEventSlim _beepEvent = new ManualResetEventSlim(false);
+
+        // Seam so the test stand can replace real sound playback.
+        internal static Action BeepAction = () => SystemSounds.Beep.Play();
+
+        private static void RequestErrorLogBeep()
+        {
+            if (PrimeSettingsMaster.ErrorLogBeepIsActive && Interlocked.Exchange(ref _beepPending, 1) == 0)
+            {
+                if (Interlocked.CompareExchange(ref _pumpStarted, 1, 0) == 0)
+                {
+                    Thread pump = new Thread(BeepPumpLoop);
+                    pump.IsBackground = true;
+                    pump.Name = "ErrorLogBeepPump";
+                    pump.Start();
+                }
+
+                _beepEvent.Set();
+            }
+        }
+
+        private static void BeepPumpLoop()
+        {
+            while (true)
+            {
+                _beepEvent.Wait();
+                // Reset before draining pending; a stale signal would send the loop into a busy spin.
+                _beepEvent.Reset();
+                if (Interlocked.Exchange(ref _beepPending, 0) == 0)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    BeepAction();
+                }
+                catch (Exception error)
+                {
+                    ServerMaster.SendNewLogMessage(error.ToString(), Logging.LogMessageType.Error);
+                }
             }
         }
 
