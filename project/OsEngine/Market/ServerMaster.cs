@@ -1269,10 +1269,44 @@ namespace OsEngine.Market
                 }
                 catch (Exception error)
                 {
-                    LogMessageEvent?.Invoke(error.ToString(), LogMessageType.Error);
+                    bool logDeliveryFailed = false;
+                    try
+                    {
+                        LogMessageEvent?.Invoke(error.ToString(), LogMessageType.Error);
+                    }
+                    catch (Exception logError)
+                    {
+                        logDeliveryFailed = true;
+                        Type failingType = error.GetType();
+                        if (_autoConnectionLogErrorsReported.Contains(failingType) == false)
+                        {
+                            _autoConnectionLogErrorsReported.Add(failingType);
+                            string notice;
+                            try
+                            {
+                                notice = "ServerMaster auto-connection log error: " + logError + " | original: " + error;
+                            }
+                            catch (Exception noticeError)
+                            {
+                                notice = "ServerMaster auto-connection log error: " + logError.GetType().Name + " | original: " + error.GetType().Name + " | notice build failed: " + noticeError.GetType().Name;
+                            }
+                            System.Diagnostics.Trace.WriteLine(notice);
+                        }
+                    }
+                    finally
+                    {
+                        // A delivered log message re-arms notices for a later subscriber failure.
+                        if (logDeliveryFailed == false)
+                        {
+                            _autoConnectionLogErrorsReported.Clear();
+                        }
+                    }
                 }
             }
         }
+
+        // One Trace notice per failing error type until a log message is delivered again.
+        private static HashSet<Type> _autoConnectionLogErrorsReported = new HashSet<Type>();
 
         /// <summary>
         /// selected bot servers for auto connection
