@@ -3,6 +3,7 @@
  * Ваши права на использование кода регулируются данной лицензией http://o-s-a.net/doc/license_simple_engine.pdf
 */
 
+using OsEngine.Charts;
 using OsEngine.Entity;
 using OsEngine.Language;
 using OsEngine.Logging;
@@ -1301,15 +1302,39 @@ namespace OsEngine.OsOptimizer
                     && max != 0
                     && min > 0)
                 {
-                    _chartSeriesResult.ChartAreas[0].AxisY.Maximum = Convert.ToDouble(max);
-                    _chartSeriesResult.ChartAreas[0].AxisY.Minimum = 0;
+                    double axisMin = 0;
+                    double axisMax = Convert.ToDouble(max);
+                    double safeMin;
+                    double safeMax;
+
+                    if (!AxisBoundsGuard.TryFiniteBounds(axisMin, axisMax, out safeMin, out safeMax))
+                    {
+                        _master.SendLogMessage("OptimizerReportUi. Series results chart axis bounds rejected as not decimal-representable: min=" + axisMin + " max=" + axisMax, LogMessageType.Error);
+                    }
+                    else
+                    {
+                        _chartSeriesResult.ChartAreas[0].AxisY.Maximum = safeMax;
+                        _chartSeriesResult.ChartAreas[0].AxisY.Minimum = safeMin;
+                    }
                 }
                 else if (max != decimal.MinValue &&
                     min != decimal.MaxValue
                     && max != min)
                 {
-                    _chartSeriesResult.ChartAreas[0].AxisY.Maximum = Convert.ToDouble(max);
-                    _chartSeriesResult.ChartAreas[0].AxisY.Minimum = Convert.ToDouble(min);
+                    double axisMin = Convert.ToDouble(min);
+                    double axisMax = Convert.ToDouble(max);
+                    double safeMin;
+                    double safeMax;
+
+                    if (!AxisBoundsGuard.TryFiniteBounds(axisMin, axisMax, out safeMin, out safeMax))
+                    {
+                        _master.SendLogMessage("OptimizerReportUi. Series results chart axis bounds rejected as not decimal-representable: min=" + axisMin + " max=" + axisMax, LogMessageType.Error);
+                    }
+                    else
+                    {
+                        _chartSeriesResult.ChartAreas[0].AxisY.Maximum = safeMax;
+                        _chartSeriesResult.ChartAreas[0].AxisY.Minimum = safeMin;
+                    }
                 }
 
                 // label
