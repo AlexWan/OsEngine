@@ -1902,6 +1902,10 @@ namespace OsEngine.OsData
 
         private string _saveStrCandleCount;
 
+        private DateTime _lastExitSaveErrorLogTime;
+
+        private int _lastExitSaveErrorCause;
+
         #endregion
 
         #region Candles
@@ -2333,15 +2337,26 @@ namespace OsEngine.OsData
                 return;
             }
 
-            _saveStrCandleCount = curSaveStrObjectsCount;
+            string pathExitTempFile = _pathMyTempPieInTfFolder + "\\Exit_" + SecName.RemoveExcessFromSecurityName() + ".tmp";
+            bool tempIsOnlyCopy = false;
+
             try
             {
-                if (File.Exists(_pathMyTxtFile) == true)
+                bool tempWasRecreated = !Directory.Exists(_pathMyTempPieInTfFolder);
+
+                if (tempWasRecreated)
                 {
-                    File.Delete(_pathMyTxtFile);
+                    Directory.CreateDirectory(_pathMyTempPieInTfFolder);
+                }
+
+                // A sidecar left by a broken run would leak foreign trades into the new payload
+                if (File.Exists(pathExitTempFile))
+                {
+                    File.Delete(pathExitTempFile);
                 }
 
                 Trade lastTradeInLastPie = null;
+                int prevPieIndex = -1;
 
                 for (int i = 0; i < DataPies.Count; i++)
                 {
@@ -2356,23 +2371,108 @@ namespace OsEngine.OsData
                     if (lastTradeInLastPie != null
                         && curTrades[0].Time < lastTradeInLastPie.Time)
                     {
+                        // A rejected input is remembered as attempted: retry is meaningful only when pies change
+                        _saveStrCandleCount = curSaveStrObjectsCount;
+
                         if (NewLogMessageEvent != null)
                         {
-                            NewLogMessageEvent(SecName + " " + TimeFrame + " Connector error. Trade time in pie Out of order", LogMessageType.Error);
+                            NewLogMessageEvent(SecName + " " + TimeFrame + " Connector error. Trade time in pie Out of order. Pie " + prevPieIndex + " -> " + i + ", last " + lastTradeInLastPie.Time + ", first " + curTrades[0].Time + ", temp " + DataPies[i].TempFileName + ", prev temp " + DataPies[prevPieIndex].TempFileName, LogMessageType.Error);
                         }
                         return;
                     }
 
                     lastTradeInLastPie = curTrades[^1];
+                    prevPieIndex = i;
 
-                    using (StreamWriter writer = new StreamWriter(_pathMyTxtFile, true))
+                    using (FileStream stream = new FileStream(pathExitTempFile, FileMode.Append, FileAccess.Write))
+                    using (StreamWriter writer = new StreamWriter(stream))
                     {
                         for (int i2 = 0; i2 < curTrades.Count; i2++)
                         {
                             writer.WriteLine(curTrades[i2].GetSaveString());
                         }
+
+                        writer.Flush();
+
+                        // OS buffers must reach the sidecar before the target is replaced
+                        stream.Flush(true);
                     }
                 }
+
+                // An empty payload has nothing to publish: previous file stays, no success log
+                if (prevPieIndex < 0)
+                {
+                    // A recreated Temp folder means an external wipe: stay silent until data arrives again
+                    if (!tempWasRecreated)
+                    {
+                        LogExitSaveErrorDebounced(typeof(FileNotFoundException).Name.GetHashCode(),
+                            SecName + " " + TimeFrame + " Exit save skipped: sidecar FileNotFound, payload empty. Previous file kept");
+                    }
+
+                    return;
+                }
+
+                // Sidecar and target share one volume: both paths come from the same OsData storage root
+                if (File.Exists(_pathMyTxtFile))
+                {
+                    try
+                    {
+                        File.Replace(pathExitTempFile, _pathMyTxtFile, null);
+                    }
+                    catch (Exception replaceError) when
+                    (
+                        replaceError is PlatformNotSupportedException
+                        || (replaceError is IOException
+                            && (System.Runtime.InteropServices.Marshal.GetHRForException(replaceError) & 0xFFFF) == 1)
+                    )
+                    {
+                        // Volumes without File.Replace support keep delete+move; the loss window is a known trade-off
+                        if (NewLogMessageEvent != null)
+                        {
+                            NewLogMessageEvent(SecName + " " + TimeFrame + " File.Replace unavailable, using delete+move. " + replaceError.ToString(), LogMessageType.Error);
+                        }
+
+                        File.Delete(_pathMyTxtFile);
+
+                        try
+                        {
+                            File.Move(pathExitTempFile, _pathMyTxtFile);
+                        }
+                        catch (Exception moveError)
+                        {
+                            // The target is already deleted: copy the sidecar back to avoid losing the file
+                            try
+                            {
+                                File.Copy(pathExitTempFile, _pathMyTxtFile);
+
+                                if (NewLogMessageEvent != null)
+                                {
+                                    NewLogMessageEvent(SecName + " " + TimeFrame + " File.Move failed, target restored by copy. " + moveError.ToString(), LogMessageType.Error);
+                                }
+                            }
+                            catch (Exception copyError)
+                            {
+                                // Copy-back failed: the sidecar is the only copy of data, never remove it
+                                tempIsOnlyCopy = true;
+
+                                if (NewLogMessageEvent != null)
+                                {
+                                    NewLogMessageEvent(SecName + " " + TimeFrame + " File.Move failed and copy-back failed. " + copyError.ToString(), LogMessageType.Error);
+                                }
+                            }
+
+                            throw;
+                        }
+                    }
+                }
+                else
+                {
+                    File.Move(pathExitTempFile, _pathMyTxtFile);
+                }
+
+                _saveStrCandleCount = curSaveStrObjectsCount;
+                _lastExitSaveErrorCause = 0;
+                _lastExitSaveErrorLogTime = DateTime.MinValue;
 
                 if (NewLogMessageEvent != null)
                 {
@@ -2382,12 +2482,49 @@ namespace OsEngine.OsData
             catch (Exception error)
             {
                 if (_isDeleted) { return; }
-                if (NewLogMessageEvent != null)
+
+                LogExitSaveErrorDebounced(error.HResult ^ error.GetType().Name.GetHashCode(),
+                    SecName + " " + TimeFrame + " Target " + _pathMyTxtFile + ". " + error.ToString());
+            }
+            finally
+            {
+                // No outcome may leave the sidecar behind: the next run would append into it
+                if (!tempIsOnlyCopy && File.Exists(pathExitTempFile))
                 {
-                    NewLogMessageEvent(error.ToString(), LogMessageType.Error);
+                    try
+                    {
+                        File.Delete(pathExitTempFile);
+                    }
+                    catch (Exception cleanupError)
+                    {
+                        if (!_isDeleted)
+                        {
+                            LogExitSaveErrorDebounced(cleanupError.HResult ^ cleanupError.GetType().Name.GetHashCode(),
+                                SecName + " " + TimeFrame + " Cannot remove " + pathExitTempFile + ". " + cleanupError.ToString());
+                        }
+                    }
                 }
             }
 
+        }
+
+        // Repeats of one cause are throttled: a persistent transient failure must not flood the log
+        private void LogExitSaveErrorDebounced(int cause, string text)
+        {
+            DateTime now = DateTime.Now;
+
+            if (_lastExitSaveErrorCause == cause && (now - _lastExitSaveErrorLogTime).TotalMinutes < 1)
+            {
+                return;
+            }
+
+            _lastExitSaveErrorCause = cause;
+            _lastExitSaveErrorLogTime = now;
+
+            if (NewLogMessageEvent != null)
+            {
+                NewLogMessageEvent(text, LogMessageType.Error);
+            }
         }
 
         #endregion
