@@ -98,6 +98,9 @@ namespace OsEngine.OsData
                     {
                         SecuritiesLoad.Add(new SecurityToLoad());
                         SecuritiesLoad[SecuritiesLoad.Count - 1].Load(reader.ReadLine());
+                        SecuritiesLoad[SecuritiesLoad.Count - 1].TimeWindowFollowsSet =
+                            SecuritiesLoad[SecuritiesLoad.Count - 1].SettingsToLoadSecurities.TimeStart == BaseSettings.TimeStart
+                            && SecuritiesLoad[SecuritiesLoad.Count - 1].SettingsToLoadSecurities.TimeEnd == BaseSettings.TimeEnd;
                         SecuritiesLoad[SecuritiesLoad.Count - 1].NewLogMessageEvent += SendNewLogMessage;
                     }
 
@@ -148,6 +151,9 @@ namespace OsEngine.OsData
                     {
                         SecuritiesLoad.Add(new SecurityToLoad());
                         SecuritiesLoad[SecuritiesLoad.Count - 1].Load(reader.ReadLine(), "Set_" + setName);
+                        SecuritiesLoad[SecuritiesLoad.Count - 1].TimeWindowFollowsSet =
+                            SecuritiesLoad[SecuritiesLoad.Count - 1].SettingsToLoadSecurities.TimeStart == BaseSettings.TimeStart
+                            && SecuritiesLoad[SecuritiesLoad.Count - 1].SettingsToLoadSecurities.TimeEnd == BaseSettings.TimeEnd;
                         SecuritiesLoad[SecuritiesLoad.Count - 1].NewLogMessageEvent += SendNewLogMessage;
                     }
 
@@ -982,8 +988,13 @@ namespace OsEngine.OsData
 
             SettingsToLoadSecurities.Source = param.Source;
             SettingsToLoadSecurities.SourceName = param.SourceName;
-            SettingsToLoadSecurities.TimeStart = param.TimeStart;
-            SettingsToLoadSecurities.TimeEnd = param.TimeEnd;
+
+            if (TimeWindowFollowsSet)
+            {
+                SettingsToLoadSecurities.TimeStart = param.TimeStart;
+                SettingsToLoadSecurities.TimeEnd = param.TimeEnd;
+            }
+
             SettingsToLoadSecurities.MarketDepthDepth = param.MarketDepthDepth;
             SettingsToLoadSecurities.NeedToUpdate = param.NeedToUpdate;
             SettingsToLoadSecurities.TfMarketDepthHistIsOn = param.TfMarketDepthHistIsOn;
@@ -993,6 +1004,9 @@ namespace OsEngine.OsData
         }
 
         public SettingsToLoadSecurity SettingsToLoadSecurities = new SettingsToLoadSecurity();
+
+        // Runtime flag derived at load: false when this row keeps a window different from the set.
+        public bool TimeWindowFollowsSet = true;
 
         public void Delete()
         {
