@@ -435,5 +435,41 @@ namespace OsEngine.Language
         public string Label102 => OsLocalization.ConvertToLocString(
           "Eng:Save the file_" +
           "Ru:Сохранить файл_");
+
+        public string Label103 => OsLocalization.ConvertToLocString(
+          "Eng:Apply dates to all securities_" +
+          "Ru:Применить даты ко всем бумагам_");
+
+        public string Label104 => OsLocalization.ConvertToLocString(
+          "Eng:Own date windows of securities will be overwritten with the dates from the panel. Apply?_" +
+          "Ru:Собственные окна дат бумаг будут перезаписаны датами панели. Применить?_");
+
+        public string Label105 => OsLocalization.ConvertToLocString(
+          "Eng:Dates_" +
+          "Ru:Даты_");
+
+        public string Label106 => OsLocalization.ConvertToLocString(
+          "Eng:Apply to security_" +
+          "Ru:Применить к бумаге_");
+
+        public string Label107 => OsLocalization.ConvertToLocString(
+          "Eng:By set window_" +
+          "Ru:По окну набора_");
+
+        public string Label108 => OsLocalization.ConvertToLocString(
+          "Eng:Loaded data_" +
+          "Ru:Загруженные данные_");
+
+        public string Label109 => OsLocalization.ConvertToLocString(
+          "Eng:Date from must be less than or equal to date to_" +
+          "Ru:Дата начала должна быть меньше или равна дате окончания_");
+
+        public string Label110 => OsLocalization.ConvertToLocString(
+          "Eng:Date is not specified_" +
+          "Ru:Дата не указана_");
+
+        public string Label111 => OsLocalization.ConvertToLocString(
+          "Eng:Date window applied to all securities. Own windows cleared_" +
+          "Ru:Окно дат применено ко всем бумагам. Собственных окон снято_");
     }
 }

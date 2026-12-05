@@ -455,7 +455,7 @@ namespace OsEngine.OsData
                 }
                 else if (columnIndex == 9)
                 {
-                    // copying
+                    // copying on the manage row, own date window editor on a security prime row
                     if (isRowWithManageButtons && _set.SecuritiesLoad.Count > 0)
                     {
                         SetDuplicationUi ui = new SetDuplicationUi(_set);
@@ -463,6 +463,24 @@ namespace OsEngine.OsData
 
                         RePaintInterface();
                         return;
+                    }
+                    else if (_dataGrid.SelectedCells[0] is DataGridViewButtonCell
+                        && _dataGrid.Rows[rowIndex].Cells[1].Value != null
+                        && _dataGrid.Rows[rowIndex].Cells[1].Value.ToString() != "")
+                    {
+                        string securityName = _dataGrid.Rows[rowIndex].Cells[1].Value.ToString();
+
+                        for (int i = 0; i < _set.SecuritiesLoad.Count; i++)
+                        {
+                            if (_set.SecuritiesLoad[i].SecName == securityName)
+                            {
+                                SecurityTimeWindowUi dateWindowUi = new SecurityTimeWindowUi(_set, _set.SecuritiesLoad[i]);
+                                dateWindowUi.ShowDialog();
+
+                                RePaintInterface();
+                                return;
+                            }
+                        }
                     }
                 }
                 else if (columnIndex == 10)
@@ -1109,10 +1127,10 @@ colum12.HeaderText = "Delete";
             row.Cells[3].Value = SecToLoad.SecExchange;
 
             row.Cells.Add(new DataGridViewTextBoxCell()); // Start
-            //row.Cells[4].Value = SecToLoad.SettingsToLoadSecurities.TimeStart.Date.ToString("dd.MM.yyyy");
+            row.Cells[4].Value = SecToLoad.SettingsToLoadSecurities.TimeStart.Date.ToString(OsLocalization.ShortDateFormatString);
 
             row.Cells.Add(new DataGridViewTextBoxCell()); // End
-            //row.Cells[5].Value = SecToLoad.SettingsToLoadSecurities.TimeEnd.Date.ToString("dd.MM.yyyy");
+            row.Cells[5].Value = SecToLoad.SettingsToLoadSecurities.TimeEnd.Date.ToString(OsLocalization.ShortDateFormatString);
 
             row.Cells.Add(new DataGridViewTextBoxCell()); // TF
             row.Cells[6].Value = "";
@@ -1123,8 +1141,8 @@ colum12.HeaderText = "Delete";
             row.Cells.Add(new DataGridViewTextBoxCell()); //"% Load";
             row.Cells[8].Value = "";
 
-            row.Cells.Add(new DataGridViewTextBoxCell()); //"% Load";
-            row.Cells[9].Value = "";
+            row.Cells.Add(new DataGridViewButtonCell()); //"Dates"
+            row.Cells[9].Value = OsLocalization.Data.Label105;
 
             row.Cells.Add(new DataGridViewButtonCell()); //"Chart";
 
@@ -1144,6 +1162,9 @@ colum12.HeaderText = "Delete";
             {
                 row.Cells[i].Style.BackColor = Themes.ThemeManager.GetColorWinForms("GridRowAltColor");
             }
+
+            row.Cells[9].Style.ForeColor = Themes.ThemeManager.GetColorWinForms("GridSelectionForeColor");
+            row.Cells[9].Style.BackColor = Themes.ThemeManager.GetColorWinForms("GridButtonBackColor");
 
             return row;
         }

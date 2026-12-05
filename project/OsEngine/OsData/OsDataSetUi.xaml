@@ -31,6 +31,7 @@
         <Rectangle Margin="5,244,5,10"/>
         <DatePicker Name="DatePickerTimeStart" HorizontalAlignment="Left" Margin="98,253,0,0" VerticalAlignment="Top" Width="133"/>
         <DatePicker Name="DatePickerTimeEnd" HorizontalAlignment="Left" Margin="98,290,0,0" VerticalAlignment="Top" Width="133"/>
+        <Button Name="ButtonApplyDatesToAll" Content="Apply dates to all securities" HorizontalAlignment="Left" Margin="98,323,0,0" VerticalAlignment="Top" Width="206" Height="23"/>
         <Label Name="Label18" Content="Start" HorizontalAlignment="Left" Margin="25,257,0,0" VerticalAlignment="Top"/>
         <Label Name="Label19" Content="End" HorizontalAlignment="Left" Margin="25,294,0,0" VerticalAlignment="Top"/>
         <ComboBox Name="ComboBoxRegime" Margin="0,253,30,0" VerticalAlignment="Top" HorizontalAlignment="Right" Width="171"/>
