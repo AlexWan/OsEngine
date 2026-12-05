@@ -4,6 +4,7 @@
 */
 
 using OsEngine.Entity;
+using OsEngine.Charts;
 using OsEngine.Language;
 using OsEngine.Market.Servers.Tester;
 using OsEngine.OsTrader.Panels;
@@ -4491,15 +4492,39 @@ namespace OsEngine.OsOptimizer
                     && max != 0
                     && min > 0)
                 {
-                    _chartSeriesResult.ChartAreas[0].AxisY.Maximum = Convert.ToDouble(max);
-                    _chartSeriesResult.ChartAreas[0].AxisY.Minimum = 0;
+                    double axisMin = 0;
+                    double axisMax = Convert.ToDouble(max);
+                    double safeMin;
+                    double safeMax;
+
+                    if (!AxisBoundsGuard.TryFiniteBounds(axisMin, axisMax, out safeMin, out safeMax))
+                    {
+                        _master.SendLogMessage("OptimizerUi. Series results chart axis bounds rejected as not decimal-representable: min=" + axisMin + " max=" + axisMax, LogMessageType.Error);
+                    }
+                    else
+                    {
+                        _chartSeriesResult.ChartAreas[0].AxisY.Maximum = safeMax;
+                        _chartSeriesResult.ChartAreas[0].AxisY.Minimum = safeMin;
+                    }
                 }
                 else if (max != decimal.MinValue &&
                     min != decimal.MaxValue
                     && max != min)
                 {
-                    _chartSeriesResult.ChartAreas[0].AxisY.Maximum = Convert.ToDouble(max);
-                    _chartSeriesResult.ChartAreas[0].AxisY.Minimum = Convert.ToDouble(min);
+                    double axisMin = Convert.ToDouble(min);
+                    double axisMax = Convert.ToDouble(max);
+                    double safeMin;
+                    double safeMax;
+
+                    if (!AxisBoundsGuard.TryFiniteBounds(axisMin, axisMax, out safeMin, out safeMax))
+                    {
+                        _master.SendLogMessage("OptimizerUi. Series results chart axis bounds rejected as not decimal-representable: min=" + axisMin + " max=" + axisMax, LogMessageType.Error);
+                    }
+                    else
+                    {
+                        _chartSeriesResult.ChartAreas[0].AxisY.Maximum = safeMax;
+                        _chartSeriesResult.ChartAreas[0].AxisY.Minimum = safeMin;
+                    }
                 }
 
                 // label

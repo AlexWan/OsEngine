@@ -1494,7 +1494,7 @@ namespace OsEngine.Charts.ClusterChart
                 lastPos = _volume.VolumeClusters.Count - 1;
             }
 
-            if (firstPos > lastPos)
+            if (firstPos >= lastPos)
             {
                 return;
             }
@@ -1514,8 +1514,29 @@ namespace OsEngine.Charts.ClusterChart
                 }
             }
 
-            _chart.ChartAreas[0].AxisX2.Maximum = Convert.ToDouble(max);
-            _chart.ChartAreas[0].AxisX2.Minimum = Convert.ToDouble(min);
+            double axisMin = Convert.ToDouble(min);
+            double axisMax = Convert.ToDouble(max);
+            double safeMin;
+            double safeMax;
+
+            if (!AxisBoundsGuard.TryFiniteBounds(axisMin, axisMax, out safeMin, out safeMax))
+            {
+                // A flat window with one real cluster price is valid: assign the degenerate [p,p] pair silently.
+                if (axisMin == axisMax && axisMin > 0 && axisMin <= AxisBoundsGuard.DecimalSafeBound)
+                {
+                    _chart.ChartAreas[0].AxisX2.Maximum = axisMax;
+                    _chart.ChartAreas[0].AxisX2.Minimum = axisMin;
+                }
+                else
+                {
+                    SendLogMessage("Cluster chart axis bounds rejected as not decimal-representable: min=" + axisMin + " max=" + axisMax, LogMessageType.Error);
+                }
+            }
+            else
+            {
+                _chart.ChartAreas[0].AxisX2.Maximum = safeMax;
+                _chart.ChartAreas[0].AxisX2.Minimum = safeMin;
+            }
 
         }
 
