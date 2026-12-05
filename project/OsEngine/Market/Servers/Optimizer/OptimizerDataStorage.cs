@@ -229,6 +229,14 @@ namespace OsEngine.Market.Servers.Optimizer
             {
                 // ignored
             }
+
+            // Persisted Folder without a path is unusable, reset to Set keeps the app at a working default.
+            if (_sourceDataType == TesterSourceDataType.Folder && string.IsNullOrWhiteSpace(_pathToFolder))
+            {
+                _sourceDataType = TesterSourceDataType.Set;
+                _pathToFolder = null;
+                SendLogMessage(OsLocalization.ConvertToLocString("Eng:Folder data source is configured without a path. Source reset to Set. Select the folder in Optimizer settings_Ru:Источник данных Папка сохранён без пути. Источник сброшен на Set. Укажите папку в настройках Оптимизатора_"), LogMessageType.Error);
+            }
         }
 
         public void Save()
@@ -525,7 +533,16 @@ namespace OsEngine.Market.Servers.Optimizer
         public string PathToFolder
         {
             get { return _pathToFolder; }
-            set { _pathToFolder = value; }
+            set
+            {
+                if (_pathToFolder == value)
+                {
+                    return;
+                }
+
+                _pathToFolder = value;
+                Save();
+            }
         }
         private string _pathToFolder;
 
@@ -707,6 +724,10 @@ namespace OsEngine.Market.Servers.Optimizer
                         LoadMarketDepthFromFolder(_pathToFolder);
                     }
 
+                }
+                else if (_sourceDataType == TesterSourceDataType.Folder)
+                { // Folder without a path cannot load anything, report it and keep the usual empty-list tail
+                    SendLogMessage(OsLocalization.ConvertToLocString("Eng:Optimizer folder path is empty. Select the folder in Optimizer settings_Ru:Путь к папке Оптимизатора пуст. Укажите папку в настройках Оптимизатора_"), LogMessageType.Error);
                 }
 
                 LoadSetSecuritiesTimeFrameSettings();
