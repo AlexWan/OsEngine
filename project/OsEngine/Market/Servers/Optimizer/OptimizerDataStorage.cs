@@ -1026,13 +1026,30 @@ namespace OsEngine.Market.Servers.Optimizer
 
 
                         // last date / последняя дата
+                        // always rewind: the step-price loop may leave the reader at EOF or mid-file
+                        reader.Close();
+                        reader = new StreamReader(files[i]);
+
                         string lastString = null;
 
                         while (!reader.EndOfStream)
                         {
-                            lastString = reader.ReadLine();
+                            string line = reader.ReadLine();
+                            if (!string.IsNullOrEmpty(line))
+                            {
+                                lastString = line;
+                            }
                         }
 
+                        // unreachable after the rewind; keeps silent accept of an empty last line impossible
+                        if (lastString == null)
+                        {
+                            SendLogMessage(OsLocalization.ConvertToLocString(
+                                "Eng:The candle file is rejected. The security is not loaded_Ru:Файл свечей отклонён. Бумага не загружена_")
+                                + " " + files[i], LogMessageType.Error);
+                            security.Remove(security[security.Count - 1]);
+                            continue;
+                        }
 
                         Candle candle3 = new Candle();
                         candle3.SetCandleFromString(lastString);
@@ -1040,8 +1057,11 @@ namespace OsEngine.Market.Servers.Optimizer
                         security[security.Count - 1].Security.Expiration = candle3.TimeStart;
                         continue;
                     }
-                    catch (Exception)
+                    catch (Exception e)
                     {
+                        SendLogMessage(OsLocalization.ConvertToLocString(
+                            "Eng:The candle file is rejected. The security is not loaded_Ru:Файл свечей отклонён. Бумага не загружена_")
+                            + " " + files[i] + " " + e.GetType().Name + " " + e.Message, LogMessageType.Error);
                         security.Remove(security[security.Count - 1]);
                     }
 
