@@ -1521,7 +1521,16 @@ namespace OsEngine.Charts.ClusterChart
 
             if (!AxisBoundsGuard.TryFiniteBounds(axisMin, axisMax, out safeMin, out safeMax))
             {
-                SendLogMessage("Cluster chart axis bounds rejected as not decimal-representable: min=" + axisMin + " max=" + axisMax, LogMessageType.Error);
+                // A flat window with one real cluster price is valid: assign the degenerate [p,p] pair silently.
+                if (axisMin == axisMax && axisMin > 0 && axisMin <= AxisBoundsGuard.DecimalSafeBound)
+                {
+                    _chart.ChartAreas[0].AxisX2.Maximum = axisMax;
+                    _chart.ChartAreas[0].AxisX2.Minimum = axisMin;
+                }
+                else
+                {
+                    SendLogMessage("Cluster chart axis bounds rejected as not decimal-representable: min=" + axisMin + " max=" + axisMax, LogMessageType.Error);
+                }
             }
             else
             {
