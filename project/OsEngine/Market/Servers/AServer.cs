@@ -1859,14 +1859,25 @@ namespace OsEngine.Market.Servers
 
                             if (_needToRemoveTradesFromMemory.Value == true && _allTrades != null)
                             {
-                                for (int i = 0; i < _allTrades.Length; i++)
+                                // Window swap must serialize with append and tick-load writers on this buffer.
+                                lock (_newTradesLocker)
                                 {
-                                    List<Trade> curTrades = _allTrades[i];
+                                    List<Trade>[] allTrades = _allTrades;
 
-                                    if (curTrades.Count > 100)
+                                    if (allTrades != null)
                                     {
-                                        curTrades = curTrades.GetRange(curTrades.Count - 100, 100);
-                                        _allTrades[i] = curTrades;
+                                        for (int i = 0; i < allTrades.Length; i++)
+                                        {
+                                            List<Trade> curTrades = allTrades[i];
+
+                                            if (curTrades == null
+                                                || curTrades.Count <= 100)
+                                            {
+                                                continue;
+                                            }
+
+                                            allTrades[i] = curTrades.GetRange(curTrades.Count - 100, 100);
+                                        }
                                     }
                                 }
                             }
@@ -3776,7 +3787,11 @@ namespace OsEngine.Market.Servers
             {
                 return;
             }
-            _allTrades = trades;
+            // Array replacement races append and trim; both hold this lock.
+            lock (_newTradesLocker)
+            {
+                _allTrades = trades;
+            }
         }
 
         /// <summary>
