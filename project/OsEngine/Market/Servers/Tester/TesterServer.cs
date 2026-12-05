@@ -5145,6 +5145,10 @@ namespace OsEngine.Market.Servers.Tester
             if (security == null ||
                 security.Count == 0)
             {
+                // The gate is only reachable with files present; an empty folder returned earlier.
+                SendLogMessage(OsLocalization.ConvertToLocString(
+                    "Eng:All files in the folder were rejected. No candle securities loaded_Ru:Все файлы в папке отклонены. Свечные бумаги не загружены_")
+                    + ". Folder " + folderName + ". Files " + files.Length + ", loaded 0", LogMessageType.System);
                 return;
             }
 
