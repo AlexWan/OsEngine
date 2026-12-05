@@ -165,6 +165,15 @@ namespace OsEngine.Indicators
                 return;
             }
 
+            int length = _length.ValueInt;
+
+            // Non-positive length is not computable; series stay zero like pre-warmup state.
+            if (length <= 0)
+            {
+                _adx[index] = _diPlus[index] = _diMinus[index] = 0;
+                return;
+            }
+
             // 1. Calculation of +DM and -DM
             decimal upMove = candles[index].High - candles[index - 1].High;
             decimal downMove = candles[index - 1].Low - candles[index].Low;
@@ -193,8 +202,6 @@ namespace OsEngine.Indicators
             _tr[index] = Math.Max(highLow, Math.Max(highPrevClose, lowPrevClose));
 
             // 3. Smoothing values
-            int length = _length.ValueInt;
-
             if (index < length)
             {
                 if (index == 0)
