@@ -237,6 +237,12 @@ namespace OsEngine.Market.Servers.Optimizer
                 _pathToFolder = null;
                 SendLogMessage(OsLocalization.ConvertToLocString("Eng:Folder data source is configured without a path. Source reset to Set. Select the folder in Optimizer settings_Ru:Источник данных Папка сохранён без пути. Источник сброшен на Set. Укажите папку в настройках Оптимизатора_"), LogMessageType.Error);
             }
+
+            // An empty set name is invalid only in Set mode; Folder mode legitimately keeps it empty.
+            if (_sourceDataType == TesterSourceDataType.Set && _activeSet == string.Empty)
+            {
+                _activeSet = null;
+            }
         }
 
         public void Save()
@@ -684,6 +690,7 @@ namespace OsEngine.Market.Servers.Optimizer
                 {
                     if (!Directory.Exists(_activeSet))
                     {
+                        SendLogMessage(OsLocalization.ConvertToLocString("Eng:Optimizer set folder does not exist. Select another set in Optimizer settings_Ru:Папка набора данных Оптимизатора не существует. Выберите другой набор в настройках Оптимизатора_") + " " + _activeSet, LogMessageType.Error);
                         return;
                     }
                     string[] directories = Directory.GetDirectories(_activeSet);
@@ -728,6 +735,10 @@ namespace OsEngine.Market.Servers.Optimizer
                 else if (_sourceDataType == TesterSourceDataType.Folder)
                 { // Folder without a path cannot load anything, report it and keep the usual empty-list tail
                     SendLogMessage(OsLocalization.ConvertToLocString("Eng:Optimizer folder path is empty. Select the folder in Optimizer settings_Ru:Путь к папке Оптимизатора пуст. Укажите папку в настройках Оптимизатора_"), LogMessageType.Error);
+                }
+                else if (_sourceDataType == TesterSourceDataType.Set)
+                { // Set without a selected folder is an incomplete configuration, so this reports System not Error
+                    SendLogMessage(OsLocalization.ConvertToLocString("Eng:Optimizer set is not selected. Select a set in Optimizer settings_Ru:Набор данных Оптимизатора не выбран. Выберите набор в настройках Оптимизатора_"), LogMessageType.System);
                 }
 
                 LoadSetSecuritiesTimeFrameSettings();
