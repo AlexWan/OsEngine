@@ -76,6 +76,33 @@ namespace OsEngine.OsData
             }
         }
 
+        /// <summary>
+        /// Applies the set date window to every security row and saves the set.
+        /// Rows keeping their own window lose it and return to following the set;
+        /// the set journal receives the number of cleared own windows.
+        /// </summary>
+        public int ApplyTimeWindowToAllSecurities()
+        {
+            int clearedOwnWindows = 0;
+
+            for (int i = 0; SecuritiesLoad != null && i < SecuritiesLoad.Count; i++)
+            {
+                if (SecuritiesLoad[i].TimeWindowFollowsSet == false)
+                {
+                    clearedOwnWindows++;
+                }
+
+                SecuritiesLoad[i].TimeWindowFollowsSet = true;
+                SecuritiesLoad[i].CopySettingsFromParam(BaseSettings);
+            }
+
+            SendNewLogMessage(OsLocalization.Data.Label111 + " " + clearedOwnWindows, LogMessageType.System);
+
+            Save();
+
+            return clearedOwnWindows;
+        }
+
         private void Load()
         {
             if (!File.Exists("Data\\" + SetName + @"\\Settings.txt"))
@@ -1007,6 +1034,30 @@ namespace OsEngine.OsData
 
         // Runtime flag derived at load: false when this row keeps a window different from the set.
         public bool TimeWindowFollowsSet = true;
+
+        /// <summary>
+        /// Gives the row its own date window. The following flag is what spares this
+        /// window from set-level mass updates; loaders resynchronise through ActivateLoaders.
+        /// </summary>
+        public void SetOwnTimeWindow(DateTime from, DateTime to)
+        {
+            SettingsToLoadSecurities.TimeStart = from;
+            SettingsToLoadSecurities.TimeEnd = to;
+            TimeWindowFollowsSet = false;
+            ActivateLoaders();
+        }
+
+        /// <summary>
+        /// Returns the row to the set date window. The flag derivation at load sees the
+        /// window equality, so the next set-level update changes this row again.
+        /// </summary>
+        public void FollowSetTimeWindow(DateTime from, DateTime to)
+        {
+            SettingsToLoadSecurities.TimeStart = from;
+            SettingsToLoadSecurities.TimeEnd = to;
+            TimeWindowFollowsSet = true;
+            ActivateLoaders();
+        }
 
         public void Delete()
         {

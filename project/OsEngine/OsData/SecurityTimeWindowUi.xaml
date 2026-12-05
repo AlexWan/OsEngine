@@ -1,0 +1,19 @@
+﻿<Window x:Class="OsEngine.OsData.SecurityTimeWindowUi"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:local="clr-namespace:OsEngine.OsData"
+        mc:Ignorable="d"
+        Title="Dates" Height="235" Width="430" WindowStartupLocation="CenterScreen" ResizeMode="NoResize" Style="{StaticResource WindowStyleNoResize}" Icon="/Images/OsLogo.ico">
+    <Grid>
+        <Label Name="LabelStart" Content="Start" HorizontalAlignment="Left" Margin="20,20,0,0" VerticalAlignment="Top"/>
+        <DatePicker Name="DatePickerFrom" HorizontalAlignment="Left" Margin="130,24,0,0" VerticalAlignment="Top" Width="140"/>
+        <Label Name="LabelEnd" Content="End" HorizontalAlignment="Left" Margin="20,58,0,0" VerticalAlignment="Top"/>
+        <DatePicker Name="DatePickerTo" HorizontalAlignment="Left" Margin="130,62,0,0" VerticalAlignment="Top" Width="140"/>
+        <Label Name="LabelLoadedRange" Content="Loaded data" HorizontalAlignment="Left" Margin="20,100,0,0" VerticalAlignment="Top"/>
+        <Button Name="ButtonApplyToSecurity" Content="Apply to security" HorizontalAlignment="Left" Margin="20,0,0,15" VerticalAlignment="Bottom" Width="160" Height="26"/>
+        <Button Name="ButtonFollowSet" Content="By set window" HorizontalAlignment="Left" Margin="195,0,0,15" VerticalAlignment="Bottom" Width="130" Height="26"/>
+        <Button Name="ButtonCancel" Content="Cancel" HorizontalAlignment="Right" Margin="0,0,20,15" VerticalAlignment="Bottom" Width="90" Height="26"/>
+    </Grid>
+</Window>

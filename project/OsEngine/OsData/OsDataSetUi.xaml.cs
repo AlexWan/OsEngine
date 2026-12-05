@@ -136,6 +136,8 @@ namespace OsEngine.OsData
             Label19.Content = OsLocalization.Data.Label19;
             Label20.Content = OsLocalization.Data.Label20;
             ButtonAccept.Content = OsLocalization.Data.ButtonAccept;
+            ButtonApplyDatesToAll.Content = OsLocalization.Data.Label103;
+            ButtonApplyDatesToAll.Click += ButtonApplyDatesToAll_Click;
             SaveButton.Content = OsLocalization.Market.Label99;
             LoadButton.Content = OsLocalization.Market.Label181;
             CheckBoxNeedToUpDate.Content = OsLocalization.Data.Label22;
@@ -173,6 +175,7 @@ namespace OsEngine.OsData
                 ButtonAddSecurity.Click -= ButtonAddSecurity_Click;
                 ButtonDelSecurity.Click -= ButtonDelSecurity_Click;
                 ButtonAccept.Click -= ButtonAccept_Click;
+                ButtonApplyDatesToAll.Click -= ButtonApplyDatesToAll_Click;
                 SaveButton.Click -= SaveButton_Click;
                 LoadButton.Click -= LoadButton_Click;
                 ButtonDataSet.Click -= ButtonDataSet_Click;
@@ -479,6 +482,7 @@ namespace OsEngine.OsData
             ComboBoxSource.IsEnabled = Enabled;
             DatePickerTimeStart.IsEnabled = Enabled;
             DatePickerTimeEnd.IsEnabled = Enabled;
+            ButtonApplyDatesToAll.IsEnabled = Enabled;
 
             ButtonAddSecurity.IsEnabled = Enabled;
             ButtonDelSecurity.IsEnabled = Enabled;
@@ -673,6 +677,47 @@ namespace OsEngine.OsData
             catch
             {
                 // ignore
+            }
+        }
+
+        private void ButtonApplyDatesToAll_Click(object sender, System.Windows.RoutedEventArgs e)
+        {
+            try
+            {
+                if (DatePickerTimeStart.SelectedDate == null || DatePickerTimeEnd.SelectedDate == null)
+                {
+                    MessageBox.Show(OsLocalization.Data.Label110);
+                    return;
+                }
+
+                if (DatePickerTimeStart.SelectedDate.Value > DatePickerTimeEnd.SelectedDate.Value)
+                {
+                    MessageBox.Show(OsLocalization.Data.Label109);
+                    return;
+                }
+
+                AcceptDialogUi ui = new AcceptDialogUi(OsLocalization.Data.Label104);
+                ui.ShowDialog();
+
+                if (ui.UserAcceptAction == false)
+                {
+                    return;
+                }
+
+                // The panel pickers are the source of the applied window: unapplied picker
+                // edits take effect here, the same way Accept consumes them
+                _set.BaseSettings.TimeStart = DatePickerTimeStart.SelectedDate.Value;
+                _set.BaseSettings.TimeEnd = DatePickerTimeEnd.SelectedDate.Value;
+
+                _set.ApplyTimeWindowToAllSecurities();
+
+                // the set on disk already carries the applied window, so later base refresh
+                // paths gated on IsSaved must repaint, not skip
+                IsSaved = true;
+            }
+            catch (Exception error)
+            {
+                ServerMaster.SendNewLogMessage(error.ToString(), OsEngine.Logging.LogMessageType.Error);
             }
         }
 
