@@ -238,8 +238,8 @@ namespace OsEngine.Market.Servers.Optimizer
                 SendLogMessage(OsLocalization.ConvertToLocString("Eng:Folder data source is configured without a path. Source reset to Set. Select the folder in Optimizer settings_Ru:Источник данных Папка сохранён без пути. Источник сброшен на Set. Укажите папку в настройках Оптимизатора_"), LogMessageType.Error);
             }
 
-            // A persisted empty set name reads back as ''; null keeps the startup reload trigger honest.
-            if (_activeSet == string.Empty)
+            // An empty set name is invalid only in Set mode; Folder mode legitimately keeps it empty.
+            if (_sourceDataType == TesterSourceDataType.Set && _activeSet == string.Empty)
             {
                 _activeSet = null;
             }
