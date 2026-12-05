@@ -246,6 +246,9 @@ namespace OsEngine.OsOptimizer
 
                 OptimizerMaster.Master = null;
 
+                // The storage worker keeps firing events after close and each event reaches Save().
+                _master.Storage.ClearDelete();
+
                 _master.StrategyChangedEvent -= _master_StrategyChangedEvent;
 
                 ComboBoxThreadsCount.SelectionChanged -= ComboBoxThreadsCount_SelectionChanged;

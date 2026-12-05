@@ -370,12 +370,22 @@ namespace OsEngine.OsOptimizer
 
         private void _storage_TimeChangeEvent(DateTime timeStart, DateTime timeEnd)
         {
+            if (Storage.IsDeleted)
+            {
+                return;
+            }
+
             TimeStart = timeStart;
             TimeEnd = timeEnd;
         }
 
         private void _storage_SecuritiesChangeEvent(List<Security> securities)
         {
+            if (Storage.IsDeleted)
+            {
+                return;
+            }
+
             if (NewSecurityEvent != null)
             {
                 NewSecurityEvent(securities);

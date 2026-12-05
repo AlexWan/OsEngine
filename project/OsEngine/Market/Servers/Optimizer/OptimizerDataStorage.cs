@@ -612,6 +612,11 @@ namespace OsEngine.Market.Servers.Optimizer
             }
         }
 
+        public bool IsDeleted
+        {
+            get { return _isDeleted; }
+        }
+
         private bool _isDeleted;
 
         private Thread _worker;
