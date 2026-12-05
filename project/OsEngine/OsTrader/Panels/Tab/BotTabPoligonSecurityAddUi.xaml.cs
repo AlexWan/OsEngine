@@ -690,6 +690,10 @@ namespace OsEngine.OsTrader.Panels.Tab
         {
             try
             {
+                if (e.RowIndex < 0)
+                {
+                    return;
+                }
                 _gridSecurities.ClearSelection();
 
                 int columnInd = e.ColumnIndex;
