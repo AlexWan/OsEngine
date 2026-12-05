@@ -1021,6 +1021,8 @@ namespace OsEngine.Market.Servers.Optimizer
                 if (security == null ||
                     security.Count == 0)
                 {
+                    // files.Length is above zero here: the empty-folder guard returned before the loop.
+                    SendLogMessage(OsLocalization.ConvertToLocString("Eng:All files in the folder were rejected. No candle securities loaded_Ru:Все файлы в папке отклонены. Свечные бумаги не загружены_") + ". Folder " + folderName + ". Files " + files.Length + ", loaded 0", LogMessageType.System);
                     return;
                 }
 
