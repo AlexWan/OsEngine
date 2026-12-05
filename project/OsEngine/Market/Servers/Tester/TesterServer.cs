@@ -291,8 +291,8 @@ namespace OsEngine.Market.Servers.Tester
             }
 
             // A persisted empty set name reads back as ''; null keeps the startup reload trigger honest.
-            // Normalizing after the catch also covers lines that break parsing partway through.
-            if (_activeSet == string.Empty)
+            // Only Set is identified by the name; the empty name must not disarm the Folder start load.
+            if (_sourceDataType == TesterSourceDataType.Set && _activeSet == string.Empty)
             {
                 _activeSet = null;
             }
