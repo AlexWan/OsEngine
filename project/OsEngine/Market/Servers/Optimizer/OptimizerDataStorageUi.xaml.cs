@@ -805,6 +805,7 @@ namespace OsEngine.Market.Servers.Optimizer
             try
             {
                 int row = e.RowIndex;
+                if (row < 0) return;
                 int column = e.ColumnIndex;
 
                 if (row > _master.ClearingTimes.Count)
@@ -1040,6 +1041,7 @@ namespace OsEngine.Market.Servers.Optimizer
             try
             {
                 int row = e.RowIndex;
+                if (row < 0) return;
                 int column = e.ColumnIndex;
 
                 if (row > _master.NonTradePeriods.Count)
