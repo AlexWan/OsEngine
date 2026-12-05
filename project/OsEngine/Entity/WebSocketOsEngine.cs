@@ -42,6 +42,9 @@ namespace OsEngine.Entity.WebSocketOsEngine
 
         public bool EmitOnPing = false;
 
+        // One-shot gate for async ping send-fault reporting: at most one OnError per connection
+        private int _pingFaultReported;
+
         public TimeSpan KeepAliveInterval
         {
             set { _client.Options.KeepAliveInterval = value; }
@@ -109,6 +112,8 @@ namespace OsEngine.Entity.WebSocketOsEngine
                 timeoutCts?.Dispose();
 
                 ReadyState = WebSocketState.Open;
+
+                _pingFaultReported = 0;
 
                 if (OnOpen != null)
                 {
@@ -276,7 +281,8 @@ namespace OsEngine.Entity.WebSocketOsEngine
                         string message = "ping";
 
                         var messageBuffer = Encoding.UTF8.GetBytes(message);
-                        _client.SendAsync(new ArraySegment<byte>(messageBuffer), WebSocketMessageType.Text, true, _cts.Token);
+                        Task sendTask = _client.SendAsync(new ArraySegment<byte>(messageBuffer), WebSocketMessageType.Text, true, _cts.Token);
+                        sendTask.ContinueWith(ReportPingFailure, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
                         return true;
                     }
@@ -292,6 +298,63 @@ namespace OsEngine.Entity.WebSocketOsEngine
             }
 
             return false;
+        }
+
+        // Observes the fire-and-forget send started by Ping(). The fault of the returned task has
+        // to be read: otherwise the discarded task dies as an unobserved task exception and the
+        // keepalive failure stays silent. Teardown races (cancelled token, disposed socket) stay
+        // silent, matching the synchronous catch; only transport faults reach OnError, at most
+        // once per connection. The whole body is guarded on purpose: a consumer handler throwing
+        // here would resurface as a new unobserved exception inside this continuation.
+        private void ReportPingFailure(Task task)
+        {
+            try
+            {
+                AggregateException fault = task.Exception;
+                if (fault == null)
+                {
+                    return;
+                }
+
+                Exception inner = fault.Flatten().InnerException;
+                if (inner == null)
+                {
+                    return;
+                }
+
+                // Expected race with Close()/Dispose(): suppress before the raise list below.
+                // ObjectDisposedException derives from InvalidOperationException, so this check
+                // must stay ahead of the InvalidOperationException raise branch.
+                if (inner is OperationCanceledException
+                    || inner is ObjectDisposedException)
+                {
+                    return;
+                }
+
+                if (inner is WebSocketException
+                    || inner is IOException
+                    || inner is InvalidOperationException)
+                {
+                    if (Interlocked.Exchange(ref _pingFaultReported, 1) != 0)
+                    {
+                        return;
+                    }
+
+                    Action<object, ErrorEventArgs> handler = OnError;
+                    if (handler != null)
+                    {
+                        ErrorEventArgs eventArgs = new ErrorEventArgs();
+                        eventArgs.Exception = inner;
+
+                        handler(this, eventArgs);
+                    }
+                }
+            }
+            catch
+            {
+                // A throwing consumer handler is the consumer's error, not ours: rethrowing inside
+                // the continuation would only create a new unobserved task exception.
+            }
         }
 
         public void Dispose()
