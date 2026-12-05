@@ -671,7 +671,7 @@ namespace OsEngine.Market.Servers.Tester
                 {
                     return "";
                 }
-                pathToSettings = _activeSet + "\\SecurityTestSettings.txt";
+                pathToSettings = ResolveSetPath(_activeSet) + "\\SecurityTestSettings.txt";
             }
             else
             {
@@ -695,7 +695,7 @@ namespace OsEngine.Market.Servers.Tester
                 {
                     return "";
                 }
-                pathToSettings = _activeSet + "\\SecuritiesSettings.txt";
+                pathToSettings = ResolveSetPath(_activeSet) + "\\SecuritiesSettings.txt";
             }
             else
             {
@@ -4608,12 +4608,14 @@ namespace OsEngine.Market.Servers.Tester
 
         private void CheckSet()
         {
-            if (!Directory.Exists(@"Data"))
+            string dataRoot = ResolveSetPath(@"Data");
+
+            if (!Directory.Exists(dataRoot))
             {
-                Directory.CreateDirectory(@"Data");
+                Directory.CreateDirectory(dataRoot);
             }
 
-            string[] folders = Directory.GetDirectories(@"Data" + @"\");
+            string[] folders = Directory.GetDirectories(dataRoot + @"\");
 
             if (folders.Length == 0)
             {
@@ -4744,10 +4746,38 @@ namespace OsEngine.Market.Servers.Tester
             }
         }
 
+        // Relative set paths belong to the application folder: common dialogs can mutate the process CWD.
+        private static string ResolveSetPath(string configured)
+        {
+            if (string.IsNullOrWhiteSpace(configured) || Path.IsPathRooted(configured))
+            {
+                return configured;
+            }
+
+            return Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, configured));
+        }
+
         private void LoadSecurities()
         {
-            if ((_sourceDataType == TesterSourceDataType.Set && (string.IsNullOrWhiteSpace(_activeSet) || !Directory.Exists(_activeSet))) ||
-                (_sourceDataType == TesterSourceDataType.Folder && (string.IsNullOrWhiteSpace(_pathToFolder) || !Directory.Exists(_pathToFolder))))
+            string resolvedSetPath = ResolveSetPath(_activeSet);
+
+            if (_sourceDataType == TesterSourceDataType.Set)
+            {
+                if (string.IsNullOrWhiteSpace(_activeSet))
+                {
+                    return;
+                }
+
+                if (!Directory.Exists(resolvedSetPath))
+                {
+                    // A missing set ends the reload once with this Error, no retry spam.
+                    // ConvertToLocString splits on ':' and '_', so the path is concatenated outside it.
+                    SendLogMessage(OsLocalization.ConvertToLocString("Eng:Tester data set folder not found_Ru:Папка набора данных тестера не найдена_")
+                        + ". Path: " + resolvedSetPath, LogMessageType.Error);
+                    return;
+                }
+            }
+            else if (_sourceDataType == TesterSourceDataType.Folder && (string.IsNullOrWhiteSpace(_pathToFolder) || !Directory.Exists(_pathToFolder)))
             {
                 return;
             }
@@ -4760,7 +4790,7 @@ namespace OsEngine.Market.Servers.Tester
 
             if (_sourceDataType == TesterSourceDataType.Set)
             { // Hercules data sets/сеты данных Геркулеса
-                string[] directories = Directory.GetDirectories(_activeSet);
+                string[] directories = Directory.GetDirectories(resolvedSetPath);
 
                 if (directories.Length == 0)
                 {
