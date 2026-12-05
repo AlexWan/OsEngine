@@ -4878,6 +4878,7 @@ namespace OsEngine.Market.Servers.Tester
 
                 if (string.IsNullOrEmpty(firstRowInFile))
                 {
+                    SendLogMessage(OsLocalization.ConvertToLocString("Eng:The first record in the file is empty. The file is rejected_Ru:Первая запись в файле пуста. Файл отклонён_") + " " + files[i], LogMessageType.System);
                     security.Remove(security[security.Count - 1]);
                     reader.Close();
                     continue;
@@ -5127,8 +5128,9 @@ namespace OsEngine.Market.Servers.Tester
 
                     continue;
                 }
-                catch (Exception)
+                catch (Exception error)
                 {
+                    SendLogMessage(OsLocalization.ConvertToLocString("Eng:The file was not loaded and is rejected by the Tester_Ru:Файл не загружен и отклонён Тестером_") + " " + files[i] + " " + error.GetType().Name + " " + error.Message, LogMessageType.System);
                     security.Remove(security[security.Count - 1]);
                 }
                 finally
