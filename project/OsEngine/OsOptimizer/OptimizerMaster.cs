@@ -936,7 +936,7 @@ namespace OsEngine.OsOptimizer
         {
             lock (_settingsWriteLock)
             {
-                if (num > ClearingTimes.Count)
+                if (num < 0 || num >= ClearingTimes.Count)
                 {
                     return;
                 }
@@ -1024,7 +1024,7 @@ namespace OsEngine.OsOptimizer
         {
             lock (_settingsWriteLock)
             {
-                if (num > NonTradePeriods.Count)
+                if (num < 0 || num >= NonTradePeriods.Count)
                 {
                     return;
                 }
