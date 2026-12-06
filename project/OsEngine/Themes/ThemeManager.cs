@@ -48,9 +48,9 @@ namespace OsEngine.Themes
 
                     try
                     {
-                        if (Directory.Exists(@"Engine\Themes"))
+                        if (Directory.Exists(EnginePaths.Get(@"Themes")))
                         {
-                            string[] files = Directory.GetFiles(@"Engine\Themes", "*.xaml");
+                            string[] files = Directory.GetFiles(EnginePaths.Get(@"Themes"), "*.xaml");
 
                             for (int i = 0; i < files.Length; i++)
                             {
@@ -160,9 +160,9 @@ namespace OsEngine.Themes
         {
             try
             {
-                if (File.Exists(@"Engine\Color\theme.txt"))
+                if (File.Exists(EnginePaths.Get(@"Color\theme.txt")))
                 {
-                    string theme = File.ReadAllText(@"Engine\Color\theme.txt").Trim();
+                    string theme = File.ReadAllText(EnginePaths.Get(@"Color\theme.txt")).Trim();
 
                     if (Array.IndexOf(AvailableThemes, theme) >= 0)
                     {
@@ -185,12 +185,12 @@ namespace OsEngine.Themes
         {
             try
             {
-                if (!Directory.Exists(@"Engine\Color"))
+                if (!Directory.Exists(EnginePaths.Get(@"Color")))
                 {
-                    Directory.CreateDirectory(@"Engine\Color");
+                    Directory.CreateDirectory(EnginePaths.Get(@"Color"));
                 }
 
-                File.WriteAllText(@"Engine\Color\theme.txt", CurrentTheme);
+                File.WriteAllText(EnginePaths.Get(@"Color\theme.txt"), CurrentTheme);
             }
             catch (Exception error)
             {
@@ -525,6 +525,9 @@ namespace OsEngine.Themes
 
         private static ResourceDictionary LoadDictionary(string themeId)
         {
+            // A hostile id must not resolve outside Engine\Themes through path traversal
+            themeId = Path.GetFileName(themeId);
+
             // сначала — встроенная тема из сборки
             try
             {
@@ -540,7 +543,7 @@ namespace OsEngine.Themes
 
             try
             {
-                string path = @"Engine\Themes\" + themeId + ".xaml";
+                string path = Path.Combine(EnginePaths.Get(@"Themes"), themeId + ".xaml");
 
                 if (File.Exists(path))
                 {
