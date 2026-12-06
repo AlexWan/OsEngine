@@ -463,7 +463,7 @@ namespace OsEngine.Entity
                 if (oldTrades[iOld].Time == trade.Time)
                 {
                     // Directed dedup: a merge entry never duplicates an existing time.
-                    // The entry matching the last existing time feeds the content update and the one seam duplicate.
+                    // The entry matching the last existing time feeds the deferred content update, never a new entry.
                     if (trade.Time == lastExistingTime)
                     {
                         seamTrade = trade;
@@ -488,9 +488,8 @@ namespace OsEngine.Entity
 
             if (seamTrade != null)
             {
-                // Content update hits the last existing record, then the tail keeps its single seam duplicate.
+                // Deferred until the flush above: at detection lastExistingIndex may still be -1.
                 newTrades[lastExistingIndex] = seamTrade;
-                newTrades.Add(seamTrade);
             }
 
             // Entries strictly after the last existing time are emitted exactly once each.
