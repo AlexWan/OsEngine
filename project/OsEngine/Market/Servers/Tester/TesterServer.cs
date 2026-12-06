@@ -244,16 +244,22 @@ namespace OsEngine.Market.Servers.Tester
 
         public event Action TaxPaymentsChangedEvent;
 
+        // Common dialogs change the process working directory; Tester config files must stay in the app folder.
+        private static string EngineConfigPath(string fileName)
+        {
+            return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Engine", fileName);
+        }
+
         private void Load()
         {
-            if (!File.Exists(@"Engine\" + @"TestServer.txt"))
+            if (!File.Exists(EngineConfigPath("TestServer.txt")))
             {
                 return;
             }
 
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + @"TestServer.txt"))
+                using (StreamReader reader = new StreamReader(EngineConfigPath("TestServer.txt")))
                 {
                     _activeSet = reader.ReadLine();
                     _slippageToSimpleOrder = Convert.ToInt32(reader.ReadLine());
@@ -285,9 +291,9 @@ namespace OsEngine.Market.Servers.Tester
                     reader.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignored
+                SendLogMessage(OsLocalization.ConvertToLocString("Eng:Failed to read Tester settings_Ru:Не удалось прочитать настройки тестера_") + ". Path: " + EngineConfigPath("TestServer.txt") + " " + error.Message, LogMessageType.Error);
             }
         }
 
@@ -295,7 +301,7 @@ namespace OsEngine.Market.Servers.Tester
         {
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + @"TestServer.txt", false))
+                using (StreamWriter writer = new StreamWriter(EngineConfigPath("TestServer.txt"), false))
                 {
                     writer.WriteLine(_activeSet);
                     writer.WriteLine(_slippageToSimpleOrder);
@@ -315,9 +321,9 @@ namespace OsEngine.Market.Servers.Tester
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignored
+                SendLogMessage(OsLocalization.ConvertToLocString("Eng:Failed to save Tester settings_Ru:Не удалось сохранить настройки тестера_") + ". Path: " + EngineConfigPath("TestServer.txt") + " " + error.Message, LogMessageType.Error);
             }
         }
 
@@ -364,7 +370,7 @@ namespace OsEngine.Market.Servers.Tester
 
         private void LoadMarginAndTaxTables()
         {
-            _marginTableSumm = LoadTableFromFile<Dictionary<int, List<ListTableSumm>>>(@"Engine\TesterServerMarginSumm.json");
+            _marginTableSumm = LoadTableFromFile<Dictionary<int, List<ListTableSumm>>>(EngineConfigPath("TesterServerMarginSumm.json"));
 
             if (_marginTableSumm == null
                 || _marginTableSumm.Count == 0)
@@ -372,7 +378,7 @@ namespace OsEngine.Market.Servers.Tester
                 _marginTableSumm = GetDefaultMarginSummTable();
             }
 
-            _marginTablePercent = LoadTableFromFile<List<ListTablePeriods>>(@"Engine\TesterServerMarginPercent.json");
+            _marginTablePercent = LoadTableFromFile<List<ListTablePeriods>>(EngineConfigPath("TesterServerMarginPercent.json"));
 
             if (_marginTablePercent == null
                 || _marginTablePercent.Count == 0)
@@ -380,7 +386,7 @@ namespace OsEngine.Market.Servers.Tester
                 _marginTablePercent = GetDefaultRateTable();
             }
 
-            _taxTable = LoadTableFromFile<List<ListTablePeriods>>(@"Engine\TesterServerTaxes.json");
+            _taxTable = LoadTableFromFile<List<ListTablePeriods>>(EngineConfigPath("TesterServerTaxes.json"));
 
             if (_taxTable == null
                 || _taxTable.Count == 0)
@@ -423,17 +429,17 @@ namespace OsEngine.Market.Servers.Tester
 
         private void SaveMarginTableSumm()
         {
-            SaveTableToFile(@"Engine\TesterServerMarginSumm.json", _marginTableSumm);
+            SaveTableToFile(EngineConfigPath("TesterServerMarginSumm.json"), _marginTableSumm);
         }
 
         private void SaveMarginTablePercent()
         {
-            SaveTableToFile(@"Engine\TesterServerMarginPercent.json", _marginTablePercent);
+            SaveTableToFile(EngineConfigPath("TesterServerMarginPercent.json"), _marginTablePercent);
         }
 
         private void SaveTaxTable()
         {
-            SaveTableToFile(@"Engine\TesterServerTaxes.json", _taxTable);
+            SaveTableToFile(EngineConfigPath("TesterServerTaxes.json"), _taxTable);
         }
 
         private List<ListTablePeriods> GetDefaultRateTable()
@@ -2878,7 +2884,7 @@ namespace OsEngine.Market.Servers.Tester
         {
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + @"TestServerClearings.txt", false))
+                using (StreamWriter writer = new StreamWriter(EngineConfigPath("TestServerClearings.txt"), false))
                 {
                     for (int i = 0; i < ClearingTimes.Count; i++)
                     {
@@ -2888,22 +2894,22 @@ namespace OsEngine.Market.Servers.Tester
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignored
+                SendLogMessage(OsLocalization.ConvertToLocString("Eng:Failed to save Tester settings_Ru:Не удалось сохранить настройки тестера_") + ". Path: " + EngineConfigPath("TestServerClearings.txt") + " " + error.Message, LogMessageType.Error);
             }
         }
 
         private void LoadClearingInfo()
         {
-            if (!File.Exists(@"Engine\" + @"TestServerClearings.txt"))
+            if (!File.Exists(EngineConfigPath("TestServerClearings.txt")))
             {
                 return;
             }
 
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + @"TestServerClearings.txt"))
+                using (StreamReader reader = new StreamReader(EngineConfigPath("TestServerClearings.txt")))
                 {
                     while (reader.EndOfStream == false)
                     {
@@ -3052,7 +3058,7 @@ namespace OsEngine.Market.Servers.Tester
         {
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + @"TestServerNonTradePeriods.txt", false))
+                using (StreamWriter writer = new StreamWriter(EngineConfigPath("TestServerNonTradePeriods.txt"), false))
                 {
                     for (int i = 0; i < NonTradePeriods.Count; i++)
                     {
@@ -3062,22 +3068,22 @@ namespace OsEngine.Market.Servers.Tester
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignored
+                SendLogMessage(OsLocalization.ConvertToLocString("Eng:Failed to save Tester settings_Ru:Не удалось сохранить настройки тестера_") + ". Path: " + EngineConfigPath("TestServerNonTradePeriods.txt") + " " + error.Message, LogMessageType.Error);
             }
         }
 
         private void LoadNonTradePeriods()
         {
-            if (!File.Exists(@"Engine\" + @"TestServerNonTradePeriods.txt"))
+            if (!File.Exists(EngineConfigPath("TestServerNonTradePeriods.txt")))
             {
                 return;
             }
 
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + @"TestServerNonTradePeriods.txt"))
+                using (StreamReader reader = new StreamReader(EngineConfigPath("TestServerNonTradePeriods.txt")))
                 {
                     while (reader.EndOfStream == false)
                     {
@@ -6651,9 +6657,10 @@ namespace OsEngine.Market.Servers.Tester
 
         public void SaveSetSecuritiesTimeFrameSettings()
         {
+            string fileName = "";
             try
             {
-                string fileName = @"Engine\TestServerSecuritiesTf"
+                fileName = EngineConfigPath("TestServerSecuritiesTf")
                     + _sourceDataType.ToString()
                     + TypeTesterData.ToString();
 
@@ -6686,15 +6693,15 @@ namespace OsEngine.Market.Servers.Tester
                     writer.Close();
                 }
             }
-            catch
+            catch (Exception error)
             {
-                // ignored
+                SendLogMessage(OsLocalization.ConvertToLocString("Eng:Failed to save Tester settings_Ru:Не удалось сохранить настройки тестера_") + ". Path: " + fileName + " " + error.Message, LogMessageType.Error);
             }
         }
 
         private void LoadSetSecuritiesTimeFrameSettings()
         {
-            string fileName = @"Engine\TestServerSecuritiesTf"
+            string fileName = EngineConfigPath("TestServerSecuritiesTf")
                   + _sourceDataType.ToString()
                   + TypeTesterData.ToString();
 
