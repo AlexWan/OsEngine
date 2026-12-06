@@ -770,14 +770,10 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
                         ResponseFuturesBingX<CandlestickChartDataFutures> response =
                             JsonConvert.DeserializeAnonymousType(responseMessage.Content, new ResponseFuturesBingX<CandlestickChartDataFutures>());
 
-                        // if the start and end date of the candles is incorrect, the exchange sends one last candle instead of an error
-                        if (response.code == "0" && response.data.Count != 1)
+                        // Code "0" is data at any count: a narrow window legitimately holds one candle
+                        if (response.code == "0")
                         {
                             return ConvertCandles(response.data);
-                        }
-                        else if (response.data.Count == 1)
-                        {
-                            return null;
                         }
                         else
                         {
@@ -881,7 +877,10 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
             string interval = GetInterval(timeFrameBuilder.TimeFrameTimeSpan);
 
             DateTime startTimeData = startTime;
-            DateTime partEndTime = startTimeData.AddMinutes(timeFrameBuilder.TimeFrameTimeSpan.TotalMinutes * 1200);
+            // The loop clock is pinned per iteration; a moving UtcNow spins forever on a future endTime
+            DateTime utcNowBound = DateTime.UtcNow;
+            DateTime partEndTime = GetPartEndTime(startTimeData, timeFrameBuilder, endTime, utcNowBound);
+            bool caughtUpWithNow = false;
 
             do
             {
@@ -930,22 +929,39 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
 
                 allCandles.AddRange(candles);
 
-                startTimeData = partEndTime;
-                partEndTime = startTimeData.AddMinutes(timeFrameBuilder.TimeFrameTimeSpan.TotalMinutes * 1200);
+                caughtUpWithNow = partEndTime >= utcNowBound;
 
-                if (startTimeData >= DateTime.UtcNow)
+                startTimeData = partEndTime;
+                utcNowBound = DateTime.UtcNow;
+                partEndTime = GetPartEndTime(startTimeData, timeFrameBuilder, endTime, utcNowBound);
+
+                // The window reached now or endTime; further requests fetch only the not-yet-formed tail
+                if (startTimeData >= endTime || caughtUpWithNow)
                 {
                     break;
-                }
-
-                if (partEndTime > DateTime.UtcNow)
-                {
-                    partEndTime = DateTime.UtcNow;
                 }
             }
             while (true);
 
             return allCandles;
+        }
+
+        private DateTime GetPartEndTime(DateTime startTimeData, TimeFrameBuilder timeFrameBuilder, DateTime endTime, DateTime utcNow)
+        {
+            // Out-of-range windows draw undocumented exchange answers, indistinguishable from real data
+            DateTime partEndTime = startTimeData.AddMinutes(timeFrameBuilder.TimeFrameTimeSpan.TotalMinutes * 1200);
+
+            if (partEndTime > endTime)
+            {
+                partEndTime = endTime;
+            }
+
+            if (partEndTime > utcNow)
+            {
+                partEndTime = utcNow;
+            }
+
+            return partEndTime;
         }
 
         private bool CheckTime(DateTime startTime, DateTime endTime, DateTime actualTime)
