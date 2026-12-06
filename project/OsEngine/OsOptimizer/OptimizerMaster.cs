@@ -1706,8 +1706,10 @@ namespace OsEngine.OsOptimizer
             {
                 ProgressBarStatuses = new List<ProgressBarStatus>();
                 PrimeProgressBarStatus = new ProgressBarStatus();
+                return true;
             }
-            return true;
+
+            return false;
         }
 
         public void Stop()
