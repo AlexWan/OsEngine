@@ -1693,6 +1693,8 @@ namespace OsEngine.OsOptimizer
 
         public OptimizerExecutor _optimizerExecutor;
 
+        public event Action RunStartedEvent;
+
         public bool Start()
         {
             if (CheckReadyData() == false)
@@ -1886,6 +1888,10 @@ namespace OsEngine.OsOptimizer
             {
                 ProgressBarStatuses = new List<ProgressBarStatus>();
                 PrimeProgressBarStatus = new ProgressBarStatus();
+                if (RunStartedEvent != null)
+                {
+                    RunStartedEvent();
+                }
                 return true;
             }
 
