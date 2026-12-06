@@ -148,38 +148,38 @@ namespace OsEngine.OsTrader.Panels.Tab
 
                 try
                 {
-                    if (File.Exists(@"Engine\" + TabName + @"StandartPolygonSettings.txt"))
+                    if (File.Exists(EnginePaths.Get(TabName + @"StandartPolygonSettings.txt")))
                     {
-                        File.Delete(@"Engine\" + TabName + @"StandartPolygonSettings.txt");
+                        File.Delete(EnginePaths.Get(TabName + @"StandartPolygonSettings.txt"));
                     }
                 }
-                catch
+                catch (Exception error)
                 {
-                    // ignore
+                    SafeLog(error);
                 }
 
                 try
                 {
-                    if (File.Exists(@"Engine\" + TabName + @"StrategSettings.txt"))
+                    if (File.Exists(EnginePaths.Get(TabName + @"StrategSettings.txt")))
                     {
-                        File.Delete(@"Engine\" + TabName + @"StrategSettings.txt");
+                        File.Delete(EnginePaths.Get(TabName + @"StrategSettings.txt"));
                     }
                 }
-                catch
+                catch (Exception error)
                 {
-                    // ignore
+                    SafeLog(error);
                 }
 
                 try
                 {
-                    if (File.Exists(@"Engine\" + TabName + @"PolygonsNamesToLoad.txt"))
+                    if (File.Exists(EnginePaths.Get(TabName + @"PolygonsNamesToLoad.txt")))
                     {
-                        File.Delete(@"Engine\" + TabName + @"PolygonsNamesToLoad.txt");
+                        File.Delete(EnginePaths.Get(TabName + @"PolygonsNamesToLoad.txt"));
                     }
                 }
-                catch
+                catch (Exception error)
                 {
-                    // ignore
+                    SafeLog(error);
                 }
 
                 for (int i = 0; i < Sequences.Count; i++)
@@ -309,7 +309,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + TabName + @"StandartPolygonSettings.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(TabName + @"StandartPolygonSettings.txt"), false))
                 {
                     writer.WriteLine(_eventsIsOn);
                     writer.WriteLine(_emulatorIsOn);
@@ -334,9 +334,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -345,13 +345,13 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         private void LoadStandartSettings()
         {
-            if (!File.Exists(@"Engine\" + TabName + @"StandartPolygonSettings.txt"))
+            if (!File.Exists(EnginePaths.Get(TabName + @"StandartPolygonSettings.txt")))
             {
                 return;
             }
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + TabName + @"StandartPolygonSettings.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(TabName + @"StandartPolygonSettings.txt")))
                 {
                     _eventsIsOn = Convert.ToBoolean(reader.ReadLine());
                     _emulatorIsOn = Convert.ToBoolean(reader.ReadLine());
@@ -376,9 +376,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     reader.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SafeLog(error);
             }
         }
 
@@ -597,7 +597,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + TabName + @"PolygonsNamesToLoad.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(TabName + @"PolygonsNamesToLoad.txt"), false))
                 {
 
                     for (int i = 0; i < Sequences.Count; i++)
@@ -608,9 +608,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -619,13 +619,13 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         private void LoadSequences()
         {
-            if (!File.Exists(@"Engine\" + TabName + @"PolygonsNamesToLoad.txt"))
+            if (!File.Exists(EnginePaths.Get(TabName + @"PolygonsNamesToLoad.txt")))
             {
                 return;
             }
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + TabName + @"PolygonsNamesToLoad.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(TabName + @"PolygonsNamesToLoad.txt")))
                 {
                     while (reader.EndOfStream == false)
                     {
@@ -1749,6 +1749,19 @@ namespace OsEngine.OsTrader.Panels.Tab
             }
         }
 
+        // Teardown catch handlers stay non-throwing. A failing log pipeline is swallowed here.
+        private void SafeLog(Exception error)
+        {
+            try
+            {
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+            catch (Exception logError)
+            {
+                System.Diagnostics.Debug.WriteLine(error + " | log delivery failed: " + logError);
+            }
+        }
+
         public event Action<string, LogMessageType> LogMessageEvent;
 
         #endregion
@@ -1841,13 +1854,13 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         private void Load()
         {
-            if (!File.Exists(@"Engine\" + Name + @"PolygonSettings.txt"))
+            if (!File.Exists(EnginePaths.Get(Name + @"PolygonSettings.txt")))
             {
                 return;
             }
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + Name + @"PolygonSettings.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(Name + @"PolygonSettings.txt")))
                 {
                     PairNum = Convert.ToInt32(reader.ReadLine());
                     _showTradePanelOnChart = Convert.ToBoolean(reader.ReadLine());
@@ -1871,9 +1884,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     reader.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -1889,7 +1902,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + Name + @"PolygonSettings.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(Name + @"PolygonSettings.txt"), false))
                 {
                     writer.WriteLine(PairNum);
                     writer.WriteLine(_showTradePanelOnChart);
@@ -1912,9 +1925,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -1927,14 +1940,14 @@ namespace OsEngine.OsTrader.Panels.Tab
             {
                 _isDeleted = true;
 
-                if (File.Exists(@"Engine\" + Name + @"PolygonSettings.txt"))
+                if (File.Exists(EnginePaths.Get(Name + @"PolygonSettings.txt")))
                 {
-                    File.Delete(@"Engine\" + Name + @"PolygonSettings.txt");
+                    File.Delete(EnginePaths.Get(Name + @"PolygonSettings.txt"));
                 }
             }
-            catch
+            catch (Exception error)
             {
-                // ignore
+                SafeLog(error);
             }
 
             Tab1.MarketDepthUpdateEvent -= Tab1_MarketDepthUpdateEvent;
@@ -3006,6 +3019,19 @@ namespace OsEngine.OsTrader.Panels.Tab
             else if (type == LogMessageType.Error)
             {
                 ServerMaster.SendNewLogMessage(message, LogMessageType.Error);
+            }
+        }
+
+        // Teardown catch handlers stay non-throwing. A failing log pipeline is swallowed here.
+        private void SafeLog(Exception error)
+        {
+            try
+            {
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+            catch (Exception logError)
+            {
+                System.Diagnostics.Debug.WriteLine(error + " | log delivery failed: " + logError);
             }
         }
 

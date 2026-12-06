@@ -309,7 +309,7 @@ namespace OsEngine.OsTrader
         /// </summary>
         private void Load()
         {
-            if (!File.Exists(@"Engine\Settings" + _typeWorkKeeper + "Keeper.txt"))
+            if (!File.Exists(EnginePaths.Get("Settings" + _typeWorkKeeper + "Keeper.txt")))
             { 
                 // if there is no file we need. Just go out
                 return;
@@ -317,7 +317,7 @@ namespace OsEngine.OsTrader
 
 
             int botCount = 0;
-            using (StreamReader reader = new StreamReader(@"Engine\Settings" + _typeWorkKeeper + "Keeper.txt"))
+            using (StreamReader reader = new StreamReader(EnginePaths.Get("Settings" + _typeWorkKeeper + "Keeper.txt")))
             {
                 while (!reader.EndOfStream)
                 {
@@ -339,7 +339,7 @@ namespace OsEngine.OsTrader
             }
 
             int botIterator = 0;
-            using (StreamReader reader = new StreamReader(@"Engine\Settings" + _typeWorkKeeper + "Keeper.txt"))
+            using (StreamReader reader = new StreamReader(EnginePaths.Get("Settings" + _typeWorkKeeper + "Keeper.txt")))
             {
                 while (!reader.EndOfStream)
                 {
@@ -425,7 +425,7 @@ namespace OsEngine.OsTrader
         {
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\Settings" + _typeWorkKeeper + "Keeper.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get("Settings" + _typeWorkKeeper + "Keeper.txt"), false))
                 {
                     for (int i = 0; PanelsArray != null && i < PanelsArray.Count; i++)
                     {
@@ -448,9 +448,9 @@ namespace OsEngine.OsTrader
                     writer.Close();
                 }
             }
-            catch
+            catch (Exception error)
             {
-                // ignored
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -595,15 +595,10 @@ namespace OsEngine.OsTrader
         /// </summary>
         private void LoadGroups()
         {
-            string path = @"Engine\Settings" + _typeWorkKeeper + "KeeperGroups.txt";
-
-            if (!File.Exists(path))
-            {
-                return;
-            }
-
             try
             {
+                string path = EnginePaths.Get("Settings" + _typeWorkKeeper + "KeeperGroups.txt");
+
                 using (StreamReader reader = new StreamReader(path))
                 {
                     while (reader.EndOfStream == false)
@@ -676,9 +671,17 @@ namespace OsEngine.OsTrader
                     reader.Close();
                 }
             }
-            catch
+            // A missing groups file is the normal state before the first group save.
+            catch (FileNotFoundException)
             {
-                // ignore
+            }
+            // A missing Engine folder is the normal first-run state of a fresh deployment.
+            catch (DirectoryNotFoundException)
+            {
+            }
+            catch (Exception error)
+            {
+                SafeLogFailure("Failed to load bot groups. " + error);
             }
         }
 
@@ -689,7 +692,7 @@ namespace OsEngine.OsTrader
         {
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\Settings" + _typeWorkKeeper + "KeeperGroups.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get("Settings" + _typeWorkKeeper + "KeeperGroups.txt"), false))
                 {
                     writer.WriteLine("GROUP@" + BotPanel.BaseGroupName + "@" + IsGroupCollapsed(BotPanel.BaseGroupName));
 
@@ -710,9 +713,22 @@ namespace OsEngine.OsTrader
                     writer.Close();
                 }
             }
+            catch (Exception error)
+            {
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+        }
+
+        // Log delivery can fail on this startup path, so errors go to the plain Debug channel.
+        private static void SafeLogFailure(string message)
+        {
+            try
+            {
+                System.Diagnostics.Debug.WriteLine(message);
+            }
             catch
             {
-                // ignored
+                // A failing trace listener must not escape the load handler.
             }
         }
 
@@ -781,12 +797,10 @@ namespace OsEngine.OsTrader
 
                     writer.WriteLine("---");
 
-                    string enginePath = @"Engine\";
-
                     for (int i = 0; i < PanelsArray.Count; i++)
                     {
                         string botName = PanelsArray[i].NameStrategyUniq;
-                        string paramsPath = System.IO.Path.Combine(enginePath, botName + "Parametrs.txt");
+                        string paramsPath = EnginePaths.Get(botName + "Parametrs.txt");
 
                         if (!File.Exists(paramsPath))
                         {
@@ -921,8 +935,6 @@ namespace OsEngine.OsTrader
                     }
                 }
 
-                string enginePath = @"Engine\";
-
                 HashSet<string> usedTargetNames = new HashSet<string>();
 
                 if (PanelsArray != null)
@@ -980,7 +992,7 @@ namespace OsEngine.OsTrader
 
                     usedTargetNames.Add(targetName);
 
-                    string paramsPath = System.IO.Path.Combine(enginePath, targetName + "Parametrs.txt");
+                    string paramsPath = EnginePaths.Get(targetName + "Parametrs.txt");
 
                     if (botParams.ContainsKey(originalName) && botParams[originalName].Count > 0)
                     {
@@ -2561,9 +2573,9 @@ namespace OsEngine.OsTrader
             {
                 List<string> result = new List<string>();
 
-                if (File.Exists(@"Engine\" + @"SettingsRealKeeper.txt"))
+                if (File.Exists(EnginePaths.Get(@"SettingsRealKeeper.txt")))
                 {
-                    using (StreamReader reader = new StreamReader(@"Engine\" + @"SettingsRealKeeper.txt"))
+                    using (StreamReader reader = new StreamReader(EnginePaths.Get(@"SettingsRealKeeper.txt")))
                     {
                         while (!reader.EndOfStream)
                         {
@@ -2576,9 +2588,9 @@ namespace OsEngine.OsTrader
                     }
                 }
 
-                if (File.Exists(@"Engine\" + @"SettingsTesterKeeper.txt"))
+                if (File.Exists(EnginePaths.Get(@"SettingsTesterKeeper.txt")))
                 {
-                    using (StreamReader reader = new StreamReader(@"Engine\" + @"SettingsTesterKeeper.txt"))
+                    using (StreamReader reader = new StreamReader(EnginePaths.Get(@"SettingsTesterKeeper.txt")))
                     {
                         while (!reader.EndOfStream)
                         {

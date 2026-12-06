@@ -138,13 +138,13 @@ namespace OsEngine.OsTrader.Panels.Tab.Internal
         /// </summary>
         private bool Load()
         {
-            if (!File.Exists(@"Engine\" + _name + @"StrategSettings.txt"))
+            if (!File.Exists(EnginePaths.Get(_name + @"StrategSettings.txt")))
             {
                 return false;
             }
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + _name + @"StrategSettings.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(_name + @"StrategSettings.txt")))
                 {
 
                     StopIsOn = Convert.ToBoolean(reader.ReadLine());
@@ -227,7 +227,7 @@ namespace OsEngine.OsTrader.Panels.Tab.Internal
 
             try
             {
-                string path = @"Engine\" + _name + @"StrategSettings.txt";
+                string path = EnginePaths.Get(_name + @"StrategSettings.txt");
 
                 string dir = Path.GetDirectoryName(path);
 
@@ -277,9 +277,9 @@ namespace OsEngine.OsTrader.Panels.Tab.Internal
         {
             try
             {
-                if (File.Exists(@"Engine\" + _name + @"StrategSettings.txt"))
+                if (File.Exists(EnginePaths.Get(_name + @"StrategSettings.txt")))
                 {
-                    string path = @"Engine\" + _name + @"StrategSettings.txt";
+                    string path = EnginePaths.Get(_name + @"StrategSettings.txt");
 
                     FileInfo file = new FileInfo(path);
                     if (file.IsReadOnly)

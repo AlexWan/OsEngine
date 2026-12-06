@@ -202,37 +202,37 @@ namespace OsEngine.OsTrader.Panels.Tab
         {
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + TabName + @"ClusterOnOffSet.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(TabName + @"ClusterOnOffSet.txt"), false))
                 {
                     writer.WriteLine(EventsIsOn);
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
         private void Load()
         {
-            if (!File.Exists(@"Engine\" + TabName + @"ClusterOnOffSet.txt"))
+            if (!File.Exists(EnginePaths.Get(TabName + @"ClusterOnOffSet.txt")))
             {
                 return;
             }
 
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + TabName + @"ClusterOnOffSet.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(TabName + @"ClusterOnOffSet.txt")))
                 {
                     _eventsIsOn = Convert.ToBoolean(reader.ReadLine());
                     reader.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
                 _eventsIsOn = true;
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 

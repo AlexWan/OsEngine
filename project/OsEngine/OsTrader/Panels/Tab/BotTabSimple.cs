@@ -484,9 +484,9 @@ namespace OsEngine.OsTrader.Panels.Tab
 
                 if (StartProgram != StartProgram.IsOsOptimizer)
                 {
-                    if (File.Exists(@"Engine\" + TabName + @"SettingsBot.txt"))
+                    if (File.Exists(EnginePaths.Get(TabName + @"SettingsBot.txt")))
                     {
-                        File.Delete(@"Engine\" + TabName + @"SettingsBot.txt");
+                        File.Delete(EnginePaths.Get(TabName + @"SettingsBot.txt"));
                     }
                 }
 
