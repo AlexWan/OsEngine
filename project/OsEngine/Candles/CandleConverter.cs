@@ -273,14 +273,14 @@ namespace OsEngine.Entity
 
         public void Load()
         {
-            if (!File.Exists("Engine\\CandleConverter.txt"))
+            if (!File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Engine", "CandleConverter.txt")))
             {
                 return;
             }
 
             try
             {
-                using (StreamReader reader = new StreamReader("Engine\\CandleConverter.txt"))
+                using (StreamReader reader = new StreamReader(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Engine", "CandleConverter.txt")))
                 {
                     Enum.TryParse(reader.ReadLine(), out TimeFrame);
                     _sourceFile = reader.ReadLine();
@@ -302,7 +302,7 @@ namespace OsEngine.Entity
         {
             try
             {
-                using (StreamWriter writer = new StreamWriter("Engine\\CandleConverter.txt", false))
+                using (StreamWriter writer = new StreamWriter(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Engine", "CandleConverter.txt"), false))
                 {
                     writer.WriteLine(TimeFrame);
                     writer.WriteLine(_sourceFile);
