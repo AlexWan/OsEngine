@@ -9,6 +9,9 @@ namespace OsEngine
 {
     internal static class EnginePaths
     {
+        // Installation paths resolve from the process base directory. CWD is mutable while dialogs are open.
+        internal static string Root { get; } = AppDomain.CurrentDomain.BaseDirectory;
+
         // Keeper and tab settings files are shared state. CWD changes when dialogs are open.
         public static string Get(string pathUnderEngine)
         {
