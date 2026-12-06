@@ -2210,7 +2210,14 @@ namespace OsEngine.Market
             Action<string, LogMessageType> handler = LogMessageEvent;
             if (handler != null)
             {
-                handler(message, type);
+                try
+                {
+                    handler(message, type);
+                }
+                catch (Exception error)
+                {
+                    ReportSubscriberFailure(error);
+                }
             }
             else
             { // if nobody is subscribed to us - write to the static log
@@ -2223,6 +2230,30 @@ namespace OsEngine.Market
                 {
                     System.Diagnostics.Debug.WriteLine("ServerMaster log error: " + type + " " + message);
                 }
+            }
+        }
+
+        private static int _subscriberFailureNoticed;
+
+        private static void ReportSubscriberFailure(Exception error)
+        {
+            if (System.Threading.Interlocked.Exchange(ref _subscriberFailureNoticed, 1) != 0)
+            {
+                return;
+            }
+            try
+            {
+                // ToString is virtual, so the notice build sits inside the try next to the write.
+                string notice = OsLocalization.ConvertToLocString("Eng:A log message subscriber failed_Ru:Подписчик сообщений журнала завершился ошибкой_")
+                    + " " + error.ToString().Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ');
+                // TraceError would reach the Quik Error listener, plain WriteLine does not.
+                System.Diagnostics.Trace.WriteLine(notice);
+            }
+            catch (Exception channelError)
+            {
+                // A throwing notice channel must not spend the one-shot flag or escape the hub catch.
+                System.Threading.Interlocked.Exchange(ref _subscriberFailureNoticed, 0);
+                System.Diagnostics.Debug.WriteLine("ServerMaster log notice channel error: " + channelError.GetType().Name);
             }
         }
 
