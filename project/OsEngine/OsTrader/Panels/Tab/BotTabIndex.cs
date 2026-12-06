@@ -135,9 +135,9 @@ namespace OsEngine.OsTrader.Panels.Tab
 
                 try
                 {
-                    if (File.Exists(@"Engine\" + TabName + @"SpreadSet.txt"))
+                    if (File.Exists(EnginePaths.Get(TabName + @"SpreadSet.txt")))
                     {
-                        File.Delete(@"Engine\" + TabName + @"SpreadSet.txt");
+                        File.Delete(EnginePaths.Get(TabName + @"SpreadSet.txt"));
                     }
                 }
                 catch (Exception error)
@@ -692,7 +692,7 @@ namespace OsEngine.OsTrader.Panels.Tab
                     return;
                 }
 
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + TabName + @"SpreadSet.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(TabName + @"SpreadSet.txt"), false))
                 {
                     string save = "";
                     for (int i = 0; i < Tabs.Count; i++)
@@ -708,10 +708,10 @@ namespace OsEngine.OsTrader.Panels.Tab
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
                 EventsIsOn = true;
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -722,14 +722,14 @@ namespace OsEngine.OsTrader.Panels.Tab
         {
             _isLoaded = true;
 
-            if (!File.Exists(@"Engine\" + TabName + @"SpreadSet.txt"))
+            if (!File.Exists(EnginePaths.Get(TabName + @"SpreadSet.txt")))
             {
                 _isLoaded = false;
                 return;
             }
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + TabName + @"SpreadSet.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(TabName + @"SpreadSet.txt")))
                 {
                     string[] save2 = reader.ReadLine().Split('#');
                     for (int i = 0; i < save2.Length - 1; i++)
@@ -764,12 +764,12 @@ namespace OsEngine.OsTrader.Panels.Tab
                     reader.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
                 _eventsIsOn = true;
                 _isLoaded = false;
                 CalculationDepth = 1000;
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
 
             if (CalculationDepth == 0)
@@ -2389,7 +2389,7 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// log an error without letting a failing log pipeline escape the caller:
         /// teardown catch-handlers must stay non-throwing (BUG-0761)
         /// </summary>
-        private void SafeLog(Exception error)
+        internal void SafeLog(Exception error)
         {
             try
             {
@@ -2446,14 +2446,14 @@ namespace OsEngine.OsTrader.Panels.Tab
                 return;
             }
 
-            if (!File.Exists(@"Engine\" + _botUniqName + @"IndexAutoFormulaSettings.txt"))
+            if (!File.Exists(EnginePaths.Get(_botUniqName + @"IndexAutoFormulaSettings.txt")))
             {
                 return;
             }
 
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + _botUniqName + @"IndexAutoFormulaSettings.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(_botUniqName + @"IndexAutoFormulaSettings.txt")))
                 {
                     Enum.TryParse(reader.ReadLine(), out _regime);
                     Enum.TryParse(reader.ReadLine(), out _dayOfWeekToRebuildIndex);
@@ -2468,9 +2468,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     reader.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -2491,7 +2491,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + _botUniqName + @"IndexAutoFormulaSettings.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(_botUniqName + @"IndexAutoFormulaSettings.txt"), false))
                 {
                     writer.WriteLine(_regime.ToString());
                     writer.WriteLine(_dayOfWeekToRebuildIndex.ToString());
@@ -2506,9 +2506,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -2523,14 +2523,14 @@ namespace OsEngine.OsTrader.Panels.Tab
             {
                 try
                 {
-                    if (File.Exists(@"Engine\" + _botUniqName + @"IndexAutoFormulaSettings.txt"))
+                    if (File.Exists(EnginePaths.Get(_botUniqName + @"IndexAutoFormulaSettings.txt")))
                     {
-                        File.Delete(@"Engine\" + _botUniqName + @"IndexAutoFormulaSettings.txt");
+                        File.Delete(EnginePaths.Get(_botUniqName + @"IndexAutoFormulaSettings.txt"));
                     }
                 }
-                catch (Exception)
+                catch (Exception error)
                 {
-                    // ignore
+                    _index.SafeLog(error);
                 }
             }
 

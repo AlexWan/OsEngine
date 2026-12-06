@@ -454,7 +454,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + TabName + @"ScreenerTabSet.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(TabName + @"ScreenerTabSet.txt"), false))
                 {
                     string save = "";
                     for (int i = 0; i < Tabs.Count; i++)
@@ -469,9 +469,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -532,13 +532,13 @@ namespace OsEngine.OsTrader.Panels.Tab
             }
             _tabIsLoad = true;
 
-            if (!File.Exists(@"Engine\" + TabName + @"ScreenerTabSet.txt"))
+            if (!File.Exists(EnginePaths.Get(TabName + @"ScreenerTabSet.txt")))
             {
                 return;
             }
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + TabName + @"ScreenerTabSet.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(TabName + @"ScreenerTabSet.txt")))
                 {
                     string[] save2 = reader.ReadLine().Split('#');
                     for (int i = 0; i < save2.Length - 1; i++)
@@ -639,7 +639,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + TabName + @"ScreenerSet.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(TabName + @"ScreenerSet.txt"), false))
                 {
                     writer.WriteLine(PortfolioName);
                     writer.WriteLine(SecuritiesClass);
@@ -664,9 +664,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -679,7 +679,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
         public void LoadSettings()
         {
-            if (!File.Exists(@"Engine\" + TabName + @"ScreenerSet.txt"))
+            if (!File.Exists(EnginePaths.Get(TabName + @"ScreenerSet.txt")))
             {
                 _candleCreateMethodType = "Simple";
                 CandleSeriesRealization = CandleFactory.CreateCandleSeriesRealization("Simple");
@@ -691,7 +691,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + TabName + @"ScreenerSet.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(TabName + @"ScreenerSet.txt")))
                 {
                     PortfolioName = reader.ReadLine();
                     SecuritiesClass = reader.ReadLine();
@@ -760,13 +760,13 @@ namespace OsEngine.OsTrader.Panels.Tab
                     reader.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
+                // Recovery runs before logging: a throwing log subscriber must not skip the fallback
                 _candleCreateMethodType = "Simple";
                 CandleSeriesRealization = CandleFactory.CreateCandleSeriesRealization("Simple");
                 CandleSeriesRealization.Init(_startProgram);
-
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
             finally
             {
@@ -806,29 +806,29 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             try
             {
-                if (File.Exists(@"Engine\" + TabName + @"ScreenerSet.txt"))
+                if (File.Exists(EnginePaths.Get(TabName + @"ScreenerSet.txt")))
                 {
-                    File.Delete(@"Engine\" + TabName + @"ScreenerSet.txt");
+                    File.Delete(EnginePaths.Get(TabName + @"ScreenerSet.txt"));
                 }
 
-                if (File.Exists(@"Engine\" + TabName + @"ScreenerTabSet.txt"))
+                if (File.Exists(EnginePaths.Get(TabName + @"ScreenerTabSet.txt")))
                 {
-                    File.Delete(@"Engine\" + TabName + @"ScreenerTabSet.txt");
+                    File.Delete(EnginePaths.Get(TabName + @"ScreenerTabSet.txt"));
                 }
 
-                if (File.Exists(@"Engine\" + TabName + @"ScreenerIndicators.txt"))
+                if (File.Exists(EnginePaths.Get(TabName + @"ScreenerIndicators.txt")))
                 {
-                    File.Delete(@"Engine\" + TabName + @"ScreenerIndicators.txt");
+                    File.Delete(EnginePaths.Get(TabName + @"ScreenerIndicators.txt"));
                 }
 
-                if (File.Exists(@"Engine\" + TabName + @"ScreenerMarketDepthIndicators.txt"))
+                if (File.Exists(EnginePaths.Get(TabName + @"ScreenerMarketDepthIndicators.txt")))
                 {
-                    File.Delete(@"Engine\" + TabName + @"ScreenerMarketDepthIndicators.txt");
+                    File.Delete(EnginePaths.Get(TabName + @"ScreenerMarketDepthIndicators.txt"));
                 }
             }
-            catch
+            catch (Exception error)
             {
-                // ignore
+                SafeLog(error);
             }
 
             if (_positionViewer != null)
@@ -2586,13 +2586,13 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         private void LoadIndicators()
         {
-            if (!File.Exists(@"Engine\" + TabName + @"ScreenerIndicators.txt"))
+            if (!File.Exists(EnginePaths.Get(TabName + @"ScreenerIndicators.txt")))
             {
                 return;
             }
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + TabName + @"ScreenerIndicators.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(TabName + @"ScreenerIndicators.txt")))
                 {
                     while (reader.EndOfStream == false)
                     {
@@ -2606,9 +2606,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     reader.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -2624,7 +2624,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + TabName + @"ScreenerIndicators.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(TabName + @"ScreenerIndicators.txt"), false))
                 {
                     for (int i = 0; i < _indicators.Count; i++)
                     {
@@ -2634,9 +2634,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -3184,14 +3184,14 @@ namespace OsEngine.OsTrader.Panels.Tab
 
         private void LoadMarketDepthIndicators()
         {
-            if (!File.Exists(@"Engine\" + TabName + @"ScreenerMarketDepthIndicators.txt"))
+            if (!File.Exists(EnginePaths.Get(TabName + @"ScreenerMarketDepthIndicators.txt")))
             {
                 return;
             }
 
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + TabName + @"ScreenerMarketDepthIndicators.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(TabName + @"ScreenerMarketDepthIndicators.txt")))
                 {
                     while (reader.EndOfStream == false)
                     {
@@ -3205,9 +3205,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     reader.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -3220,7 +3220,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + TabName + @"ScreenerMarketDepthIndicators.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(TabName + @"ScreenerMarketDepthIndicators.txt"), false))
                 {
                     for (int i = 0; i < _marketDepthIndicators.Count; i++)
                     {
@@ -3230,9 +3230,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -3330,6 +3330,19 @@ namespace OsEngine.OsTrader.Panels.Tab
             else if (type == LogMessageType.Error)
             {
                 ServerMaster.SendNewLogMessage(message, LogMessageType.Error);
+            }
+        }
+
+        // Teardown catch handlers stay non-throwing. A failing log pipeline is swallowed here.
+        private void SafeLog(Exception error)
+        {
+            try
+            {
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+            catch (Exception logError)
+            {
+                System.Diagnostics.Debug.WriteLine(error + " | log delivery failed: " + logError);
             }
         }
 

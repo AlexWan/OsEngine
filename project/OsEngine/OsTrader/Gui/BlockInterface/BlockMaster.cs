@@ -12,8 +12,8 @@ namespace OsEngine.OsTrader.Gui.BlockInterface
 {
     public static class BlockMaster
     {
-        private const string PasswordFilePath = @"Engine\PrimeSettingss.txt";
-        private const string BlockFlagFilePath = @"Engine\PrimeSettingsss.txt";
+        private static readonly string PasswordFilePath = EnginePaths.Get("PrimeSettingss.txt");
+        private static readonly string BlockFlagFilePath = EnginePaths.Get("PrimeSettingsss.txt");
 
         private const int Iterations = 100000;
         private const int SaltSize = 16;

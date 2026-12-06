@@ -157,38 +157,38 @@ namespace OsEngine.OsTrader.Panels.Tab
 
                 try
                 {
-                    if (File.Exists(@"Engine\" + TabName + @"StandartPairsSettings.txt"))
+                    if (File.Exists(EnginePaths.Get(TabName + @"StandartPairsSettings.txt")))
                     {
-                        File.Delete(@"Engine\" + TabName + @"StandartPairsSettings.txt");
+                        File.Delete(EnginePaths.Get(TabName + @"StandartPairsSettings.txt"));
                     }
                 }
-                catch
+                catch (Exception error)
                 {
-                    // ignore
+                    SafeLog(error);
                 }
 
                 try
                 {
-                    if (File.Exists(@"Engine\" + TabName + @"StrategSettings.txt"))
+                    if (File.Exists(EnginePaths.Get(TabName + @"StrategSettings.txt")))
                     {
-                        File.Delete(@"Engine\" + TabName + @"StrategSettings.txt");
+                        File.Delete(EnginePaths.Get(TabName + @"StrategSettings.txt"));
                     }
                 }
-                catch
+                catch (Exception error)
                 {
-                    // ignore
+                    SafeLog(error);
                 }
 
                 try
                 {
-                    if (File.Exists(@"Engine\" + TabName + @"PairsNamesToLoad.txt"))
+                    if (File.Exists(EnginePaths.Get(TabName + @"PairsNamesToLoad.txt")))
                     {
-                        File.Delete(@"Engine\" + TabName + @"PairsNamesToLoad.txt");
+                        File.Delete(EnginePaths.Get(TabName + @"PairsNamesToLoad.txt"));
                     }
                 }
-                catch
+                catch (Exception error)
                 {
-                    // ignore
+                    SafeLog(error);
                 }
 
                 // Snapshot under lock: a re-entrant second pass must skip the already-completed
@@ -455,7 +455,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + TabName + @"StandartPairsSettings.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(TabName + @"StandartPairsSettings.txt"), false))
                 {
 
                     writer.WriteLine(Sec1Slippage);
@@ -480,9 +480,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -491,13 +491,13 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         private void LoadStandartSettings()
         {
-            if (!File.Exists(@"Engine\" + TabName + @"StandartPairsSettings.txt"))
+            if (!File.Exists(EnginePaths.Get(TabName + @"StandartPairsSettings.txt")))
             {
                 return;
             }
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + TabName + @"StandartPairsSettings.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(TabName + @"StandartPairsSettings.txt")))
                 {
                     Sec1Slippage = reader.ReadLine().ToDecimal();
                     Sec1Volume = reader.ReadLine().ToDecimal();
@@ -524,9 +524,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     reader.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -734,7 +734,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + TabName + @"PairsNamesToLoad.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(TabName + @"PairsNamesToLoad.txt"), false))
                 {
 
                     for (int i = 0; i < Pairs.Count; i++)
@@ -745,9 +745,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -756,13 +756,13 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         private void LoadPairs()
         {
-            if (!File.Exists(@"Engine\" + TabName + @"PairsNamesToLoad.txt"))
+            if (!File.Exists(EnginePaths.Get(TabName + @"PairsNamesToLoad.txt")))
             {
                 return;
             }
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + TabName + @"PairsNamesToLoad.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(TabName + @"PairsNamesToLoad.txt")))
                 {
                     while (reader.EndOfStream == false)
                     {
@@ -2419,6 +2419,19 @@ namespace OsEngine.OsTrader.Panels.Tab
             }
         }
 
+        // Teardown catch handlers stay non-throwing. A failing log pipeline is swallowed here.
+        private void SafeLog(Exception error)
+        {
+            try
+            {
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+            catch (Exception logError)
+            {
+                System.Diagnostics.Debug.WriteLine(error + " | log delivery failed: " + logError);
+            }
+        }
+
         /// <summary>
         /// New log message event
         /// </summary>
@@ -2479,13 +2492,13 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         private void Load()
         {
-            if (!File.Exists(@"Engine\" + Name + @"PairsSettings.txt"))
+            if (!File.Exists(EnginePaths.Get(Name + @"PairsSettings.txt")))
             {
                 return;
             }
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + Name + @"PairsSettings.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(Name + @"PairsSettings.txt")))
                 {
                     PairNum = Convert.ToInt32(reader.ReadLine());
 
@@ -2510,9 +2523,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     reader.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -2529,7 +2542,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + Name + @"PairsSettings.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(Name + @"PairsSettings.txt"), false))
                 {
                     writer.WriteLine(PairNum);
 
@@ -2554,9 +2567,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -2575,14 +2588,14 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             try
             {
-                if (File.Exists(@"Engine\" + Name + @"PairsSettings.txt"))
+                if (File.Exists(EnginePaths.Get(Name + @"PairsSettings.txt")))
                 {
-                    File.Delete(@"Engine\" + Name + @"PairsSettings.txt");
+                    File.Delete(EnginePaths.Get(Name + @"PairsSettings.txt"));
                 }
             }
-            catch
+            catch (Exception error)
             {
-                // ignore
+                SafeLog(error);
             }
 
 
@@ -3577,6 +3590,19 @@ namespace OsEngine.OsTrader.Panels.Tab
             else if (type == LogMessageType.Error)
             {
                 ServerMaster.SendNewLogMessage(message, LogMessageType.Error);
+            }
+        }
+
+        // Teardown catch handlers stay non-throwing. A failing log pipeline is swallowed here.
+        private void SafeLog(Exception error)
+        {
+            try
+            {
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+            catch (Exception logError)
+            {
+                System.Diagnostics.Debug.WriteLine(error + " | log delivery failed: " + logError);
             }
         }
 

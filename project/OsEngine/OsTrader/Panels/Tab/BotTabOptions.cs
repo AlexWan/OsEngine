@@ -134,8 +134,8 @@ namespace OsEngine.OsTrader.Panels.Tab
 
         #region Settings
 
-        private string SettingsFilePath => $@"Engine\{TabName}\OptionsSettings.txt";
-        private string SettingsFolderPath => $@"Engine\{TabName}";
+        private string SettingsFilePath => EnginePaths.Get($@"{TabName}\OptionsSettings.txt");
+        private string SettingsFolderPath => EnginePaths.Get(TabName);
 
         private void SaveSettings()
         {

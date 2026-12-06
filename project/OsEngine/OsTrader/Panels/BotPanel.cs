@@ -270,9 +270,9 @@ namespace OsEngine.OsTrader.Panels
                         ParamGuiSettings.LogMessageEvent -= SendNewLogMessage;
                         ParamGuiSettings = null;
 
-                        if (File.Exists(@"Engine\" + NameStrategyUniq + @"Parametrs.txt"))
+                        if (File.Exists(EnginePaths.Get(NameStrategyUniq + @"Parametrs.txt")))
                         {
-                            File.Delete(@"Engine\" + NameStrategyUniq + @"Parametrs.txt");
+                            File.Delete(EnginePaths.Get(NameStrategyUniq + @"Parametrs.txt"));
                         }
                     }
                 }
@@ -1766,13 +1766,13 @@ position => position.State != PositionStateType.OpeningFail
         /// </summary>
         private void GetValueParameterSaveByUser(IIStrategyParameter parameter)
         {
-            if (!File.Exists(@"Engine\" + NameStrategyUniq + @"Parametrs.txt"))
+            if (!File.Exists(EnginePaths.Get(NameStrategyUniq + @"Parametrs.txt")))
             {
                 return;
             }
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + NameStrategyUniq + @"Parametrs.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(NameStrategyUniq + @"Parametrs.txt")))
                 {
                     while (!reader.EndOfStream)
                     {
@@ -1837,7 +1837,7 @@ position => position.State != PositionStateType.OpeningFail
             }
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\" + NameStrategyUniq + @"Parametrs.txt", false)
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(NameStrategyUniq + @"Parametrs.txt"), false)
                     )
                 {
                     for (int i = 0; i < Parameters.Count; i++)
