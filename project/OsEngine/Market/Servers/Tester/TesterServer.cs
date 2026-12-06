@@ -295,6 +295,13 @@ namespace OsEngine.Market.Servers.Tester
             {
                 SendLogMessage(OsLocalization.ConvertToLocString("Eng:Failed to read Tester settings_Ru:Не удалось прочитать настройки тестера_") + ". Path: " + EngineConfigPath("TestServer.txt") + " " + error.Message, LogMessageType.Error);
             }
+
+            // A persisted empty set name reads back as ''; null keeps the startup reload trigger honest.
+            // Only Set is identified by the name; the empty name must not disarm the Folder start load.
+            if (_sourceDataType == TesterSourceDataType.Set && _activeSet == string.Empty)
+            {
+                _activeSet = null;
+            }
         }
 
         public void Save()
@@ -4772,6 +4779,8 @@ namespace OsEngine.Market.Servers.Tester
             {
                 if (string.IsNullOrWhiteSpace(_activeSet))
                 {
+                    // An unselected set is an incomplete configuration, so this reports System not Error.
+                    SendLogMessage(OsLocalization.ConvertToLocString("Eng:Tester data set is not selected. Select a set in Tester settings_Ru:Набор данных Тестера не выбран. Выберите набор в настройках Тестера_"), LogMessageType.System);
                     return;
                 }
 
