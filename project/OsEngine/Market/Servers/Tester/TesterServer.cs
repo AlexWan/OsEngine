@@ -7041,6 +7041,15 @@ namespace OsEngine.Market.Servers.Tester
 
         private Candle _lastCandle;
 
+        // Candle file lines read since the reader opened, rejected and null lines included
+        private long _candleLineNo;
+
+        // Blank candle lines rejected; not reset in Clear, the anti-flood scheme continues across runs
+        private long _rejectedBlankCandleLines;
+
+        // Rejections since the reader opened, drives the anti-flood log scheme
+        private int _rejectedBlankCandleLinesFromOpen;
+
         public Candle LastCandle
         {
             get { return _lastCandle; }
@@ -7055,6 +7064,8 @@ namespace OsEngine.Market.Servers.Tester
             if (_reader == null)
             {
                 _reader = new StreamReader(FileAddress);
+                _candleLineNo = 0;
+                _rejectedBlankCandleLinesFromOpen = 0;
             }
 
             if (DataExhausted)
@@ -7139,14 +7150,21 @@ namespace OsEngine.Market.Servers.Tester
             while (LastCandle == null ||
                 LastCandle.TimeStart < now)
             {
-                // The file ended ahead of the period: ReadLine returns null.
-                // Data exhausted is a state, not a crash: the flag stops the run via LoadNextData
                 string nextRow = _reader.ReadLine();
+                _candleLineNo++;
 
-                if (string.IsNullOrEmpty(nextRow))
+                // Null first: IsNullOrWhiteSpace(null) is true, blank-first would spin on continue past EOF
+                if (nextRow == null)
                 {
+                    // EOF ahead of the period is the data boundary, not bad data: end the run without a reject log
                     MarkDataExhausted();
                     return;
+                }
+
+                if (string.IsNullOrWhiteSpace(nextRow))
+                {
+                    RejectBlankCandleLine();
+                    continue;
                 }
 
                 LastCandle = new Candle();
@@ -7211,6 +7229,18 @@ namespace OsEngine.Market.Servers.Tester
                     NewCandleEvent(LastCandle, Security.Name, TimeFrameSpan);
                 }
 
+            }
+        }
+
+        private void RejectBlankCandleLine()
+        {
+            _rejectedBlankCandleLines++;
+            _rejectedBlankCandleLinesFromOpen++;
+
+            if (_rejectedBlankCandleLinesFromOpen <= 10 || _rejectedBlankCandleLinesFromOpen % 100 == 0)
+            {
+                SendLogMessage(OsLocalization.ConvertToLocString("Eng:Empty or whitespace line in candle file. The line is rejected_Ru:Пустая или пробельная строка в свечном файле. Строка отклонена_")
+                    + " " + FileAddress + ":" + _candleLineNo);
             }
         }
 
