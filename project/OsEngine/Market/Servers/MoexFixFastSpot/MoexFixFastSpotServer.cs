@@ -774,19 +774,24 @@ namespace OsEngine.Market.Servers.MoexFixFastSpot
             }
         }
 
+        // EnginePaths.Get has no trailing separator, so the file name must be combined, not concatenated.
+        private static string GetSecuritiesDbPath()
+        {
+            string dir = EnginePaths.Get("DataBases");
+
+            if (Directory.Exists(dir) == false)
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            return Path.Combine(dir, "MoexFixFastSpotSecurities.db");
+        }
+
         private void LoadSecuritiesFromFile()
         {
             try
             {
-                string dir = Directory.GetCurrentDirectory();
-                dir += "\\Engine\\DataBases\\";
-
-                if (Directory.Exists(dir) == false)
-                {
-                    Directory.CreateDirectory(dir);
-                }
-
-                dir += "MoexFixFastSpotSecurities.db";
+                string dir = GetSecuritiesDbPath();
 
                 if (File.Exists(dir) == false)
                 {
@@ -849,15 +854,7 @@ namespace OsEngine.Market.Servers.MoexFixFastSpot
         {
             try
             {
-                string dir = Directory.GetCurrentDirectory();
-                dir += "\\Engine\\DataBases\\";
-
-                if (Directory.Exists(dir) == false)
-                {
-                    Directory.CreateDirectory(dir);
-                }
-
-                dir += "MoexFixFastSpotSecurities.db";
+                string dir = GetSecuritiesDbPath();
 
                 using (LiteDatabase db = new LiteDatabase(dir))
                 {
