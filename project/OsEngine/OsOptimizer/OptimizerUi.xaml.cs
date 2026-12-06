@@ -629,17 +629,16 @@ namespace OsEngine.OsOptimizer
 
             lock (_testEndEventLocker)
             {
-                if (_lastTestEndEventTime.AddSeconds(3) > DateTime.Now)
-                {
-                    return;
-                }
-
-                _lastTestEndEventTime = DateTime.Now;
                 _reports = reports;
                 RepaintResults();
-                ShowResultDialog();
                 _testIsEnd = true;
 
+                // Only the result dialog is throttled: every terminal event must apply reports and end state.
+                if (_lastTestEndEventTime.AddSeconds(3) <= DateTime.Now)
+                {
+                    _lastTestEndEventTime = DateTime.Now;
+                    ShowResultDialog();
+                }
             }
         }
 
