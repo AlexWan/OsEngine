@@ -554,7 +554,7 @@ namespace OsEngine.Robots
         public static bool NeedToReloadOptimizerBots = true; // Renamed for clarity
         private static List<string> _optimizerBotsWithParam = new List<string>();
         private static readonly object _optimizerBotsLocker = new object();
-        private const string OptimizerBotsFileName = "Engine\\OptimizerBots.txt";
+        private static readonly string OptimizerBotsFileName = EnginePaths.Get("OptimizerBots.txt");
 
 
         private static void LoadOptimizerBotsNamesFromFile()
