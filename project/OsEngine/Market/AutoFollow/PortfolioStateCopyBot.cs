@@ -86,7 +86,7 @@ namespace OsEngine.Market.AutoFollow
         {
             try
             {
-                if (!File.Exists(@"Engine\" + NameStrategyUniq + "-IgnoredPos.txt"))
+                if (!File.Exists(EnginePaths.Get(NameStrategyUniq + "-IgnoredPos.txt")))
                 {
                     CreateTable();
 
@@ -99,12 +99,12 @@ namespace OsEngine.Market.AutoFollow
 
                     allPos = allPos.TrimEnd('%');
 
-                    File.WriteAllText(@"Engine\" + NameStrategyUniq + "-IgnoredPos.txt", allPos);
+                    File.WriteAllText(EnginePaths.Get(NameStrategyUniq + "-IgnoredPos.txt"), allPos);
 
                     return;
                 }
 
-                _defaultIgnoredSec = File.ReadAllText(@"Engine\" + NameStrategyUniq + @"-IgnoredPos.txt").Split('%').ToList();
+                _defaultIgnoredSec = File.ReadAllText(EnginePaths.Get(NameStrategyUniq + "-IgnoredPos.txt")).Split('%').ToList();
 
                 CreateTable();
             }
@@ -116,9 +116,9 @@ namespace OsEngine.Market.AutoFollow
 
         private void DeleteBotEvent()
         {
-            if (File.Exists(@"Engine\" + NameStrategyUniq + "-IgnoredPos.txt"))
+            if (File.Exists(EnginePaths.Get(NameStrategyUniq + "-IgnoredPos.txt")))
             {
-                File.Delete(@"Engine\" + NameStrategyUniq + "-IgnoredPos.txt");
+                File.Delete(EnginePaths.Get(NameStrategyUniq + "-IgnoredPos.txt"));
             }
 
             if (_grid != null)
@@ -310,7 +310,7 @@ namespace OsEngine.Market.AutoFollow
 
                     allPos = allPos.TrimEnd('%');
 
-                    File.WriteAllText(@"Engine\" + NameStrategyUniq + "-IgnoredPos.txt", allPos);
+                    File.WriteAllText(EnginePaths.Get(NameStrategyUniq + "-IgnoredPos.txt"), allPos);
                 }
             }
             catch (Exception ex)
