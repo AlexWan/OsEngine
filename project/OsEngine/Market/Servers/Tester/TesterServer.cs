@@ -6931,7 +6931,37 @@ namespace OsEngine.Market.Servers.Tester
 
         public void SendLogMessage(string message, LogMessageType type)
         {
-            LogMessageEvent?.Invoke(message, type);
+            try
+            {
+                LogMessageEvent?.Invoke(message, type);
+            }
+            catch (Exception error)
+            {
+                ReportLogSubscriberFailure(error);
+            }
+        }
+
+        // One notice per instance: the channel must not flood while a subscriber keeps throwing.
+        private bool _logSubscriberFailureReported;
+
+        private void ReportLogSubscriberFailure(Exception error)
+        {
+            if (_logSubscriberFailureReported)
+            {
+                return;
+            }
+            _logSubscriberFailureReported = true;
+            string notice = OsLocalization.ConvertToLocString("Eng:A log message subscriber failed_Ru:Подписчик сообщений журнала завершился ошибкой_")
+                + " " + error.GetType().Name + " " + error.Message;
+            try
+            {
+                ServerMaster.SendNewLogMessage(notice, LogMessageType.Error);
+            }
+            catch (Exception channelError)
+            {
+                // Trace is the dead-channel sink. The notice already carries the root cause.
+                System.Diagnostics.Trace.WriteLine(notice + " " + channelError.GetType().Name);
+            }
         }
 
         private Log _logMaster;
@@ -8122,7 +8152,37 @@ namespace OsEngine.Market.Servers.Tester
 
         private void SendLogMessage(string message)
         {
-            LogMessageEvent?.Invoke(message);
+            try
+            {
+                LogMessageEvent?.Invoke(message);
+            }
+            catch (Exception error)
+            {
+                ReportLogSubscriberFailure(error);
+            }
+        }
+
+        // One notice per instance: the channel must not flood while a subscriber keeps throwing.
+        private bool _logSubscriberFailureReported;
+
+        private void ReportLogSubscriberFailure(Exception error)
+        {
+            if (_logSubscriberFailureReported)
+            {
+                return;
+            }
+            _logSubscriberFailureReported = true;
+            string notice = OsLocalization.ConvertToLocString("Eng:A log message subscriber failed_Ru:Подписчик сообщений журнала завершился ошибкой_")
+                + " " + error.GetType().Name + " " + error.Message;
+            try
+            {
+                ServerMaster.SendNewLogMessage(notice, LogMessageType.Error);
+            }
+            catch (Exception channelError)
+            {
+                // Trace is the dead-channel sink. The notice already carries the root cause.
+                System.Diagnostics.Trace.WriteLine(notice + " " + channelError.GetType().Name);
+            }
         }
 
         public event Action<string> LogMessageEvent;
