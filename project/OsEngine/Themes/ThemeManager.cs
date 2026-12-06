@@ -85,6 +85,11 @@ namespace OsEngine.Themes
         /// </summary>
         public static string GetThemeDisplayName(string themeId)
         {
+            if (string.IsNullOrWhiteSpace(themeId))
+            {
+                return themeId;
+            }
+
             ResourceDictionary dict = GetThemeDictionary(themeId);
 
             if (dict != null
@@ -447,6 +452,12 @@ namespace OsEngine.Themes
         /// </summary>
         public static ResourceDictionary GetThemeDictionary(string themeId)
         {
+            // Null and whitespace ids must not reach the raw-key cache dictionary
+            if (string.IsNullOrWhiteSpace(themeId))
+            {
+                return LoadDictionary(DefaultTheme);
+            }
+
             lock (_themeDictsLocker)
             {
                 ResourceDictionary dict;
