@@ -877,7 +877,10 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
             string interval = GetInterval(timeFrameBuilder.TimeFrameTimeSpan);
 
             DateTime startTimeData = startTime;
-            DateTime partEndTime = GetPartEndTime(startTimeData, timeFrameBuilder, endTime);
+            // The loop clock is pinned per iteration; a moving UtcNow spins forever on a future endTime
+            DateTime utcNowBound = DateTime.UtcNow;
+            DateTime partEndTime = GetPartEndTime(startTimeData, timeFrameBuilder, endTime, utcNowBound);
+            bool caughtUpWithNow = false;
 
             do
             {
@@ -926,10 +929,14 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
 
                 allCandles.AddRange(candles);
 
-                startTimeData = partEndTime;
-                partEndTime = GetPartEndTime(startTimeData, timeFrameBuilder, endTime);
+                caughtUpWithNow = partEndTime >= utcNowBound;
 
-                if (startTimeData >= endTime || startTimeData >= DateTime.UtcNow)
+                startTimeData = partEndTime;
+                utcNowBound = DateTime.UtcNow;
+                partEndTime = GetPartEndTime(startTimeData, timeFrameBuilder, endTime, utcNowBound);
+
+                // The window reached now or endTime; further requests fetch only the not-yet-formed tail
+                if (startTimeData >= endTime || caughtUpWithNow)
                 {
                     break;
                 }
@@ -939,7 +946,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
             return allCandles;
         }
 
-        private DateTime GetPartEndTime(DateTime startTimeData, TimeFrameBuilder timeFrameBuilder, DateTime endTime)
+        private DateTime GetPartEndTime(DateTime startTimeData, TimeFrameBuilder timeFrameBuilder, DateTime endTime, DateTime utcNow)
         {
             // Out-of-range windows draw undocumented exchange answers, indistinguishable from real data
             DateTime partEndTime = startTimeData.AddMinutes(timeFrameBuilder.TimeFrameTimeSpan.TotalMinutes * 1200);
@@ -949,9 +956,9 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
                 partEndTime = endTime;
             }
 
-            if (partEndTime > DateTime.UtcNow)
+            if (partEndTime > utcNow)
             {
-                partEndTime = DateTime.UtcNow;
+                partEndTime = utcNow;
             }
 
             return partEndTime;
