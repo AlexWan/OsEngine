@@ -483,12 +483,12 @@ namespace OsEngine.OsTrader.SystemAnalyze
         {
             try
             {
-                if (!File.Exists(@"Engine\SystemStress\RamMemorySettings.txt"))
+                if (!File.Exists(EnginePaths.Get(@"SystemStress\RamMemorySettings.txt")))
                 {
                     return;
                 }
 
-                using (StreamReader reader = new StreamReader(@"Engine\SystemStress\RamMemorySettings.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(@"SystemStress\RamMemorySettings.txt")))
                 {
                     _ramCollectDataIsOn = Convert.ToBoolean(reader.ReadLine());
                     Enum.TryParse(reader.ReadLine(), out _ramPeriodSavePoint);
@@ -506,12 +506,12 @@ namespace OsEngine.OsTrader.SystemAnalyze
         {
             try
             {
-                if(Directory.Exists("Engine\\SystemStress") == false)
+                if(Directory.Exists(EnginePaths.Get(@"SystemStress")) == false)
                 {
-                    Directory.CreateDirectory("Engine\\SystemStress");
+                    Directory.CreateDirectory(EnginePaths.Get(@"SystemStress"));
                 }
 
-                using (StreamWriter writer = new StreamWriter(@"Engine\SystemStress\RamMemorySettings.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(@"SystemStress\RamMemorySettings.txt"), false))
                 {
                     writer.WriteLine(_ramCollectDataIsOn);
                     writer.WriteLine(_ramPeriodSavePoint);
@@ -669,12 +669,12 @@ namespace OsEngine.OsTrader.SystemAnalyze
         {
             try
             {
-                if (!File.Exists(@"Engine\SystemStress\CpuMemorySettings.txt"))
+                if (!File.Exists(EnginePaths.Get(@"SystemStress\CpuMemorySettings.txt")))
                 {
                     return;
                 }
 
-                using (StreamReader reader = new StreamReader(@"Engine\SystemStress\CpuMemorySettings.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(@"SystemStress\CpuMemorySettings.txt")))
                 {
                     _cpuCollectDataIsOn = Convert.ToBoolean(reader.ReadLine());
                     Enum.TryParse(reader.ReadLine(), out _cpuPeriodSavePoint);
@@ -692,12 +692,12 @@ namespace OsEngine.OsTrader.SystemAnalyze
         {
             try
             {
-                if (Directory.Exists("Engine\\SystemStress") == false)
+                if (Directory.Exists(EnginePaths.Get(@"SystemStress")) == false)
                 {
-                    Directory.CreateDirectory("Engine\\SystemStress");
+                    Directory.CreateDirectory(EnginePaths.Get(@"SystemStress"));
                 }
 
-                using (StreamWriter writer = new StreamWriter(@"Engine\SystemStress\CpuMemorySettings.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(@"SystemStress\CpuMemorySettings.txt"), false))
                 {
                     writer.WriteLine(_cpuCollectDataIsOn);
                     writer.WriteLine(_cpuPeriodSavePoint);
@@ -855,12 +855,12 @@ namespace OsEngine.OsTrader.SystemAnalyze
         {
             try
             {
-                if (!File.Exists(@"Engine\SystemStress\EcqMemorySettings.txt"))
+                if (!File.Exists(EnginePaths.Get(@"SystemStress\EcqMemorySettings.txt")))
                 {
                     return;
                 }
 
-                using (StreamReader reader = new StreamReader(@"Engine\SystemStress\EcqMemorySettings.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(@"SystemStress\EcqMemorySettings.txt")))
                 {
                     _ecqCollectDataIsOn = Convert.ToBoolean(reader.ReadLine());
                     Enum.TryParse(reader.ReadLine(), out _ecqPeriodSavePoint);
@@ -878,12 +878,12 @@ namespace OsEngine.OsTrader.SystemAnalyze
         {
             try
             {
-                if (Directory.Exists("Engine\\SystemStress") == false)
+                if (Directory.Exists(EnginePaths.Get(@"SystemStress")) == false)
                 {
-                    Directory.CreateDirectory("Engine\\SystemStress");
+                    Directory.CreateDirectory(EnginePaths.Get(@"SystemStress"));
                 }
 
-                using (StreamWriter writer = new StreamWriter(@"Engine\SystemStress\EcqMemorySettings.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(@"SystemStress\EcqMemorySettings.txt"), false))
                 {
                     writer.WriteLine(_ecqCollectDataIsOn);
                     writer.WriteLine(_ecqPeriodSavePoint);
@@ -1052,12 +1052,12 @@ namespace OsEngine.OsTrader.SystemAnalyze
         {
             try
             {
-                if (!File.Exists(@"Engine\SystemStress\MoqMemorySettings.txt"))
+                if (!File.Exists(EnginePaths.Get(@"SystemStress\MoqMemorySettings.txt")))
                 {
                     return;
                 }
 
-                using (StreamReader reader = new StreamReader(@"Engine\SystemStress\MoqMemorySettings.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(@"SystemStress\MoqMemorySettings.txt")))
                 {
                     _moqCollectDataIsOn = Convert.ToBoolean(reader.ReadLine());
                     Enum.TryParse(reader.ReadLine(), out _moqPeriodSavePoint);
@@ -1075,12 +1075,12 @@ namespace OsEngine.OsTrader.SystemAnalyze
         {
             try
             {
-                if (Directory.Exists("Engine\\SystemStress") == false)
+                if (Directory.Exists(EnginePaths.Get(@"SystemStress")) == false)
                 {
-                    Directory.CreateDirectory("Engine\\SystemStress");
+                    Directory.CreateDirectory(EnginePaths.Get(@"SystemStress"));
                 }
 
-                using (StreamWriter writer = new StreamWriter(@"Engine\SystemStress\MoqMemorySettings.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(@"SystemStress\MoqMemorySettings.txt"), false))
                 {
                     writer.WriteLine(_moqCollectDataIsOn);
                     writer.WriteLine(_moqPeriodSavePoint);
