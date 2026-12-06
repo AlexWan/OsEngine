@@ -455,18 +455,16 @@ namespace OsEngine.Market.Servers
 
             try
             {
-                string dir = Directory.GetCurrentDirectory();
-                dir += "\\Engine\\DataBases\\";
+                string dir = EnginePaths.Get(@"DataBases");
 
                 if (Directory.Exists(dir) == false)
                 {
                     Directory.CreateDirectory(dir);
                 }
 
-                dir += _server.ServerNameUnique + "_active_orders.db";
-                dbPath = dir;
+                dbPath = Path.Combine(dir, _server.ServerNameUnique + "_active_orders.db");
 
-                using (LiteDatabase db = new LiteDatabase(dir))
+                using (LiteDatabase db = new LiteDatabase(dbPath))
                 {
                     var collection = db.GetCollection<OrderToSave>("orders");
 
@@ -555,18 +553,16 @@ namespace OsEngine.Market.Servers
 
             try
             {
-                string dir = Directory.GetCurrentDirectory();
-                dir += "\\Engine\\DataBases\\";
+                string dir = EnginePaths.Get(@"DataBases");
 
                 if (Directory.Exists(dir) == false)
                 {
                     Directory.CreateDirectory(dir);
                 }
 
-                dir += _server.ServerNameUnique + "_active_orders.db";
-                dbPath = dir;
+                dbPath = Path.Combine(dir, _server.ServerNameUnique + "_active_orders.db");
 
-                using (LiteDatabase db = new LiteDatabase(dir))
+                using (LiteDatabase db = new LiteDatabase(dbPath))
                 {
                     var collection = db.GetCollection<OrderToSave>("orders");
 
