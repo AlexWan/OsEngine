@@ -944,18 +944,21 @@ namespace OsEngine.Entity
 
                     for (int i = 0; i < OpenOrders.Count; i++)
                     {
-                        if (OpenOrders[i] == null)
+                        // One indexer read per slot. A torn read during a concurrent shrink can return null or throw, and a re-read can see a different slot.
+                        Order openOrder = OpenOrders[i];
+
+                        if (openOrder == null)
                         {
                             continue;
                         }
 
                         // Unexecuted orders report TimeCreate through TimeExecuteFirstTrade and would poison both minimums.
-                        if (!OpenOrders[i].TradesIsComing)
+                        if (!openOrder.TradesIsComing)
                         {
                             continue;
                         }
 
-                        DateTime timeFirstTrade = OpenOrders[i].TimeExecuteFirstTrade;
+                        DateTime timeFirstTrade = openOrder.TimeExecuteFirstTrade;
 
                         if (timeFirstTrade < timeOpenAll)
                         {
