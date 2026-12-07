@@ -925,8 +925,7 @@ namespace OsEngine.Entity
         }
 
         /// <summary>
-        /// Position opening time. The time when the first transaction on our position passed on the exchange
-        /// if the transaction is not open yet, it will return the time to create the position
+        /// Last entry cycle open time by executed trades, position creation time when there are no trades
         /// </summary>
         public DateTime TimeOpen
         {
@@ -937,24 +936,53 @@ namespace OsEngine.Entity
                     return TimeCreate;
                 }
 
-                DateTime timeOpen = DateTime.MaxValue;
-
-                for (int i = 0; i < OpenOrders.Count; i++)
+                try
                 {
-                    if (OpenOrders[i] == null)
+                    DateTime boundary = TimeClose;
+                    DateTime timeOpen = DateTime.MaxValue;
+                    DateTime timeOpenAll = DateTime.MaxValue;
+
+                    for (int i = 0; i < OpenOrders.Count; i++)
                     {
-                        continue;
+                        if (OpenOrders[i] == null)
+                        {
+                            continue;
+                        }
+
+                        // Unexecuted orders report TimeCreate through TimeExecuteFirstTrade and would poison both minimums.
+                        if (!OpenOrders[i].TradesIsComing)
+                        {
+                            continue;
+                        }
+
+                        DateTime timeFirstTrade = OpenOrders[i].TimeExecuteFirstTrade;
+
+                        if (timeFirstTrade < timeOpenAll)
+                        {
+                            timeOpenAll = timeFirstTrade;
+                        }
+
+                        // Trades before the last close belong to an already finished entry cycle.
+                        if (timeFirstTrade >= boundary && timeFirstTrade < timeOpen)
+                        {
+                            timeOpen = timeFirstTrade;
+                        }
                     }
-                    if (OpenOrders[i].TradesIsComing &&
-                        OpenOrders[i].TimeExecuteFirstTrade < timeOpen)
+
+                    if (timeOpen != DateTime.MaxValue)
                     {
-                        timeOpen = OpenOrders[i].TimeExecuteFirstTrade;
+                        return timeOpen;
+                    }
+
+                    if (timeOpenAll != DateTime.MaxValue)
+                    {
+                        return timeOpenAll;
                     }
                 }
-
-                if (timeOpen == DateTime.MaxValue)
+                catch (ArgumentOutOfRangeException error)
                 {
-                    return TimeCreate;
+                    // OpenOrders can shrink during the scan. Degrade to TimeCreate, as with no executed trades.
+                    ServerMaster.SendNewLogMessage("TimeOpen read race on position " + Number + ". " + error.ToString(), OsEngine.Logging.LogMessageType.Error);
                 }
 
                 return TimeCreate;
