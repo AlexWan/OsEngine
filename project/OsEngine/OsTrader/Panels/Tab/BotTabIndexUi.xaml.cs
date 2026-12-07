@@ -551,6 +551,7 @@ namespace OsEngine.OsTrader.Panels.Tab
         {
             try
             {
+                if (e.RowIndex < 0) return;
                 if (e.ColumnIndex == 5)
                 { // connection dialog
                     int index = _sourcesGrid.CurrentCell.RowIndex;
