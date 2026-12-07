@@ -862,6 +862,83 @@ namespace OsEngine.Market.Servers
         }
 
         /// <summary>
+        /// Delete stale orphaned Params.txt temp files from the given folder, return the deleted count.
+        /// The folder parameter is the test seam: callers pass the Engine folder explicitly.
+        /// </summary>
+        /// <param name="folder"> Folder holding the parameter files </param>
+        public static int SweepOrphanedParamTempFiles(string folder)
+        {
+            int deleted = 0;
+            List<string> deletedNames = new List<string>();
+            try
+            {
+                if (Directory.Exists(folder) == false)
+                {
+                    return 0;
+                }
+                foreach (string path in Directory.EnumerateFiles(folder, "*.tmp"))
+                {
+                    string name = Path.GetFileName(path);
+                    if (name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) == false
+                        || name.IndexOf("Params.txt.", StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        continue;
+                    }
+                    // A fresh temp may belong to a live neighbour writer, the ten-minute gate skips it silently
+                    if (DateTime.UtcNow - File.GetLastWriteTimeUtc(path) <= TimeSpan.FromMinutes(10))
+                    {
+                        continue;
+                    }
+                    string baseName = name.Substring(0, name.Length - ".tmp".Length);
+                    int guidDot = baseName.LastIndexOf('.');
+                    if (guidDot > 0 && baseName.Length - guidDot - 1 == 32 && IsLowerHexTail(baseName, guidDot + 1))
+                    {
+                        baseName = baseName.Substring(0, guidDot);
+                    }
+                    string target = Path.Combine(Path.GetDirectoryName(path), baseName);
+                    if (File.Exists(target) == false)
+                    {
+                        // A temp without target may be the only copy of the data, keep it and warn
+                        ServerMaster.SendNewLogMessage(OsLocalization.ConvertToLocString("Eng:Orphaned parameter temp file kept, target is absent_Ru:Осиротевший временный файл параметров оставлен, цель отсутствует_") + " " + name, LogMessageType.Warning);
+                        continue;
+                    }
+                    try
+                    {
+                        File.Delete(path);
+                        deleted++;
+                        deletedNames.Add(name);
+                    }
+                    catch (Exception deleteError) when (deleteError is IOException || deleteError is UnauthorizedAccessException)
+                    {
+                        ServerMaster.SendNewLogMessage(OsLocalization.ConvertToLocString("Eng:Cannot remove orphaned parameter temp file_Ru:Не удалось удалить осиротевший временный файл параметров_") + " " + name, LogMessageType.Warning);
+                    }
+                }
+            }
+            catch (Exception error)
+            {
+                ServerMaster.SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+            if (deleted > 0)
+            {
+                ServerMaster.SendNewLogMessage(string.Format(OsLocalization.ConvertToLocString("Eng:Removed {0} orphaned parameter temp files_Ru:Удалено {0} осиротевших временных файлов параметров_"), deleted) + ": " + string.Join(", ", deletedNames), LogMessageType.System);
+            }
+            return deleted;
+        }
+
+        private static bool IsLowerHexTail(string text, int start)
+        {
+            for (int i = start; i < text.Length; i++)
+            {
+                char c = text[i];
+                if ((c < '0' || c > '9') && (c < 'a' || c > 'f'))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /// <summary>
         /// upload parameter
         /// </summary>
         private IServerParameter LoadParam(IServerParameter param)

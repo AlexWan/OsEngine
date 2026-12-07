@@ -126,6 +126,19 @@ namespace OsEngine
                 DebuggerIsWork = true;
             }
 
+            // A dead network share behind Engine must not hang the UI thread at start
+            Task.Run(() =>
+            {
+                try
+                {
+                    OsEngine.Market.Servers.AServer.SweepOrphanedParamTempFiles(@"Engine");
+                }
+                catch (Exception error)
+                {
+                    ServerMaster.SendNewLogMessage(error.ToString(), OsEngine.Logging.LogMessageType.Error);
+                }
+            });
+
             AlertMessageManager.TextBoxFromStaThread = new TextBox();
 
             ProccesIsWorked = true;
