@@ -33,7 +33,9 @@ namespace OsEngine.Market.ServerEncryption
     {
         #region Constants and state
 
-        private const string StateFilePath = @"Engine\Encryption.txt";
+        private static readonly string EngineDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Engine");
+
+        private static readonly string StateFilePath = Path.Combine(EngineDir, "Encryption.txt");
 
         private const string EncPrefix = "ENC1:";
 
@@ -577,14 +579,12 @@ namespace OsEngine.Market.ServerEncryption
 
             try
             {
-                string engineDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Engine");
-
-                if (Directory.Exists(engineDir) == false)
+                if (Directory.Exists(EngineDir) == false)
                 {
                     return true;
                 }
 
-                string[] files = Directory.GetFiles(engineDir, "*Params.txt");
+                string[] files = Directory.GetFiles(EngineDir, "*Params.txt");
 
                 for (int i = 0; i < files.Length; i++)
                 {
@@ -600,7 +600,7 @@ namespace OsEngine.Market.ServerEncryption
                 }
 
                 // ключ MCP API хранится в отдельном файле своего формата - обрабатываем в том же проходе
-                string mcpSettingsPath = Path.Combine(engineDir, "McpSettings.txt");
+                string mcpSettingsPath = Path.Combine(EngineDir, "McpSettings.txt");
 
                 if (File.Exists(mcpSettingsPath))
                 {
