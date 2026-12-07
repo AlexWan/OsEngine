@@ -57,19 +57,19 @@ namespace OsEngine.Market.AutoFollow
 
         private void LoadCopyTraders()
         {
-            if(Directory.Exists(@"Engine\CopyTrader\") == false)
+            if(Directory.Exists(EnginePaths.Get(@"CopyTrader")) == false)
             {
-                Directory.CreateDirectory(@"Engine\CopyTrader\");
+                Directory.CreateDirectory(EnginePaths.Get(@"CopyTrader"));
 
             }
 
-            if (!File.Exists(@"Engine\CopyTrader\" + @"CopyTradersHub.txt"))
+            if (!File.Exists(EnginePaths.Get(@"CopyTrader\CopyTradersHub.txt")))
             {
                 return;
             }
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\CopyTrader\" + @"CopyTradersHub.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(@"CopyTrader\CopyTradersHub.txt")))
                 {
                     while (reader.EndOfStream == false)
                     {
@@ -103,7 +103,7 @@ namespace OsEngine.Market.AutoFollow
         {
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\CopyTrader\" + @"CopyTradersHub.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(@"CopyTrader\CopyTradersHub.txt"), false))
                 {
                     for (int i = 0; i < CopyTraders.Count; i++)
                     {
