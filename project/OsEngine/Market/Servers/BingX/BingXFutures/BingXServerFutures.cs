@@ -774,8 +774,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
                         responseMessage = client.Execute(request);
                     }
 
-                    
-// bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
+                    // bug-0749: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
                     if (responseMessage.ResponseStatus != ResponseStatus.Completed || responseMessage.ErrorException != null)
                     {
                         SendLogMessage("RequestCandleHistory error. Url: " + requestUri + ". ResponseStatus: "
@@ -813,8 +812,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
                             ResponseFuturesBingX<CandlestickChartDataFutures> response =
                                 JsonConvert.DeserializeAnonymousType(responseMessage.Content, new ResponseFuturesBingX<CandlestickChartDataFutures>());
 
-                            
-// Code "0" is data at any count: a narrow window legitimately holds one candle
+                            // Code "0" is data at any count: a narrow window legitimately holds one candle
                             if (response.code == "0")
                             {
                                 return ConvertCandles(response.data);
@@ -833,7 +831,6 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
                     else
                     {
                         // Numeric status is logged because enum names hide 429 and 418 from the measurement.
-                        
                         SendLogMessage($"RequestCandleHistory> Http State Code: {responseMessage.StatusCode} ({(int)responseMessage.StatusCode}) - {responseMessage.Content}", LogMessageType.Error);
                     }
 
