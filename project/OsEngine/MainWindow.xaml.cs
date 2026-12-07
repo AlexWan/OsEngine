@@ -1053,7 +1053,7 @@ namespace OsEngine
 
             // новый процесс стартует ДО TerminateNow(): старый убивает себя последним
             Process process = new Process();
-            process.StartInfo.FileName = Directory.GetCurrentDirectory() + "\\OsEngine.exe";
+            process.StartInfo.FileName = Path.Combine(EnginePaths.Root, "OsEngine.exe");
             process.StartInfo.Arguments = " -error " + message;
 
             bool started;
@@ -1252,7 +1252,7 @@ namespace OsEngine
         {
             try
             {
-                string myProgramPath = Directory.GetCurrentDirectory() + "\\OsEngine.exe";
+                string myProgramPath = Path.Combine(EnginePaths.Root, "OsEngine.exe");
                 int myId = Process.GetCurrentProcess().Id;
 
                 // После рестарта старый процесс убивается немедленно — ждём его исчезновения (<=3 с).
