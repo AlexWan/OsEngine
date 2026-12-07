@@ -785,8 +785,10 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
                     }
 
                     // A 100410 body can arrive without data, so the code check runs before any parsing.
+                    // BingX sends the code unquoted on quote/klines and quoted elsewhere: accept both forms.
                     if (responseMessage.StatusCode == HttpStatusCode.OK && responseMessage.Content != null
-                        && responseMessage.Content.Contains("\"code\":\"100410\""))
+                        && (responseMessage.Content.Contains("\"code\":100410,") || responseMessage.Content.Contains("\"code\":100410}")
+                            || responseMessage.Content.Contains("\"code\":\"100410\"")))
                     {
                         if (attempt < retryDelaysMs.Length)
                         {
