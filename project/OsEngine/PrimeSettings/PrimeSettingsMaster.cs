@@ -5,6 +5,9 @@
 
 using System;
 using System.IO;
+using OsEngine.Language;
+using OsEngine.Logging;
+using OsEngine.Market;
 
 namespace OsEngine.PrimeSettings
 {
@@ -145,7 +148,7 @@ namespace OsEngine.PrimeSettings
         {
             try
             {
-                using (StreamWriter writer = new StreamWriter(@"Engine\PrimeSettings.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(@"PrimeSettings.txt"), false))
                 {
                     writer.WriteLine(_transactionBeepIsActive);
                     writer.WriteLine(_errorLogBeepIsActive);
@@ -158,9 +161,10 @@ namespace OsEngine.PrimeSettings
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                SafeLog(OsLocalization.ConvertToLocString("Eng:Prime settings were not saved_Ru:Прикладные настройки не сохранены_")
+                    + " " + error.GetType().Name + " " + error.Message);
             }
 
             try
@@ -178,13 +182,13 @@ namespace OsEngine.PrimeSettings
         private static void Load()
         {
             _isLoad = true;
-            if (!File.Exists(@"Engine\PrimeSettings.txt"))
+            if (!File.Exists(EnginePaths.Get(@"PrimeSettings.txt")))
             {
                 return;
             }
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\PrimeSettings.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(@"PrimeSettings.txt")))
                 {
                     _transactionBeepIsActive = Convert.ToBoolean(reader.ReadLine());
                     _errorLogBeepIsActive = Convert.ToBoolean(reader.ReadLine());
@@ -210,6 +214,18 @@ namespace OsEngine.PrimeSettings
             {
                 _reportCriticalErrors = true;
                 // ignore
+            }
+        }
+
+        private static void SafeLog(string message)
+        {
+            try
+            {
+                ServerMaster.SendNewLogMessage(message, LogMessageType.System);
+            }
+            catch
+            {
+                // A logger failure must not cause a secondary crash
             }
         }
     }
