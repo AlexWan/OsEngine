@@ -577,12 +577,14 @@ namespace OsEngine.Market.ServerEncryption
 
             try
             {
-                if (Directory.Exists(@"Engine") == false)
+                string engineDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Engine");
+
+                if (Directory.Exists(engineDir) == false)
                 {
                     return true;
                 }
 
-                string[] files = Directory.GetFiles(@"Engine", "*Params.txt");
+                string[] files = Directory.GetFiles(engineDir, "*Params.txt");
 
                 for (int i = 0; i < files.Length; i++)
                 {
@@ -598,7 +600,7 @@ namespace OsEngine.Market.ServerEncryption
                 }
 
                 // ключ MCP API хранится в отдельном файле своего формата - обрабатываем в том же проходе
-                string mcpSettingsPath = @"Engine\McpSettings.txt";
+                string mcpSettingsPath = Path.Combine(engineDir, "McpSettings.txt");
 
                 if (File.Exists(mcpSettingsPath))
                 {

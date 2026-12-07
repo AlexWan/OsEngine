@@ -171,6 +171,8 @@ namespace OsEngine.MCP
 
         private static bool _isLoad;
 
+        private static readonly string SettingsFilePath = EnginePaths.Get(@"McpSettings.txt");
+
         public static void Save()
         {
             try
@@ -182,10 +184,7 @@ namespace OsEngine.MCP
                     return;
                 }
 
-                if (!Directory.Exists("Engine"))
-                {
-                    Directory.CreateDirectory("Engine");
-                }
+                Directory.CreateDirectory(Path.GetDirectoryName(SettingsFilePath));
 
                 string keyToSave = _apiKey;
 
@@ -195,7 +194,7 @@ namespace OsEngine.MCP
                     keyToSave = ServerEncryptionMaster.Encrypt(_apiKey);
                 }
 
-                using (StreamWriter writer = new StreamWriter(@"Engine\McpSettings.txt", false))
+                using (StreamWriter writer = new StreamWriter(SettingsFilePath, false))
                 {
                     writer.WriteLine(_port);
                     writer.WriteLine(keyToSave);
@@ -205,9 +204,9 @@ namespace OsEngine.MCP
                     writer.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore
+                ServerMaster.SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -215,7 +214,7 @@ namespace OsEngine.MCP
         {
             _isLoad = true;
 
-            if (!File.Exists(@"Engine\McpSettings.txt"))
+            if (!File.Exists(SettingsFilePath))
             {
                 Save();
                 return;
@@ -223,7 +222,7 @@ namespace OsEngine.MCP
 
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\McpSettings.txt"))
+                using (StreamReader reader = new StreamReader(SettingsFilePath))
                 {
                     string portLine = reader.ReadLine();
                     if (int.TryParse(portLine, out int port))
@@ -276,9 +275,9 @@ namespace OsEngine.MCP
                     reader.Close();
                 }
             }
-            catch (Exception)
+            catch (Exception error)
             {
-                // ignore, use defaults
+                ServerMaster.SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -295,12 +294,12 @@ namespace OsEngine.MCP
                     return;
                 }
 
-                if (!File.Exists(@"Engine\McpSettings.txt"))
+                if (!File.Exists(SettingsFilePath))
                 {
                     return;
                 }
 
-                using (StreamReader reader = new StreamReader(@"Engine\McpSettings.txt"))
+                using (StreamReader reader = new StreamReader(SettingsFilePath))
                 {
                     reader.ReadLine();
 
