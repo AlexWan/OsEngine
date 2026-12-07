@@ -2474,6 +2474,8 @@ namespace OsEngine.Market.Servers
         public void ReloadSecurities()
         {
             GetSecuritiesSerialized(false);
+            // Full blocking gen2 collect: without a natural gen2 trigger the reloaded payloads stay committed and working set plateaus.
+            GC.Collect(2, GCCollectionMode.Forced, true, true);
         }
 
         /// <summary>
