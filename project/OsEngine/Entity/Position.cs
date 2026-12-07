@@ -925,7 +925,7 @@ namespace OsEngine.Entity
         }
 
         /// <summary>
-        /// Last entry cycle open time by executed trades, position creation time when there are no trades
+        /// Opening time of the current entry cycle by executed trades, creation time when there are no trades
         /// </summary>
         public DateTime TimeOpen
         {
@@ -944,7 +944,7 @@ namespace OsEngine.Entity
 
                     for (int i = 0; i < OpenOrders.Count; i++)
                     {
-                        // One indexer read per slot. A torn read during a concurrent shrink can return null or throw, and a re-read can see a different slot.
+                        // One indexer read per slot. A torn read under a concurrent shrink can return null or throw.
                         Order openOrder = OpenOrders[i];
 
                         if (openOrder == null)
