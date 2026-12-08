@@ -1185,6 +1185,18 @@ namespace OsEngine.Market.Servers.Optimizer
                 // ticks ver.2 / тики 2 вар: 20151006,040529,3010,5,Buy/Sell/Unknown
 
                 string str = reader.ReadLine();
+
+                // The shared parser returns silently on blank rows, so the loader owns rejection of empty files.
+                if (string.IsNullOrWhiteSpace(str))
+                {
+                    reader.Close();
+                    security.RemoveAt(security.Count - 1);
+                    SendLogMessage(OsLocalization.ConvertToLocString(
+                        "Eng:The tick file is rejected. The first line is empty. The security is not loaded_Ru:Тиковый файл отклонён. Первая строка пуста. Бумага не загружена_")
+                        + " " + files[i], LogMessageType.Error);
+                    continue;
+                }
+
                 string lastString2 = str;
 
                 try
