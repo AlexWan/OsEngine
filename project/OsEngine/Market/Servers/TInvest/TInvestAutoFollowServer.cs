@@ -231,6 +231,22 @@ namespace OsEngine.Market.Servers.TInvest
                     _lastMdTimeBySecurity.Clear();
                 }
 
+                lock (_portfoliosLocker)
+                {
+                    _deadStrategyTombstones.Clear();
+                }
+
+                lock (_restBackoffLocker)
+                {
+                    _restPollingBackoffUntilUtc = DateTime.MinValue;
+                    _restBackoffStep = TimeSpan.FromSeconds(60);
+                }
+
+                lock (_sendBackoffLocker)
+                {
+                    _sendBackoffUntilUtc = DateTime.MinValue;
+                }
+
                 _isFirstPositionsLoad = true;
 
                 if (ServerStatus != ServerConnectStatus.Disconnect)
@@ -427,6 +443,31 @@ namespace OsEngine.Market.Servers.TInvest
         private Dictionary<string, bool> _shortEnabledByNameId = new Dictionary<string, bool>();
 
         private readonly object _shortFlagsLocker = new object();
+
+        // стратегии, по которым брокер ответил «не найдена» (404 по спецификации
+        // autofollow.yml или 422 STRATEGY_NOT_FOUND_BY_ID в живых ответах):
+        // исключаем из опроса, пока GetStrategies снова не подтвердит, что
+        // стратегия жива. Без этого опрос мёртвой стратегии спамит ошибками
+        // каждый цикл, а её ордера вечно висят в Active у роботов
+        private HashSet<string> _deadStrategyTombstones = new HashSet<string>();
+
+        // backoff REST-опросов при 429 (троттлинг шлюза, в спецификации
+        // задокументирован только для POST): пока активен, потоки опроса спят —
+        // даём лимиту брокера восстановиться, иначе под 429 не проходят
+        // ни позиции, ни список стратегий
+        private DateTime _restPollingBackoffUntilUtc = DateTime.MinValue;
+
+        private TimeSpan _restBackoffStep = TimeSpan.FromSeconds(60);
+
+        private static readonly TimeSpan _restBackoffMax = TimeSpan.FromMinutes(5);
+
+        private readonly object _restBackoffLocker = new object();
+
+        // backoff отправителя сигналов при 429 на POST
+        // (документированный лимит: 1 сигнал в 15 секунд)
+        private DateTime _sendBackoffUntilUtc = DateTime.MinValue;
+
+        private readonly object _sendBackoffLocker = new object();
 
         #endregion
 
@@ -800,6 +841,13 @@ namespace OsEngine.Market.Servers.TInvest
                 return false;
             }
 
+            // список стратегий получен — лимит брокера восстановился,
+            // сбрасываем нарастание backoff опросов
+            lock (_restBackoffLocker)
+            {
+                _restBackoffStep = TimeSpan.FromSeconds(60);
+            }
+
             HashSet<string> aliveStrategies = new HashSet<string>();
 
             for (int i = 0; i < strategies.Count; i++)
@@ -823,6 +871,35 @@ namespace OsEngine.Market.Servers.TInvest
                     }
 
                     aliveStrategies.Add(strategies[i].strategyId);
+                }
+            }
+
+            // стратегия снова в списке живых у брокера — снимаем томбстоун,
+            // она вернётся в опрос со следующего раунда
+            List<string> revivedStrategies = null;
+
+            lock (_portfoliosLocker)
+            {
+                foreach (string strategyId in aliveStrategies)
+                {
+                    if (_deadStrategyTombstones.Remove(strategyId))
+                    {
+                        if (revivedStrategies == null)
+                        {
+                            revivedStrategies = new List<string>();
+                        }
+
+                        revivedStrategies.Add(strategyId);
+                    }
+                }
+            }
+
+            if (revivedStrategies != null)
+            {
+                for (int i = 0; i < revivedStrategies.Count; i++)
+                {
+                    SendLogMessage("Autofollow. Strategy is alive again. Returned to polling " + revivedStrategies[i],
+                        LogMessageType.System);
                 }
             }
 
@@ -935,6 +1012,57 @@ namespace OsEngine.Market.Servers.TInvest
             }
         }
 
+        private void MarkStrategyAsDead(string strategyId, string reason)
+        {
+            if (string.IsNullOrEmpty(strategyId))
+            {
+                return;
+            }
+
+            bool isNew;
+
+            lock (_portfoliosLocker)
+            {
+                isNew = _deadStrategyTombstones.Add(strategyId);
+            }
+
+            if (isNew == false)
+            {
+                return;
+            }
+
+            SendLogMessage("Autofollow. Strategy not found by broker. Excluded from polling " + strategyId
+                + ". " + reason, LogMessageType.System);
+
+            // её сигналы больше не придут в опросе — снимаем ордера сами,
+            // как при удалении стратегии в UpdateStrategies
+            HashSet<string> aliveStrategies = new HashSet<string>();
+
+            lock (_portfoliosLocker)
+            {
+                for (int i = 0; i < _myPortfolios.Count; i++)
+                {
+                    string number = _myPortfolios[i].Number;
+
+                    if (number != strategyId
+                        && _deadStrategyTombstones.Contains(number) == false)
+                    {
+                        aliveStrategies.Add(number);
+                    }
+                }
+            }
+
+            CancelOrdersOfDeadStrategies(aliveStrategies);
+        }
+
+        private bool IsStrategyTombstoned(string strategyId)
+        {
+            lock (_portfoliosLocker)
+            {
+                return _deadStrategyTombstones.Contains(strategyId);
+            }
+        }
+
         private bool UpdatePortfolioPositions()
         {
             bool updated = false;
@@ -950,6 +1078,12 @@ namespace OsEngine.Market.Servers.TInvest
             for (int i = 0; i < portfolios.Count; i++)
             {
                 Portfolio portfolio = portfolios[i];
+
+                if (IsStrategyTombstoned(portfolio.Number))
+                {
+                    // мёртвая стратегия — не опрашиваем до подтверждения от GetStrategies
+                    continue;
+                }
 
                 AfPortfolioPositionResponse data = GetPortfolioPosition(portfolio.Number);
 
@@ -2255,6 +2389,13 @@ namespace OsEngine.Market.Servers.TInvest
                         continue;
                     }
 
+                    if (IsRestPollingPaused())
+                    {
+                        // брокер режет запросы (429) — опрос на паузе
+                        Thread.Sleep(1000);
+                        continue;
+                    }
+
                     GetPortfolios();
 
                     Thread.Sleep(30000);
@@ -2283,9 +2424,33 @@ namespace OsEngine.Market.Servers.TInvest
                         continue;
                     }
 
+                    if (IsRestPollingPaused())
+                    {
+                        // брокер режет запросы (429) — опрос на паузе
+                        Thread.Sleep(1000);
+                        continue;
+                    }
+
                     UpdateSignals();
 
-                    Thread.Sleep(3000);
+                    // каждая стратегия — 2 запроса за раунд (signals + stop-signals):
+                    // при большом числе стратегий растягиваем интервал, иначе суммарный
+                    // поток упирается в недокументированный лимит шлюза (429).
+                    // 1–3 стратегии — 3 сек, N > 3 — N сек (6 стратегий = 120 запр/мин)
+                    int intervalSec = 3;
+                    int strategyCount;
+
+                    lock (_portfoliosLocker)
+                    {
+                        strategyCount = _myPortfolios.Count;
+                    }
+
+                    if (strategyCount > intervalSec)
+                    {
+                        intervalSec = strategyCount;
+                    }
+
+                    Thread.Sleep(intervalSec * 1000);
                 }
                 catch (Exception ex)
                 {
@@ -2321,6 +2486,12 @@ namespace OsEngine.Market.Servers.TInvest
             {
                 string strategyId = portfolios[i].Number;
                 bool success = true;
+
+                if (IsStrategyTombstoned(strategyId))
+                {
+                    // мёртвая стратегия — не опрашиваем до подтверждения от GetStrategies
+                    continue;
+                }
 
                 List<AfSignal> signals = GetSignals(strategyId);
 
@@ -3135,6 +3306,13 @@ namespace OsEngine.Market.Servers.TInvest
                 {
                     if (IsRetryablePostError(postError))
                     {
+                        if (postError != null
+                            && postError.Contains("HTTP 429"))
+                        {
+                            // лимит создания сигналов брокера — приостанавливаем отправителя
+                            ArmSendBackoff();
+                        }
+
                         // транзитная ошибка брокера — кладём обратно в очередь,
                         // повтор через RateGate (подробность уже в логе из PostSignal)
                         SendLogMessage("Autofollow. Error posting signal. Retry later. "
@@ -3298,6 +3476,13 @@ namespace OsEngine.Market.Servers.TInvest
                     if (ServerStatus != ServerConnectStatus.Connect
                         || _httpClient == null)
                     {
+                        Thread.Sleep(1000);
+                        continue;
+                    }
+
+                    if (IsSendPaused())
+                    {
+                        // брокер резал создание сигналов (429) — отправка на паузе
                         Thread.Sleep(1000);
                         continue;
                     }
@@ -3589,6 +3774,13 @@ namespace OsEngine.Market.Servers.TInvest
             {
                 if (IsRetryablePostError(postError))
                 {
+                    if (postError != null
+                        && postError.Contains("HTTP 429"))
+                    {
+                        // лимит создания сигналов брокера — приостанавливаем отправителя
+                        ArmSendBackoff();
+                    }
+
                     // транзитная ошибка брокера — кладём обратно в очередь,
                     // повтор через RateGate (подробность уже в логе из PostSignal)
                     SendLogMessage("Autofollow. Error posting signal. Retry later. "
@@ -4087,6 +4279,87 @@ namespace OsEngine.Market.Servers.TInvest
             }
         }
 
+        private bool IsStrategyNotFoundResponse(HttpResponseMessage response, string error)
+        {
+            // «стратегия не найдена» приходит двумя кодами: спецификация
+            // (autofollow.yml) документирует 404 «Strategy not found», живые
+            // ответы присылают и его, и 422 — ловим оба
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return true;
+            }
+
+            if ((int)response.StatusCode == 422
+                && error != null
+                && (error.Contains("STRATEGY_NOT_FOUND_BY_ID")
+                    || error.Contains("CAN_NOT_PROCESS_THE_REQUEST") && error.Contains("Не найдена стратегия")))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        private void ArmRestPollingBackoff()
+        {
+            lock (_restBackoffLocker)
+            {
+                DateTime now = DateTime.UtcNow;
+
+                if (_restPollingBackoffUntilUtc > now)
+                {
+                    // пауза уже активна — продлеваем молча, лог был при входе
+                    _restPollingBackoffUntilUtc = now + _restBackoffStep;
+                    return;
+                }
+
+                _restPollingBackoffUntilUtc = now + _restBackoffStep;
+
+                SendLogMessage("Autofollow. Broker rate limit (HTTP 429). Polling paused for "
+                    + (int)_restBackoffStep.TotalSeconds + " sec", LogMessageType.System);
+
+                // следующая пауза длиннее, максимум 5 минут;
+                // сброс шага — при первом успешном GetStrategies
+                _restBackoffStep = TimeSpan.FromTicks(Math.Min(_restBackoffStep.Ticks * 2, _restBackoffMax.Ticks));
+            }
+        }
+
+        private bool IsRestPollingPaused()
+        {
+            lock (_restBackoffLocker)
+            {
+                return _restPollingBackoffUntilUtc > DateTime.UtcNow;
+            }
+        }
+
+        private void ArmSendBackoff()
+        {
+            lock (_sendBackoffLocker)
+            {
+                DateTime until = DateTime.UtcNow.AddSeconds(60);
+
+                if (_sendBackoffUntilUtc > DateTime.UtcNow)
+                {
+                    // пауза уже активна — продлеваем молча, лог был при входе
+                    _sendBackoffUntilUtc = until;
+                    return;
+                }
+
+                _sendBackoffUntilUtc = until;
+
+                SendLogMessage("Autofollow. Broker rate limit on signal posting (HTTP 429). Sending paused for 60 sec",
+                    LogMessageType.System);
+            }
+        }
+
+        private bool IsSendPaused()
+        {
+            lock (_sendBackoffLocker)
+            {
+                return _sendBackoffUntilUtc > DateTime.UtcNow;
+            }
+        }
+
         private bool IsRetryablePostError(string error)
         {
             if (string.IsNullOrEmpty(error))
@@ -4096,8 +4369,12 @@ namespace OsEngine.Market.Servers.TInvest
 
             // лимит создания сигналов (429) и транзитный сбой проверки
             // средневзвешенной цены у брокера (422 в быстром рынке) —
-            // оба случая лечатся повтором через паузу
-            return error.Contains("TOO_MANY_REQUESTS")
+            // оба случая лечатся повтором через паузу.
+            // Код лимита в спецификации (autofollow.yml) записан TO_MANY_REQUESTS,
+            // встречается и запись TOO_MANY_REQUESTS — проверяем обе и сам статус
+            return error.Contains("TO_MANY_REQUESTS")
+                || error.Contains("TOO_MANY_REQUESTS")
+                || error.Contains("HTTP 429")
                 || error.Contains("средневзвешенной");
         }
 
@@ -4255,6 +4532,13 @@ namespace OsEngine.Market.Servers.TInvest
                     return parsed != null && parsed.strategies != null ? parsed.strategies : new List<AfStrategy>();
                 }
 
+                if ((int)response.StatusCode == 429)
+                {
+                    // лимит брокера — включаем паузу опросов, лог пишет сам backoff
+                    ArmRestPollingBackoff();
+                    return null;
+                }
+
                 SendLogMessage("Autofollow. Error getting strategies " + GetRestErrorMessage(response), LogMessageType.Error);
             }
             catch (Exception ex) when (IsShutdownRaceError(ex))
@@ -4324,8 +4608,23 @@ namespace OsEngine.Market.Servers.TInvest
                     return JsonConvert.DeserializeObject<AfPortfolioPositionResponse>(responseBody);
                 }
 
+                if ((int)response.StatusCode == 429)
+                {
+                    // лимит брокера — включаем паузу опросов, лог пишет сам backoff
+                    ArmRestPollingBackoff();
+                    return null;
+                }
+
+                string error = GetRestErrorMessage(response);
+
+                if (IsStrategyNotFoundResponse(response, error))
+                {
+                    MarkStrategyAsDead(strategyId, error);
+                    return null;
+                }
+
                 SendLogMessage("Autofollow. Error getting portfolio position. Strategy " + strategyId
-                    + ". " + GetRestErrorMessage(response), LogMessageType.Error);
+                    + ". " + error, LogMessageType.Error);
             }
             catch (Exception ex) when (IsShutdownRaceError(ex))
             {
@@ -4364,9 +4663,24 @@ namespace OsEngine.Market.Servers.TInvest
                     return parsed != null && parsed.signals != null ? parsed.signals : new List<AfSignal>();
                 }
 
+                if ((int)response.StatusCode == 429)
+                {
+                    // лимит брокера — включаем паузу опросов, лог пишет сам backoff
+                    ArmRestPollingBackoff();
+                    return null;
+                }
+
+                string error = GetRestErrorMessage(response);
+
+                if (IsStrategyNotFoundResponse(response, error))
+                {
+                    MarkStrategyAsDead(strategyId, error);
+                    return null;
+                }
+
                 // 5xx у Т-Банка случаются в момент исполнения сигналов — не засоряем лог ошибками
                 SendLogMessage("Autofollow. Error getting signals. Strategy " + strategyId
-                    + ". " + GetRestErrorMessage(response),
+                    + ". " + error,
                     (int)response.StatusCode >= 500 ? LogMessageType.System : LogMessageType.Error);
             }
             catch (Exception ex) when (IsShutdownRaceError(ex))
@@ -4406,9 +4720,24 @@ namespace OsEngine.Market.Servers.TInvest
                     return parsed != null && parsed.stopSignals != null ? parsed.stopSignals : new List<AfStopSignal>();
                 }
 
+                if ((int)response.StatusCode == 429)
+                {
+                    // лимит брокера — включаем паузу опросов, лог пишет сам backoff
+                    ArmRestPollingBackoff();
+                    return null;
+                }
+
+                string error = GetRestErrorMessage(response);
+
+                if (IsStrategyNotFoundResponse(response, error))
+                {
+                    MarkStrategyAsDead(strategyId, error);
+                    return null;
+                }
+
                 // 5xx у Т-Банка случаются в момент исполнения сигналов — не засоряем лог ошибками
                 SendLogMessage("Autofollow. Error getting stop signals. Strategy " + strategyId
-                    + ". " + GetRestErrorMessage(response),
+                    + ". " + error,
                     (int)response.StatusCode >= 500 ? LogMessageType.System : LogMessageType.Error);
             }
             catch (Exception ex) when (IsShutdownRaceError(ex))
@@ -4555,6 +4884,15 @@ namespace OsEngine.Market.Servers.TInvest
                 }
 
                 error = GetRestErrorMessage(response);
+
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    // сигнала или стратегии у брокера уже нет — цель отмены достигнута,
+                    // иначе робот будет крутить отмену бесконечно
+                    SendLogMessage("Autofollow. Signal or strategy not found on cancel. Considering cancelled " + signalId,
+                        LogMessageType.System);
+                    return true;
+                }
 
                 if (error.Contains("CAN_NOT_PROCESS_THE_REQUEST"))
                 {
