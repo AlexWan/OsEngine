@@ -17,11 +17,11 @@ using OsEngine.Language;
 namespace OsEngine.Market.Servers.Entity
 {
     /// <summary>
-    /// Диагностика разрыва цепочки TLS-сертификатов (FEATURE-0145): детект цепочечной ошибки,
-    /// классификация по хранилищам Root/CA/Disallowed, человекочитаемое сообщение и машинострока
-    /// фиксированного формата. Гарантия F1: публичные методы никогда не бросают — они вызываются
-    /// из async void PrimeThreadArea и catch-блоков коннекторов, где исключение убило бы реконнект-луп.
-    /// Только чтение хранилищ, автоправок нет.
+    /// Диагностика разрыва цепочки TLS-сертификатов: детект цепочечной ошибки, классификация
+    /// по хранилищам Root/CA/Disallowed, человекочитаемое сообщение и машинострока фиксированного
+    /// формата. Публичные методы никогда не бросают исключений: они вызываются из async void
+    /// PrimeThreadArea и из catch-блоков коннекторов, где исключение остановило бы реконнект-луп.
+    /// Хранилища читаются только на чтение, автоправок нет.
     /// </summary>
     public static class TlsCertificateChainDiagnostics
     {
@@ -30,8 +30,8 @@ namespace OsEngine.Market.Servers.Entity
         public const string CodeRootMissing = "CERT_ROOT_MISSING";
         public const string CodeStoreDisallowed = "CERT_STORE_DISALLOWED";
 
-        // F2: gRPC доносит TLS-ошибку через цепочку обёрток; обход с потолком, чтобы
-        // цикл InnerException на аномальной цепи не подвесил error-path.
+        // gRPC доносит TLS-ошибку через цепочку обёрток. Обход с потолком: на циклической
+        // InnerException бесконечный обход подвесил бы обработку ошибки.
         private const int InnerChainDepthLimit = 10;
 
         private const string FixCodes =
@@ -46,13 +46,12 @@ namespace OsEngine.Market.Servers.Entity
         private static string[] _embeddedNuCsThumbprints;
         private static readonly object _thumbprintsLocker = new object();
 
-        // V1 (ревью ОДТФ): при инжектированном storeReader (офлайн-тест) реальное Disallowed
-        // не открывается для дозаполнения полей — иначе машинострока зависит от хранилищ машины теста.
+        // При инжектированном storeReader реальное Disallowed не открывается для дозаполнения
+        // полей: машинострока офлайн-проверки не должна зависеть от хранилищ машины.
         [ThreadStatic] private static bool _storeReaderInjected;
 
-        // V2 (ревью ОДТФ, до 6 ReadOnly-открытий на секвенированный вызов): классификация по
-        // реальному пути запоминает совпавший сертификат Disallowed, машинострока берёт поля
-        // из кэша и заново хранилище не открывает.
+        // Классификация по реальному пути запоминает совпавший сертификат Disallowed.
+        // Машинострока берёт поля из кэша и заново хранилище не открывает.
         [ThreadStatic] private static string _disallowedCertField;
         [ThreadStatic] private static string _disallowedThumbField;
 
@@ -90,7 +89,7 @@ namespace OsEngine.Market.Servers.Entity
             }
             catch
             {
-                // F1 never-throw: диагностика не имеет права стать новой причиной падения
+                // Диагностика не должна сама становиться причиной падения
             }
 
             return false;
@@ -156,20 +155,20 @@ namespace OsEngine.Market.Servers.Entity
             }
             catch
             {
-                // F1: провал чтения хранилищ — общий код с пустыми полями, без исключения
+                // При отказе чтения хранилищ возвращается общий код без исключения
                 return CodeUntrustedRoot;
             }
         }
 
         /// <summary>
-        /// Машинострока фиксированного формата, ровно одна физическая строка (F4):
+        /// Машинострока фиксированного формата, ровно одна физическая строка:
         /// TLS_CERT_DIAG|v=1|code=…|cert=…|store=…|thumb=…|host=…|fix=… .
         /// Пустые поля печатаются как "-", IP-литерал в host заменяется на "-", store вне
-        /// закрытого набора выводится из кода. Для CERT_STORE_DISALLOWED без полей поля
-        /// берутся из совпадения последней классификации (кэш, без повторного открытия
-        /// хранилищ — V1/V2 ревью ОДТФ); при инжектированном классификаторе дозаполнение
-        /// реальным Disallowed пропускается; вне секвенированного вызова — единичное
-        /// ReadOnly-чтение, never-throw.
+        /// закрытого набора выводится из кода. Для CERT_STORE_DISALLOWED без входных полей
+        /// значения берутся из совпадения последней классификации: кэш не открывает хранилища
+        /// заново. При инжектированном классификаторе дозаполнение реальным Disallowed
+        /// пропускается. Вне секвенированного вызова выполняется одно ReadOnly-чтение.
+        /// Метод не бросает исключений.
         /// </summary>
         public static string BuildMachineLine(string code, string certSubject, string store, string thumbprintHex, string host)
         {
@@ -183,7 +182,7 @@ namespace OsEngine.Market.Servers.Entity
                 {
                     if (_storeReaderInjected)
                     {
-                        // V1: офлайн-классификация не должна протекать в реальное хранилище машины
+                        // Инжектированная классификация не должна протекать в реальные хранилища машины
                     }
                     else if (_disallowedCertField != null)
                     {
@@ -212,14 +211,14 @@ namespace OsEngine.Market.Servers.Entity
             }
             catch
             {
-                // F1: даже отказ сборки строки даёт валидную машиностроку с пустыми полями
+                // Даже при отказе сборки строки возвращается валидная машинострока с пустыми полями
                 return MachineTag + "|v=1|code=" + CodeUntrustedRoot + "|cert=-|store=NONE|thumb=-|host=-|fix=" + FixCodes;
             }
         }
 
         /// <summary>
         /// Текст отдельной человекочитаемой записи лога с пошаговым исправлением; null, если
-        /// ошибка не цепочечная (запись тогда не добавляется). Машинострока инструкцию не дублирует (F4).
+        /// ошибка не цепочечная. Запись тогда не добавляется. Машинострока инструкцию не дублирует.
         /// </summary>
         public static string BuildHumanMessage(Exception error, string host)
         {
@@ -240,7 +239,7 @@ namespace OsEngine.Market.Servers.Entity
             }
             catch
             {
-                // F1 never-throw
+                // При отказе сборки текста запись в лог не добавляется
                 return null;
             }
         }
@@ -338,7 +337,7 @@ namespace OsEngine.Market.Servers.Entity
                 }
                 catch
                 {
-                    // F1: без embedded-корней матчинг идёт по subject
+                    // Без embedded-корней совпадение идёт по subject
                 }
 
                 _embeddedNuCsThumbprints = thumbprints.ToArray();
@@ -348,9 +347,9 @@ namespace OsEngine.Market.Servers.Entity
 
         private static List<X509Certificate2> ReadStoreCertificates(StoreName name, StoreLocation location)
         {
-            // V2 (ревью ОДТФ): недоступное хранилище не проглатывается в пустой список — иначе
-            // отказ чтения выдаётся классификатором как «корня нет» (CERT_ROOT_MISSING). Бросок
-            // уходит в catch-all ClassifyChainFailure: отказоустойчивый код CERT_CHAIN_UNTRUSTED_ROOT.
+            // Недоступное хранилище не проглатывается в пустой список: иначе отказ чтения
+            // классифицировался бы как отсутствие корня (CERT_ROOT_MISSING). Бросок уходит
+            // в catch-all ClassifyChainFailure и даёт общий код CERT_CHAIN_UNTRUSTED_ROOT.
             List<X509Certificate2> result = new List<X509Certificate2>();
             using (X509Store store = new X509Store(name, location))
             {
@@ -385,7 +384,7 @@ namespace OsEngine.Market.Servers.Entity
             }
             catch
             {
-                // F1 never-throw
+                // При отказе хранилищ поля остаются "-"
             }
         }
 
@@ -482,7 +481,7 @@ namespace OsEngine.Market.Servers.Entity
             }
             catch
             {
-                // F1 never-throw
+                // Неразбираемый host печатается как "-"
             }
 
             return "-";

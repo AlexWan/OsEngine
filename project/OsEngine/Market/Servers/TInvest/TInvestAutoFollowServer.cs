@@ -1557,8 +1557,8 @@ namespace OsEngine.Market.Servers.TInvest
             {
                 SendLogMessage(ex.ToString(), LogMessageType.System);
 
-                // FEATURE-0145: аддитивная диагностика цепочки сертификатов, две отдельные
-                // записи лога. Хелпер never-throw, гарантии этого catch не меняются.
+                // Дополнительные записи лога при ошибке цепочки сертификатов.
+                // Диагностический класс не бросает исключений и не меняет поведение catch.
                 if (TlsCertificateChainDiagnostics.IsCertificateChainFailure(ex))
                 {
                     string chainCode = TlsCertificateChainDiagnostics.ClassifyChainFailure(null);
