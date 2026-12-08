@@ -166,7 +166,7 @@ namespace OsEngine.Entity
 
             nRow.Cells.Add(new DataGridViewTextBoxCell());
 
-            if (position.TimeClose != position.TimeOpen)
+            if (position.TimeClose != position.TimeCreate)
             {
                 nRow.Cells[2].Value = position.TimeClose.ToString(_currentCulture);
             }

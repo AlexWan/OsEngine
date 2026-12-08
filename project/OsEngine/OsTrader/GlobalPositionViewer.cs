@@ -325,7 +325,7 @@ namespace OsEngine.OsTrader
 
                 nRow.Cells.Add(new DataGridViewTextBoxCell());
 
-                if (position.TimeClose != position.TimeOpen)
+                if (position.TimeClose != position.TimeCreate)
                 {
                     nRow.Cells[2].Value = position.TimeClose.ToString(_currentCulture);
                 }
@@ -431,7 +431,7 @@ namespace OsEngine.OsTrader
                 nRow.Cells[1].Value = position.TimeCreate.ToString(_currentCulture);
             }
 
-            if (position.TimeClose != position.TimeOpen)
+            if (position.TimeClose != position.TimeCreate)
             {
                 if (nRow.Cells[2].Value == null || nRow.Cells[2].Value.ToString() != position.TimeClose.ToString(_currentCulture))
                 {

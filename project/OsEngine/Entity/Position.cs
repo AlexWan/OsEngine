@@ -939,22 +939,34 @@ namespace OsEngine.Entity
 
                 DateTime timeOpen = DateTime.MaxValue;
 
-                for (int i = 0; i < OpenOrders.Count; i++)
+                try
                 {
-                    if (OpenOrders[i] == null)
+                    for (int i = 0; i < OpenOrders.Count; i++)
                     {
-                        continue;
+                        // A torn indexer read under a concurrent shrink can return null from a cleared slot or throw.
+                        Order openOrder = OpenOrders[i];
+
+                        // Unexecuted orders report TimeCreate through TimeExecuteFirstTrade and would poison the minimum.
+                        if (openOrder == null || !openOrder.TradesIsComing)
+                        {
+                            continue;
+                        }
+
+                        if (openOrder.TimeExecuteFirstTrade < timeOpen)
+                        {
+                            timeOpen = openOrder.TimeExecuteFirstTrade;
+                        }
                     }
-                    if (OpenOrders[i].TradesIsComing &&
-                        OpenOrders[i].TimeExecuteFirstTrade < timeOpen)
+
+                    if (timeOpen != DateTime.MaxValue)
                     {
-                        timeOpen = OpenOrders[i].TimeExecuteFirstTrade;
+                        return timeOpen;
                     }
                 }
-
-                if (timeOpen == DateTime.MaxValue)
+                catch (ArgumentOutOfRangeException error)
                 {
-                    return TimeCreate;
+                    // OpenOrders can shrink during the scan. Degrade to TimeCreate, as with no executed trades.
+                    ServerMaster.SendNewLogMessage("TimeOpen read race on position " + Number + ". " + error.ToString(), OsEngine.Logging.LogMessageType.Error);
                 }
 
                 return TimeCreate;
