@@ -1622,8 +1622,8 @@ namespace OsEngine.Market.Servers
                     SendLogMessage(OsLocalization.Market.Message11, LogMessageType.Error);
                     SendLogMessage(error.ToString(), LogMessageType.Error);
 
-                    // FEATURE-0145: аддитивная диагностика цепочки сертификатов для всех
-                    // коннекторов этой воронки. Host здесь неизвестен — "-", не выдумывается.
+                    // Воронка собирает ошибки всех коннекторов, цепочечная ошибка и здесь возможна.
+                    // Host на этом уровне неизвестен, поле машиностроки заполняется "-".
                     if (TlsCertificateChainDiagnostics.IsCertificateChainFailure(error))
                     {
                         string chainCode = TlsCertificateChainDiagnostics.ClassifyChainFailure(null);
