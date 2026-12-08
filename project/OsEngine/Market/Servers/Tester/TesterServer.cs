@@ -630,9 +630,13 @@ namespace OsEngine.Market.Servers.Tester
                     writer.WriteLine(TimeEnd.ToString(CultureInfo));
                 }
             }
+            catch (DirectoryNotFoundException error)
+            {
+                LogTestPeriodOnce(ref _testPeriodErrorLogged, OsLocalization.ConvertToLocString("Eng:Failed to save test period. Tester data folder not found_Ru:Не удалось сохранить период тестирования. Папка данных тестера не найдена_") + " " + error.Message, LogMessageType.Error);
+            }
             catch (Exception error)
             {
-                LogTestPeriodOnce(ref _testPeriodErrorLogged, OsLocalization.Market.Label376 + " " + error.Message, LogMessageType.Error);
+                LogTestPeriodOnce(ref _testPeriodErrorLogged, OsLocalization.ConvertToLocString("Eng:Failed to save test period_Ru:Не удалось сохранить период тестирования_") + " " + error.Message, LogMessageType.Error);
             }
         }
 
@@ -4904,9 +4908,22 @@ namespace OsEngine.Market.Servers.Tester
                     return;
                 }
             }
-            else if (_sourceDataType == TesterSourceDataType.Folder && (string.IsNullOrWhiteSpace(_pathToFolder) || !Directory.Exists(_pathToFolder)))
+            else if (_sourceDataType == TesterSourceDataType.Folder)
             {
-                return;
+                if (string.IsNullOrWhiteSpace(_pathToFolder))
+                {
+                    // An unselected folder is an incomplete configuration, so this reports System not Error.
+                    SendLogMessage(OsLocalization.ConvertToLocString("Eng:Tester data folder is not selected. Select a folder in Tester settings_Ru:Папка данных тестера не выбрана. Выберите папку в настройках Тестера_"), LogMessageType.System);
+                    return;
+                }
+
+                if (!Directory.Exists(_pathToFolder))
+                {
+                    // A missing folder ends the reload once with this Error, no retry spam.
+                    SendLogMessage(OsLocalization.ConvertToLocString("Eng:Tester data folder not found_Ru:Папка данных тестера не найдена_")
+                        + ". Path: " + _pathToFolder, LogMessageType.Error);
+                    return;
+                }
             }
 
             TimeMax = DateTime.MinValue;
