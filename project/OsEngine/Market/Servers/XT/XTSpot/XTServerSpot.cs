@@ -78,6 +78,8 @@ namespace OsEngine.Market.Servers.XT.XTSpot
                     return;
                 }
 
+                _lastSplitAttemptUtc = default;
+
                 try
                 {
                     RestClient client = new RestClient(_baseUrl);
@@ -1262,6 +1264,8 @@ namespace OsEngine.Market.Servers.XT.XTSpot
 
             private RateGate _rateGateSubscribed = new RateGate(1, TimeSpan.FromMilliseconds(200));
 
+            private DateTime _lastSplitAttemptUtc;
+
             public void Subscribe(Security security)
             {
                 try
@@ -1290,12 +1294,16 @@ namespace OsEngine.Market.Servers.XT.XTSpot
 
                     WebSocketDeflate webSocketPublic = _webSocketPublic[_webSocketPublic.Count - 1];
 
+                    // Back-off keeps a refused endpoint from paying the handshake timeout under the starter lock.
                     if (webSocketPublic.ReadyState == WebSocketState.Open
                         && _subscribedSecurities.Count != 0
-                        && _subscribedSecurities.Count % 50 == 0)
+                        && _subscribedSecurities.Count >= 50 * _webSocketPublic.Count
+                        && (DateTime.UtcNow - _lastSplitAttemptUtc).TotalSeconds >= 60)
                     {
                         // creating a new socket
                         WebSocketDeflate newSocket = CreateNewPublicSocket();
+
+                        _lastSplitAttemptUtc = DateTime.UtcNow;
 
                         // Creation failed and was already logged. Abort the rotation and keep the current socket.
                         if (newSocket == null)
@@ -1304,22 +1312,34 @@ namespace OsEngine.Market.Servers.XT.XTSpot
                         }
                         else
                         {
-                            DateTime timeEnd = DateTime.Now.AddSeconds(10);
+                            DateTime timeStart = DateTime.Now;
+                            DateTime timeEnd = timeStart.AddSeconds(3);
+                            int polls = 0;
 
-                            while (newSocket.ReadyState != WebSocketState.Open)
+                            // Refused and fresh sockets both read Closed. The deadline is the only failure signal.
+                            while (newSocket.ReadyState != WebSocketState.Open
+                                && DateTime.Now < timeEnd)
                             {
-                                Thread.Sleep(1000);
-
-                                if (timeEnd < DateTime.Now)
-                                {
-                                    break;
-                                }
+                                Thread.Sleep(50);
+                                polls++;
                             }
+
+                            long wallMs = (long)(DateTime.Now - timeStart).TotalMilliseconds;
 
                             if (newSocket.ReadyState == WebSocketState.Open)
                             {
                                 _webSocketPublic.Add(newSocket);
                                 webSocketPublic = newSocket;
+                                _lastSplitAttemptUtc = default;
+
+                                try
+                                {
+                                    SendLogMessage($"XTSpot public socket split done. Wall ms = {wallMs}, polls = {polls}, sockets = {_webSocketPublic.Count}", LogMessageType.System);
+                                }
+                                catch (Exception)
+                                {
+                                    // A throwing log channel must not break the subscription send below.
+                                }
                             }
                             else
                             {
@@ -1334,7 +1354,23 @@ namespace OsEngine.Market.Servers.XT.XTSpot
                                 }
                                 catch (Exception ex)
                                 {
-                                    SendLogMessage($"{this.GetType().Name} split socket cleanup failed: {ex.GetType().Name}: {ex.Message}", LogMessageType.Error);
+                                    try
+                                    {
+                                        SendLogMessage($"{this.GetType().Name} split socket cleanup failed: {ex.GetType().Name}: {ex.Message}", LogMessageType.Error);
+                                    }
+                                    catch (Exception)
+                                    {
+                                        // A throwing log channel must not abort the completed cleanup path.
+                                    }
+                                }
+
+                                try
+                                {
+                                    SendLogMessage($"XTSpot public socket split failed. Subscription sent to previous socket. Wall ms = {wallMs}, polls = {polls}", LogMessageType.System);
+                                }
+                                catch (Exception)
+                                {
+                                    // A throwing log channel must not break the subscription send below.
                                 }
                             }
                         }
