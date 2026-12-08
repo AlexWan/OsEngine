@@ -4268,12 +4268,26 @@ namespace OsEngine.Market.Servers.Tester
 
         public Security GetSecurityForName(string name, string secClass)
         {
-            if (_securities == null)
+            return FindRegisteredSecurity(name);
+        }
+
+        // Registration uses the OsData file name, so a bare requested name may match the .txt entry.
+        private Security FindRegisteredSecurity(string requested)
+        {
+            if (requested == null
+                || _securities == null)
             {
                 return null;
             }
 
-            return _securities.Find(security => security.Name == name);
+            Security exact = _securities.Find(security => security.Name == requested);
+
+            if (exact != null)
+            {
+                return exact;
+            }
+
+            return _securities.Find(security => security.Name == requested + ".txt");
         }
 
         private void _candleManager_CandleUpdateEvent(CandleSeries series)
@@ -6228,21 +6242,15 @@ namespace OsEngine.Market.Servers.Tester
                     return null;
                 }
 
-                Security security = null;
-
-                for (int i = 0; i < _securities.Count; i++)
-                {
-                    if (_securities[i].Name == securityName)
-                    {
-                        security = _securities[i];
-                        break;
-                    }
-                }
+                Security security = FindRegisteredSecurity(securityName);
 
                 if (security == null)
                 {
                     return null;
                 }
+
+                // Series activation below matches the registered name, not the requested one.
+                securityName = security.Name;
 
                 // find security / находим бумагу
 

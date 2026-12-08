@@ -1012,7 +1012,8 @@ namespace OsEngine.McpApi.TestStand.Tests
 
                 bool legsVisible = SourcesHavePair(Quiet("bot_get_sources", new { bot_id = LiveBot }), liveTab, LiveSec1, LiveSec2);
 
-                bool finished = StartTestAndWait(1200);
+                string runFailure = StartTestAndWait(1200);
+                bool finished = runFailure == null;
 
                 double correlation = 0;
 
@@ -1029,7 +1030,7 @@ namespace OsEngine.McpApi.TestStand.Tests
                 }
                 else
                 {
-                    _context.RecordFail(Module, method, $"finished={finished}, sources pair_source={legsVisible}, correlation_last={correlation}, trades={trades}");
+                    _context.RecordFail(Module, method, $"finished={finished}, run_failure={runFailure ?? "none"}, sources pair_source={legsVisible}, correlation_last={correlation}, trades={trades}");
                 }
             }
             catch (Exception error)
@@ -1232,10 +1233,12 @@ namespace OsEngine.McpApi.TestStand.Tests
         /// <summary>
         /// Запуск теста с подтверждением fast-forward (tester_start не гарантирует FF сам).
         /// </summary>
-        private bool StartTestAndWait(int timeoutSeconds)
+        // Returns null on completion, otherwise the failure phase plus the last tester_start error text.
+        private string StartTestAndWait(int timeoutSeconds)
         {
             DateTime startDeadline = DateTime.Now.AddSeconds(120);
             bool playing = false;
+            string lastStartError = "";
 
             while (DateTime.Now < startDeadline && !playing)
             {
@@ -1248,13 +1251,14 @@ namespace OsEngine.McpApi.TestStand.Tests
 
                 if (!playing)
                 {
+                    lastStartError = Trim(ErrorText(response), 160);
                     System.Threading.Thread.Sleep(2000);
                 }
             }
 
             if (!playing)
             {
-                return false;
+                return "no_play_120s, tester_start: " + lastStartError;
             }
 
             DateTime deadline = DateTime.Now.AddSeconds(timeoutSeconds);
@@ -1273,7 +1277,7 @@ namespace OsEngine.McpApi.TestStand.Tests
 
                     if (regime == "NotActive" || progress >= 100)
                     {
-                        return true;
+                        return null;
                     }
 
                     if (regime == "Play" && !fastForward)
@@ -1285,7 +1289,7 @@ namespace OsEngine.McpApi.TestStand.Tests
                 System.Threading.Thread.Sleep(1000);
             }
 
-            return false;
+            return "incomplete_" + timeoutSeconds + "s";
         }
 
         /// <summary>
