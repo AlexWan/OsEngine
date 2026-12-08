@@ -5267,6 +5267,42 @@ namespace OsEngine.Market.Servers.Tester
             RaiseSecuritiesChangeEvent();
         }
 
+        // Four decimal OHLC fields mean candle shape; tick side tokens are never decimal.
+        public static bool IsOsEngineCandleRow(string row)
+        {
+            if (string.IsNullOrWhiteSpace(row))
+            {
+                return false;
+            }
+
+            string[] fields = row.Split(',');
+
+            if (fields.Length < 6)
+            {
+                return false;
+            }
+
+            if (string.Equals(fields[4], "None", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(fields[4], "Buy", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(fields[4], "Sell", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(fields[4], "Unknown", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            decimal parsed;
+
+            for (int i = 2; i <= 5; i++)
+            {
+                if (!decimal.TryParse(fields[i], NumberStyles.Float, CultureInfo.InvariantCulture, out parsed))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         private void LoadTickFromFolder(string folderName)
         {
             string[] files = Directory.GetFiles(folderName);
@@ -5315,6 +5351,14 @@ namespace OsEngine.Market.Servers.Tester
 
                 if (string.IsNullOrEmpty(firstRowInFile))
                 {
+                    security.Remove(security[security.Count - 1]);
+                    reader.Close();
+                    continue;
+                }
+
+                if (IsOsEngineCandleRow(firstRowInFile))
+                {
+                    // Candle shape means another loader owns the file, so no rejection log here.
                     security.Remove(security[security.Count - 1]);
                     reader.Close();
                     continue;
