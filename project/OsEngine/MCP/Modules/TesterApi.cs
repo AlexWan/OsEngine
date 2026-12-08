@@ -667,16 +667,18 @@ namespace OsEngine.MCP.Modules
             }
 
             // Subscriptions only start once the tester worker has promoted the server and loaded securities.
+            // TestingStart answers Message97 while a subscription is younger than five seconds, so the wait covers that settling too.
             DateTime readyDeadline = DateTime.Now.AddSeconds(ReadyWaitTimeoutSeconds);
 
             while (server.ServerStatus != ServerConnectStatus.Connect
                 || server.Securities == null
-                || server.Securities.Count == 0)
+                || server.Securities.Count == 0
+                || server.LastStartSecurityTime.AddSeconds(5) > DateTime.Now)
             {
                 if (DateTime.Now >= readyDeadline)
                 {
                     throw new InvalidOperationException(
-                        $"Tester server is not ready for testing within {ReadyWaitTimeoutSeconds} seconds. Status: {server.ServerStatus}, securities: {server.Securities?.Count ?? 0}.");
+                        $"Tester server is not ready for testing within {ReadyWaitTimeoutSeconds} seconds. Status: {server.ServerStatus}, securities: {server.Securities?.Count ?? 0}, last security start: {server.LastStartSecurityTime:O}.");
                 }
 
                 System.Threading.Thread.Sleep(50);
