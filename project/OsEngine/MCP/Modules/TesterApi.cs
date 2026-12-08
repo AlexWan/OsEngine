@@ -454,38 +454,50 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("Parameters must be an object");
             }
 
-            if (parameters.TryGetProperty("source_type", out JsonElement sourceTypeElement)
-                && sourceTypeElement.ValueKind == JsonValueKind.String
-                && TryParseSingleEnumName<TesterSourceDataType>(sourceTypeElement.GetString(), true, out TesterSourceDataType sourceType))
+            lock (server.SourceConfigurationLocker)
             {
-                server.SourceDataType = sourceType;
-            }
+                server.BeginSourceConfiguration();
 
-            if (parameters.TryGetProperty("set_name", out JsonElement setNameElement)
-                && setNameElement.ValueKind == JsonValueKind.String)
-            {
-                string setName = setNameElement.GetString();
-                if (!string.IsNullOrWhiteSpace(setName))
+                try
                 {
-                    server.SetNewSet(setName);
-                }
-            }
+                    if (parameters.TryGetProperty("source_type", out JsonElement sourceTypeElement)
+                        && sourceTypeElement.ValueKind == JsonValueKind.String
+                        && TryParseSingleEnumName<TesterSourceDataType>(sourceTypeElement.GetString(), true, out TesterSourceDataType sourceType))
+                    {
+                        server.SourceDataType = sourceType;
+                    }
 
-            if (parameters.TryGetProperty("folder_path", out JsonElement folderPathElement)
-                && folderPathElement.ValueKind == JsonValueKind.String)
-            {
-                string folderPath = folderPathElement.GetString();
-                if (!string.IsNullOrWhiteSpace(folderPath))
+                    if (parameters.TryGetProperty("set_name", out JsonElement setNameElement)
+                        && setNameElement.ValueKind == JsonValueKind.String)
+                    {
+                        string setName = setNameElement.GetString();
+                        if (!string.IsNullOrWhiteSpace(setName))
+                        {
+                            server.SetNewSet(setName);
+                        }
+                    }
+
+                    if (parameters.TryGetProperty("folder_path", out JsonElement folderPathElement)
+                        && folderPathElement.ValueKind == JsonValueKind.String)
+                    {
+                        string folderPath = folderPathElement.GetString();
+                        if (!string.IsNullOrWhiteSpace(folderPath))
+                        {
+                            server.SetFolderPath(folderPath);
+                        }
+                    }
+
+                    if (parameters.TryGetProperty("type_tester_data", out JsonElement typeTesterDataElement)
+                        && typeTesterDataElement.ValueKind == JsonValueKind.String
+                        && TryParseSingleEnumName<TesterDataType>(typeTesterDataElement.GetString(), true, out TesterDataType typeTesterData))
+                    {
+                        server.TypeTesterData = typeTesterData;
+                    }
+                }
+                finally
                 {
-                    server.SetFolderPath(folderPath);
+                    server.EndSourceConfiguration();
                 }
-            }
-
-            if (parameters.TryGetProperty("type_tester_data", out JsonElement typeTesterDataElement)
-                && typeTesterDataElement.ValueKind == JsonValueKind.String
-                && TryParseSingleEnumName<TesterDataType>(typeTesterDataElement.GetString(), true, out TesterDataType typeTesterData))
-            {
-                server.TypeTesterData = typeTesterData;
             }
 
             bool datesChanged = false;
