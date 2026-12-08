@@ -227,6 +227,74 @@ namespace OsEngine.Market.Servers.TInvest.Entity
             return MarketDataAckAction.None;
         }
 
+        #region Reconcile window
+
+        public static readonly TimeSpan RECONCILE_WINDOW = TimeSpan.FromSeconds(10);
+
+        // Window state is only read and written under _ackLock. The reader accumulates, the watchdog decides.
+        private readonly HashSet<(string Uid, MarketDataSubType Type)> _reconcileConfirmed =
+            new HashSet<(string Uid, MarketDataSubType Type)>();
+        public DateTime ReconcileWindowEndsUtc;      // MinValue means no open window
+        public volatile bool WindowSawPendingAck;    // a pending ack lived inside the window: the cycle is not attributable
+
+        // Opened right after GetMySubscriptions is written. Splits and late acks of the same cycle land in one union.
+        public void OpenReconcileWindow(DateTime nowUtc)
+        {
+            lock (_ackLock)
+            {
+                _reconcileConfirmed.Clear();
+                WindowSawPendingAck = _ackPending.Count > 0;
+                ReconcileWindowEndsUtc = nowUtc + RECONCILE_WINDOW;
+            }
+        }
+
+        // Called by the reader for every subscription_result inside the window: accumulation only, no decisions, no logs.
+        public void AccumulateReconcileResponse(string instrumentUid, MarketDataSubType type, SubscriptionStatus status, DateTime nowUtc)
+        {
+            lock (_ackLock)
+            {
+                if (ReconcileWindowEndsUtc == DateTime.MinValue || nowUtc > ReconcileWindowEndsUtc)
+                {
+                    return;
+                }
+
+                if (_ackPending.Count > 0)
+                {
+                    WindowSawPendingAck = true;
+                }
+
+                if (status == SubscriptionStatus.Success)
+                {
+                    _reconcileConfirmed.Add((instrumentUid, type));
+                }
+            }
+        }
+
+        // Called by the watchdog once the window has ended: hands over what was accumulated and closes the window.
+        // False = nothing to decide (no window, or the window is still open).
+        public bool CloseReconcileWindow(DateTime nowUtc, out HashSet<(string Uid, MarketDataSubType Type)> confirmed, out bool sawPendingAck)
+        {
+            lock (_ackLock)
+            {
+                confirmed = new HashSet<(string Uid, MarketDataSubType Type)>();
+                sawPendingAck = false;
+
+                if (ReconcileWindowEndsUtc == DateTime.MinValue || nowUtc < ReconcileWindowEndsUtc)
+                {
+                    return false;
+                }
+
+                confirmed.UnionWith(_reconcileConfirmed);
+                sawPendingAck = WindowSawPendingAck;
+                _reconcileConfirmed.Clear();
+                WindowSawPendingAck = false;
+                ReconcileWindowEndsUtc = DateTime.MinValue;
+                return true;
+            }
+        }
+
+        #endregion
+
         #endregion
     }
 }
