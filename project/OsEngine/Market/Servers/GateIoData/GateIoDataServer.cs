@@ -310,9 +310,10 @@ namespace OsEngine.Market.Servers.GateIoData
 
             NewSecurityCheck(security.Name);
 
-            int timeRange = tfTotalMinutes * 10000;
+            // Gate.io rejects from beyond 10,000 candles back, so the clamp keeps a 10-point margin
+            int timeRange = tfTotalMinutes * (10000 - 10);
 
-            DateTime maxStartTime = DateTime.UtcNow.AddMinutes(-timeRange);
+            DateTime maxStartTime = RoundUpToTfGrid(DateTime.UtcNow.AddMinutes(-timeRange), timeFrameBuilder.TimeFrameTimeSpan);
 
             string secGroup = "";
 
@@ -351,23 +352,69 @@ namespace OsEngine.Market.Servers.GateIoData
             }
             else if (startTime < currMonthStart && endTime > currMonthStart)
             {
-                if (maxStartTime > startTime)
-                {
-                    SendLogMessage("Maximum interval is 10,000 candles from today!", LogMessageType.Error);
-
-                    startTime = maxStartTime;
-
-                }
-
                 SendLogMessage($"Atention! The loading of candles for the current month can be very long.\n" +
                    $"For fast loading, set end time to {currMonthStart.ToShortDateString()}.", LogMessageType.Error);
 
-                allCandles = GetCandlesCurrMonth(security, timeFrameBuilder.TimeFrameTimeSpan, startTime, endTime);
+                // Cross-month window is archive months through the previous month plus REST for the current month
+                string interval = GetInterval(timeFrameBuilder.TimeFrameTimeSpan);
 
-                if (allCandles != null && allCandles.Count > 0)
+                DateTime archiveStartTime = startTime;
+
+                if (archiveStartTime.Year < 2022) // archive floor 2022, as in the full-archive branch
                 {
-                    return allCandles;
+                    archiveStartTime = new DateTime(2022, 01, 01);
                 }
+
+                // AddMonths(-1): current-month archives 404 and would poison _notExistingArchives until reconnect
+                List<string> archiveDates = GetMonthsList(archiveStartTime, currMonthStart.AddMonths(-1));
+
+                for (int i = 0; i < archiveDates.Count; i++)
+                {
+                    List<Candle> archivePart = GetCandlesByMonth(security, archiveDates[i], secGroup, interval);
+
+                    if (archivePart != null && archivePart.Count > 0)
+                    {
+                        allCandles.AddRange(archivePart);
+                    }
+                }
+
+                // A clamped REST start is reported once, by the cut record below
+                DateTime restStart = maxStartTime > currMonthStart ? maxStartTime : currMonthStart;
+
+                bool restFailed;
+
+                List<Candle> restPart = GetCandlesCurrMonth(security, timeFrameBuilder.TimeFrameTimeSpan, restStart, endTime, out restFailed);
+
+                if (restPart != null) // REST error must not drop the archive part
+                {
+                    allCandles.AddRange(restPart);
+                }
+
+                if (allCandles.Count == 0)
+                {
+                    return null;
+                }
+
+                allCandles = SortAndClearDuplicateCandles(allCandles);
+
+                // Window filter by the original startTime (the floor/clamp must not widen the user window)
+                List<Candle> inWindow = allCandles.FindAll(c => c.TimeStart >= startTime && c.TimeStart < endTime);
+
+                if (inWindow.Count == 0
+                    || inWindow[0].TimeStart > startTime.AddMinutes(tfTotalMinutes)
+                    || restFailed
+                    || restStart > currMonthStart)
+                {
+                    string realStart = inWindow.Count > 0
+                        ? inWindow[0].TimeStart.ToString("yyyy-MM-dd HH:mm")
+                        : "none in window";
+
+                    SendLogMessage($"Candles result cut for {security.Name} {interval}: requested start {startTime:yyyy-MM-dd HH:mm}, " +
+                        $"real start {realStart}, REST error: {restFailed}, REST back-window start {maxStartTime:yyyy-MM-dd HH:mm}. " +
+                        $"Requested head, middle or tail may be missing.", LogMessageType.Error);
+                }
+
+                return inWindow;
             }
             else if (startTime < currMonthStart && endTime < currMonthStart) // закачиваем месячный архив
             {
@@ -566,7 +613,15 @@ namespace OsEngine.Market.Servers.GateIoData
 
         private List<Candle> GetCandlesCurrMonth(Security security, TimeSpan tf, DateTime startTime, DateTime endTime)
         {
+            bool restFailed;
+            return GetCandlesCurrMonth(security, tf, startTime, endTime, out restFailed);
+        }
+
+        private List<Candle> GetCandlesCurrMonth(Security security, TimeSpan tf, DateTime startTime, DateTime endTime, out bool restFailed)
+        {
             List<Candle> candlesResult = new List<Candle>();
+
+            restFailed = false;
 
             DateTime startTimeData = startTime;
             DateTime partEndTime = startTimeData.AddMinutes(tf.TotalMinutes * 500);
@@ -580,7 +635,15 @@ namespace OsEngine.Market.Servers.GateIoData
 
                 List<Candle> candles = GetCandlesHistory(security, interval, from, to);
 
-                if (candles == null || candles.Count == 0)
+                // A REST error is not "no data": partial chunks are kept and the lost tail is flagged
+                if (candles == null)
+                {
+                    restFailed = true;
+
+                    return candlesResult.Count > 0 ? candlesResult : null;
+                }
+
+                if (candles.Count == 0)
                 {
                     break;
                 }
@@ -617,6 +680,47 @@ namespace OsEngine.Market.Servers.GateIoData
             } while (true);
 
             return candlesResult;
+        }
+
+        // Gate.io aligns candle times to the TF grid from the Unix epoch, so a clamped start must sit on it
+        private static DateTime RoundUpToTfGrid(DateTime time, TimeSpan timeFrame)
+        {
+            long tfSeconds = (long)timeFrame.TotalSeconds;
+
+            if (tfSeconds <= 0)
+            {
+                return time;
+            }
+
+            long unixSeconds = TimeManager.GetTimeStampSecondsToDateTime(time);
+
+            long remainder = unixSeconds % tfSeconds;
+
+            if (remainder == 0)
+            {
+                return time;
+            }
+
+            return TimeManager.GetDateTimeFromTimeStampSeconds(unixSeconds - remainder + tfSeconds);
+        }
+
+        private static List<Candle> SortAndClearDuplicateCandles(List<Candle> candles)
+        {
+            candles.Sort((x, y) => x.TimeStart.CompareTo(y.TimeStart));
+
+            List<Candle> result = new List<Candle>();
+
+            for (int i = 0; i < candles.Count; i++)
+            {
+                if (result.Count > 0 && result[result.Count - 1].TimeStart == candles[i].TimeStart)
+                {
+                    continue;
+                }
+
+                result.Add(candles[i]);
+            }
+
+            return result;
         }
 
         private List<Candle> GetCandlesHistory(Security security, string interval, int from, int to)
