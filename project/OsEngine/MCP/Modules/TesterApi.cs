@@ -869,6 +869,11 @@ namespace OsEngine.MCP.Modules
             {
                 PublishEvent("tester.test.resumed", new { regime = regime.ToString(), time = _subscribedServer?.TimeNow });
             }
+            else if ((_lastPublishedRegime == TesterRegime.Play || _lastPublishedRegime == TesterRegime.Pause)
+                && regime == TesterRegime.NotActive)
+            {
+                PublishEvent("tester.test.stopped", new { regime = regime.ToString(), time = _subscribedServer?.TimeNow });
+            }
 
             _lastPublishedRegime = regime;
         }
