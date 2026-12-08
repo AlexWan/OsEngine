@@ -110,7 +110,7 @@ data: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"notic
 ```
 
 События по модулям:
-- `tester.test.started` / `.progress` / `.finished` / `.paused` / `.resumed` — прогон тестера;
+- `tester.test.started` / `.progress` / `.finished` / `.paused` / `.resumed` / `.stopped` — прогон тестера;
 - `optimizer.test.progress` / `optimizer.test.finished` (`is_partial` при досрочной остановке) — прогон оптимизатора;
 - `data_set_load_completed_event` / `data_set_security_load_completed_event` — загрузка сетов OsData;
 - `server_instance.status_changed` / `.security.updated` / `.portfolio.updated` / `.log` — сервера брокеров;
