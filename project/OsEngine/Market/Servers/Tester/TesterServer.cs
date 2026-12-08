@@ -4877,6 +4877,45 @@ namespace OsEngine.Market.Servers.Tester
             }
         }
 
+        // A file starting with a documented OsEngine tick row belongs to the tick loader, so the candle loaders skip it silently
+        public static bool IsOsEngineTickRow(string row)
+        {
+            if (string.IsNullOrWhiteSpace(row))
+            {
+                return false;
+            }
+
+            string[] sIn = row.Split(',');
+
+            if (sIn.Length >= 6 && (sIn[5] == "C" || sIn[5] == "S"))
+            {
+                return true;
+            }
+
+            if (sIn.Length >= 5 && (string.Equals(sIn[4], "Buy", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(sIn[4], "Sell", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(sIn[4], "None", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(sIn[4], "Unknown", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+
+            if (sIn.Length == 4)
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    if (!decimal.TryParse(sIn[i], NumberStyles.Float, CultureInfo.InvariantCulture, out _))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            return false;
+        }
+
         private void LoadCandleFromFolder(string folderName)
         {
 
@@ -4925,6 +4964,13 @@ namespace OsEngine.Market.Servers.Tester
                 if (string.IsNullOrEmpty(firstRowInFile))
                 {
                     SendLogMessage(OsLocalization.ConvertToLocString("Eng:The first record in the file is empty. The file is rejected_Ru:Первая запись в файле пуста. Файл отклонён_") + " " + files[i], LogMessageType.System);
+                    security.Remove(security[security.Count - 1]);
+                    reader.Close();
+                    continue;
+                }
+
+                if (IsOsEngineTickRow(firstRowInFile))
+                {
                     security.Remove(security[security.Count - 1]);
                     reader.Close();
                     continue;

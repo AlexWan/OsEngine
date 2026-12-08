@@ -836,6 +836,13 @@ namespace OsEngine.Market.Servers.Optimizer
 
                     string str = reader.ReadLine();
 
+                    if (TesterServer.IsOsEngineTickRow(str))
+                    {
+                        security.Remove(security[security.Count - 1]);
+                        reader.Close();
+                        continue;
+                    }
+
                     try
                     {
                         // check whether candles are in the file / смотрим свечи ли в файле
