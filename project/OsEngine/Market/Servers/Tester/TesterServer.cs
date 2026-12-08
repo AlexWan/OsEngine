@@ -1492,6 +1492,10 @@ namespace OsEngine.Market.Servers.Tester
             return true;
         }
 
+        // True on any pause at data EOF: exhaustion stop and a manual pause after EOF read the same.
+        public bool IsDataExhaustedPause
+            => _dataIsActive && TesterRegime == TesterRegime.Pause && AllCandleDataExhausted();
+
         private DateTime _timeLastEventNextMinute;
 
         public event Action EndNextMinuteWithCandlesEvent;
