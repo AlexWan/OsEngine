@@ -801,6 +801,23 @@ namespace OsEngine.Market.Servers.Tester
                     return;
                 }
 
+                // The period is checked before the pause write: a period refusal must leave a running session untouched
+                // the period from the file can be stale against the data, we bring it in line before the start
+                NormalizeTestPeriod();
+
+                if (TimeStart == DateTime.MinValue)
+                {
+                    SendLogMessage(OsLocalization.Market.Message47, LogMessageType.System);
+                    return;
+                }
+
+                // the end earlier than the start is not a period: it would stop the test on the first tick by the timer message
+                if (TimeEnd <= TimeStart)
+                {
+                    SendLogMessage(OsLocalization.Market.Label376, LogMessageType.System);
+                    return;
+                }
+
                 bool resumeFromPause = TesterRegime != TesterRegime.NotActive;
 
                 TesterRegime = TesterRegime.Pause;
@@ -809,8 +826,6 @@ namespace OsEngine.Market.Servers.Tester
                 TestingFastIsActivate = false;
 
                 ServerMaster.ClearOrders();
-
-                SendLogMessage(OsLocalization.Market.Message35, LogMessageType.System);
 
                 if (_candleSeriesTesterActivate != null)
                 {
@@ -845,9 +860,14 @@ namespace OsEngine.Market.Servers.Tester
 
                 Thread.Sleep(timeToWaitConnect);
 
+                // One-shot zero budget: only a count that never turned positive ends the wait early
+                const int zeroSeriesBudgetMs = 3000;
+
                 int lastActiveCount = -1;
                 int stableMs = 0;
                 int waitSeriesMs = 0;
+                int zeroMs = 0;
+                bool sawSeriesOnce = false;
 
                 // ожидание «серий сколько в прошлом прогоне» невыполнимо,
                 // когда набор подписок между прогонами сократился (BUG-0187):
@@ -857,9 +877,28 @@ namespace OsEngine.Market.Servers.Tester
                 {
                     int currentCount = _candleManager.ActiveSeriesCount;
 
-                    if (currentCount == lastActiveCount)
+                    if (currentCount > 0)
                     {
-                        stableMs += 50;
+                        sawSeriesOnce = true;
+
+                        if (currentCount == lastActiveCount)
+                        {
+                            stableMs += 50;
+                        }
+                        else
+                        {
+                            lastActiveCount = currentCount;
+                            stableMs = 0;
+                        }
+                    }
+                    else if (!sawSeriesOnce)
+                    {
+                        zeroMs += 50;
+
+                        if (zeroMs >= zeroSeriesBudgetMs)
+                        {
+                            break;
+                        }
                     }
                     else
                     {
@@ -871,23 +910,17 @@ namespace OsEngine.Market.Servers.Tester
                     waitSeriesMs += 50;
                 }
 
+                // A fresh read also catches the ceiling exit and the flapping that ended at zero
+                if (_candleManager.ActiveSeriesCount == 0)
+                {
+                    SendLogMessage(OsLocalization.Market.Message38, LogMessageType.Error);
+                    return;
+                }
+
+                // The start notice is emitted once the run is committed and nothing above refused it
+                SendLogMessage(OsLocalization.Market.Message35, LogMessageType.System);
+
                 _allTrades = null;
-
-                // the period from the file can be stale against the data, we bring it in line before the start
-                NormalizeTestPeriod();
-
-                if (TimeStart == DateTime.MinValue)
-                {
-                    SendLogMessage(OsLocalization.Market.Message47, LogMessageType.System);
-                    return;
-                }
-
-                // the end earlier than the start is not a period: it would stop the test on the first tick by the timer message
-                if (TimeEnd <= TimeStart)
-                {
-                    SendLogMessage(OsLocalization.Market.Label376, LogMessageType.System);
-                    return;
-                }
 
                 // The clock starts at the test start time. The seed is cut to the start of the start
                 // minute: candle delivery matches TimeNow against the candle TimeStart, so a fractional
