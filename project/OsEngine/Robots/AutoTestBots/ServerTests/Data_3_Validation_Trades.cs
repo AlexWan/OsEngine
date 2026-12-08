@@ -257,7 +257,28 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
                 if (tradeLast.Time == tradeNow.Time)
                 {
-                    if (tradeLast.Id == tradeNow.Id)
+                    bool lastHasId = !string.IsNullOrEmpty(tradeLast.Id);
+                    bool nowHasId = !string.IsNullOrEmpty(tradeNow.Id);
+
+                    bool isDuplicate;
+                    if (lastHasId && nowHasId)
+                    {
+                        isDuplicate = tradeLast.Id == tradeNow.Id;
+                    }
+                    else if (!lastHasId && !nowHasId)
+                    {
+                        // Ticks without a connector Id carry no identity, so only a fully identical pair is a duplicate.
+                        isDuplicate = tradeLast.Price == tradeNow.Price
+                            && tradeLast.Volume == tradeNow.Volume
+                            && tradeLast.Side == tradeNow.Side;
+                    }
+                    else
+                    {
+                        // Only one tick has an Id, so the pair cannot be matched by identity.
+                        isDuplicate = false;
+                    }
+
+                    if (isDuplicate)
                     {
                         SetNewError("Error 9. Trades time is equal!");
                         return;
