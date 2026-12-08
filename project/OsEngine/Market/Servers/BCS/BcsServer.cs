@@ -4240,7 +4240,7 @@ namespace OsEngine.Market.Servers.BCS
                 {
                     newOrder.NumberUser = orderUserNumber;
 
-                    AddOrderIdAndUserNum(orderEvent.data.orderId, orderUserNumber);
+                    AddOrderIdAndUserNum(orderEvent.data.orderId, orderUserNumber, matchedGuid);
                 }
 
                 newOrder.NumberMarket = orderEvent.data.orderNumber;
@@ -4684,6 +4684,8 @@ namespace OsEngine.Market.Servers.BCS
         private List<int> _finishedOrderNumbers;
         // A price edit cancels the old broker order under a new id; Cancel events for replaced ids belong to the edit, not to the order lifecycle.
         private List<Guid> _replacedOrderGuids;
+        // Broker order ids resolved to client order ids; REST recovery records carry broker ids only.
+        private Dictionary<string, Guid> _guidByOrderId;
         private const int FinishedMappingValveThreshold = 2000;
 
         // первоначальный номер -> последний номер после смены цены (постоянный,
@@ -5449,12 +5451,20 @@ namespace OsEngine.Market.Servers.BCS
                     order.SecurityClassCode = record.classCode;
                 }
 
+                bool replacedEditRecord = false;
+
                 lock (_orderNumbersLocker)
                 {
                     if (_userNumberByOrderId.TryGetValue(record.orderId, out int userNumber))
                     {
                         order.NumberUser = userNumber;
                     }
+
+                    // An edit cancels the original order; its terminal REST record must not finish the live replacement
+                    replacedEditRecord = _guidByOrderId != null
+                        && _replacedOrderGuids != null
+                        && _guidByOrderId.TryGetValue(record.orderId, out Guid recordGuid)
+                        && _replacedOrderGuids.Contains(recordGuid);
                 }
 
                 order.NumberMarket = record.orderNum;
@@ -5493,6 +5503,7 @@ namespace OsEngine.Market.Servers.BCS
                 }
 
                 if (order.NumberUser != 0
+                    && !replacedEditRecord
                     && (order.State == OrderStateType.Done || order.State == OrderStateType.Cancel))
                 {
                     MarkOrderFinished(order.NumberUser);
@@ -5724,11 +5735,14 @@ namespace OsEngine.Market.Servers.BCS
             }
         }
 
-        private void AddOrderIdAndUserNum(string orderId, int userNumber)
+        private void AddOrderIdAndUserNum(string orderId, int userNumber, Guid clientOrderId)
         {
             lock (_orderNumbersLocker)
             {
                 _userNumberByOrderId.TryAdd(orderId, userNumber);
+
+                _guidByOrderId ??= [];
+                _guidByOrderId[orderId] = clientOrderId;
             }
         }
 
@@ -5809,13 +5823,36 @@ namespace OsEngine.Market.Servers.BCS
             }
         }
 
-        // Removes one mapping trio and releases its terminal mark. Callers hold _orderNumbersLocker.
+        // Removes one mapping entry and its secondary keys. Callers hold _orderNumbersLocker.
         private void RemoveOrderMappingEntry(int userNumber)
         {
             if (_guidByNumberOrders.TryGetValue(userNumber, out Guid guid))
             {
                 _numberByGuidOrders.Remove(guid);
                 _guidByNumberOrders.Remove(userNumber);
+
+                if (_guidByOrderId != null)
+                {
+                    List<string> idKeys = null;
+                    Dictionary<string, Guid>.Enumerator idEntor = _guidByOrderId.GetEnumerator();
+
+                    while (idEntor.MoveNext())
+                    {
+                        if (idEntor.Current.Value == guid)
+                        {
+                            idKeys ??= [];
+                            idKeys.Add(idEntor.Current.Key);
+                        }
+                    }
+
+                    if (idKeys != null)
+                    {
+                        for (int i = 0; i < idKeys.Count; i++)
+                        {
+                            _guidByOrderId.Remove(idKeys[i]);
+                        }
+                    }
+                }
             }
 
             List<string> keys = null;
