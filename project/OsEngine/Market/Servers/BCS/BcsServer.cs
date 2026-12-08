@@ -4170,6 +4170,12 @@ namespace OsEngine.Market.Servers.BCS
                     {
                         isMyOrder = true;
                     }
+
+                    if (isMyOrder
+                        && (stateType == OrderStateType.Done || stateType == OrderStateType.Cancel || stateType == OrderStateType.Fail))
+                    {
+                        MarkOrderFinished(orderUserNumber);
+                    }
                 }
 
                 if (stateType == OrderStateType.Fail && isMyOrder)
@@ -4665,6 +4671,9 @@ namespace OsEngine.Market.Servers.BCS
         private Queue<int> _orderQueue = new Queue<int>();
         private List<List<string>> _changedOrderNumsMarket = [];
         private Dictionary<string, int> _userNumberByOrderId = new Dictionary<string, int>();
+        // User numbers marked terminal by WS/REST events; queue cleanup evicts only these. Any full reset of the mapping dictionaries must clear this list too.
+        private List<int> _finishedOrderNumbers;
+        private const int FinishedMappingValveThreshold = 2000;
 
         // первоначальный номер -> последний номер после смены цены (постоянный,
         // в отличие от цепочек _changedOrderNumsMarket, которые удаляются на финале)
@@ -5418,9 +5427,12 @@ namespace OsEngine.Market.Servers.BCS
                     order.SecurityClassCode = record.classCode;
                 }
 
-                if (_userNumberByOrderId.TryGetValue(record.orderId, out int userNumber))
+                lock (_orderNumbersLocker)
                 {
-                    order.NumberUser = userNumber;
+                    if (_userNumberByOrderId.TryGetValue(record.orderId, out int userNumber))
+                    {
+                        order.NumberUser = userNumber;
+                    }
                 }
 
                 order.NumberMarket = record.orderNum;
@@ -5456,6 +5468,12 @@ namespace OsEngine.Market.Servers.BCS
                 {
                     order.State = OrderStateType.Active;
                     order.TimeCreate = ConvertUtsStringToDateTimeRu(record.updateDateTime);
+                }
+
+                if (order.NumberUser != 0
+                    && (order.State == OrderStateType.Done || order.State == OrderStateType.Cancel))
+                {
+                    MarkOrderFinished(order.NumberUser);
                 }
 
                 if (recordType == "1")
@@ -5655,7 +5673,11 @@ namespace OsEngine.Market.Servers.BCS
                 _numberByGuidOrders[clientOrderId] = userNumber;
                 _orderQueue.Enqueue(userNumber);
 
-                if (_guidByNumberOrders.Count >= 500)
+                if (_guidByNumberOrders.Count > FinishedMappingValveThreshold)
+                {
+                    RemoveFirstElementsQueue(FinishedMappingValveThreshold);
+                }
+                else if (_guidByNumberOrders.Count >= 500)
                 {
                     RemoveFirstElementsQueue(50);
                 }
@@ -5690,33 +5712,104 @@ namespace OsEngine.Market.Servers.BCS
 
         private void RemoveFirstElementsQueue(int count)
         {
-            List<string> keys = [];
-
-            for (int i = 0; i < count && _orderQueue.Count > 0; i++)
+            lock (_orderNumbersLocker)
             {
-                int key = _orderQueue.Dequeue();
+                int evicted = 0;
+                int scanLimit = _orderQueue.Count;
+                List<int> active = [];
 
-                if (_guidByNumberOrders.TryGetValue(key, out Guid value))
+                // The whole queue is scanned and live keys are re-enqueued in order, so a partial trim never rotates FIFO
+                for (int i = 0; i < scanLimit; i++)
                 {
-                    _numberByGuidOrders.Remove(value);
-                    _guidByNumberOrders.Remove(key);
+                    int key = _orderQueue.Dequeue();
 
-                    Dictionary<string, int>.Enumerator entor = _userNumberByOrderId.GetEnumerator();
-
-                    while (entor.MoveNext())
+                    // stale queue token: mapping already removed, the token is dropped
+                    if (!_guidByNumberOrders.ContainsKey(key))
                     {
-                        if (entor.Current.Value == key)
-                        {
-                            keys.Add(entor.Current.Key);
-                        }
+                        continue;
                     }
+
+                    if (evicted < count && _finishedOrderNumbers != null && _finishedOrderNumbers.Contains(key))
+                    {
+                        RemoveOrderMappingEntry(key);
+                        evicted++;
+                    }
+                    else
+                    {
+                        active.Add(key);
+                    }
+                }
+
+                // The valve runs only on an explicit valve-sized request, so routine trims never force-evict live entries
+                if (count >= FinishedMappingValveThreshold && evicted < count
+                    && _guidByNumberOrders.Count >= FinishedMappingValveThreshold)
+                {
+                    SendLogMessage("BCS order-mapping safety valve: current count " + _guidByNumberOrders.Count
+                        + " reached threshold " + FinishedMappingValveThreshold
+                        + " without enough terminal-marked candidates, forcing FIFO eviction",
+                        LogMessageType.Warning);
+
+                    int forced = Math.Min(Math.Min(count - evicted, 50), active.Count);
+
+                    for (int i = 0; i < forced; i++)
+                    {
+                        RemoveOrderMappingEntry(active[i]);
+                    }
+
+                    active.RemoveRange(0, forced);
+                }
+
+                for (int i = 0; i < active.Count; i++)
+                {
+                    _orderQueue.Enqueue(active[i]);
+                }
+            }
+        }
+
+        // Marks a finished user number as evictable. Terminal states only; see GetOrderState for the WS mapping.
+        private void MarkOrderFinished(int userNumber)
+        {
+            lock (_orderNumbersLocker)
+            {
+                _finishedOrderNumbers ??= [];
+
+                if (!_finishedOrderNumbers.Contains(userNumber))
+                {
+                    _finishedOrderNumbers.Add(userNumber);
+                }
+            }
+        }
+
+        // Removes one mapping trio and releases its terminal mark. Callers hold _orderNumbersLocker.
+        private void RemoveOrderMappingEntry(int userNumber)
+        {
+            if (_guidByNumberOrders.TryGetValue(userNumber, out Guid guid))
+            {
+                _numberByGuidOrders.Remove(guid);
+                _guidByNumberOrders.Remove(userNumber);
+            }
+
+            List<string> keys = null;
+            Dictionary<string, int>.Enumerator entor = _userNumberByOrderId.GetEnumerator();
+
+            while (entor.MoveNext())
+            {
+                if (entor.Current.Value == userNumber)
+                {
+                    keys ??= [];
+                    keys.Add(entor.Current.Key);
                 }
             }
 
-            for (int j = 0; j < keys.Count; j++)
+            if (keys != null)
             {
-                _userNumberByOrderId.Remove(keys[j]);
+                for (int i = 0; i < keys.Count; i++)
+                {
+                    _userNumberByOrderId.Remove(keys[i]);
+                }
             }
+
+            _finishedOrderNumbers?.Remove(userNumber);
         }
 
         private readonly object _securitiesLocker = new object();
