@@ -166,6 +166,7 @@ namespace OsEngine.Entity
 
         // кэш средней цены исполнения. В файл не сохраняется:
         // после перезапуска терминала пересчитывается по загруженным трейдам
+        // Both fields are read and written only under _tradesLocker.
         private decimal _middlePriceCache;
         private bool _middlePriceChange = true;
 
@@ -416,42 +417,45 @@ namespace OsEngine.Entity
         /// </summary>
         public decimal GetMiddlePrice()
         {
-            if (_trades == null)
+            lock (_tradesLocker)
             {
-                return Price;
-            }
-
-            if (_middlePriceChange == false)
-            {
-                return _middlePriceCache;
-            }
-
-            decimal price = 0;
-
-            decimal volumeExecute = 0;
-
-            for (int i = 0; i < _trades.Count; i++)
-            {
-                if (_trades[i] == null)
+                if (_trades == null)
                 {
-                    continue;
+                    return Price;
                 }
 
-                price += _trades[i].Volume * _trades[i].Price;
-                volumeExecute += _trades[i].Volume;
+                if (_middlePriceChange == false)
+                {
+                    return _middlePriceCache;
+                }
+
+                decimal price = 0;
+
+                decimal volumeExecute = 0;
+
+                for (int i = 0; i < _trades.Count; i++)
+                {
+                    if (_trades[i] == null)
+                    {
+                        continue;
+                    }
+
+                    price += _trades[i].Volume * _trades[i].Price;
+                    volumeExecute += _trades[i].Volume;
+                }
+
+                if (volumeExecute == 0)
+                {
+                    return Price;
+                }
+
+                price = price / volumeExecute;
+
+                _middlePriceCache = price;
+                _middlePriceChange = false;
+
+                return price;
             }
-
-            if (volumeExecute == 0)
-            {
-                return Price;
-            }
-
-            price = price / volumeExecute;
-
-            _middlePriceCache = price;
-            _middlePriceChange = false;
-
-            return price;
         }
 
         /// <summary>
