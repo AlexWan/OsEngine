@@ -5395,10 +5395,14 @@ namespace OsEngine.Market.Servers.Tester
                 // The last record must be established by the reads below, otherwise the file is rejected
                 string lastString2 = null;
 
-                if (string.IsNullOrEmpty(firstRowInFile))
+                // The shared parser returns silently on blank rows, so the loader owns rejection of empty files.
+                if (string.IsNullOrWhiteSpace(firstRowInFile))
                 {
-                    security.Remove(security[security.Count - 1]);
                     reader.Close();
+                    security.Remove(security[security.Count - 1]);
+                    SendLogMessage(OsLocalization.ConvertToLocString(
+                        "Eng:The tick file is rejected. The first line is empty. The security is not loaded_Ru:Тиковый файл отклонён. Первая строка пуста. Бумага не загружена_")
+                        + " " + files[i], LogMessageType.Error);
                     continue;
                 }
 
