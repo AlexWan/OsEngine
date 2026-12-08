@@ -1929,7 +1929,7 @@ namespace OsEngine.Market.Servers.BCS
             }
 
             List<Candle> candles = new List<Candle>();
-            TimeSpan requestTimeSpan = TimeSpan.FromTicks(timeFrameBuilder.TimeFrameTimeSpan.Ticks * 1440);
+            TimeSpan requestTimeSpan = TimeSpan.FromTicks(timeFrameBuilder.TimeFrameTimeSpan.Ticks * 1000);
             DateTime requestStartTime = startTime;
 
             while (requestStartTime < endTime)
