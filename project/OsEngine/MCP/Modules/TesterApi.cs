@@ -653,7 +653,27 @@ namespace OsEngine.MCP.Modules
         // Ceiling for the tester readiness wait in StartTesting; the worker load has a fixed head start.
         private const int ReadyWaitTimeoutSeconds = 60;
 
+        // MCP dispatches every request on its own task; two overlapping starts would call TestingStart twice and reset the running test again.
+        private static int _startTestingInFlight;
+
         private object StartTesting(JsonElement parameters)
+        {
+            if (System.Threading.Interlocked.CompareExchange(ref _startTestingInFlight, 1, 0) != 0)
+            {
+                throw new InvalidOperationException("tester_start is already in progress.");
+            }
+
+            try
+            {
+                return StartTestingOnce(parameters);
+            }
+            finally
+            {
+                System.Threading.Interlocked.Exchange(ref _startTestingInFlight, 0);
+            }
+        }
+
+        private object StartTestingOnce(JsonElement parameters)
         {
             TesterServer server = GetTesterServerRequired();
             EnsureSubscribed(server);
