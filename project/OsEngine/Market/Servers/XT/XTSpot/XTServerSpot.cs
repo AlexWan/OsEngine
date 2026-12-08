@@ -973,6 +973,22 @@ namespace OsEngine.Market.Servers.XT.XTSpot
                 {
                     if (ServerStatus != ServerConnectStatus.Disconnect)
                     {
+                        // A close from a socket outside the active list comes from an abandoned split socket, not from the live link.
+                        bool activeSocket;
+                        try
+                        {
+                            activeSocket = sender is WebSocketDeflate closingSocket && _webSocketPublic.Contains(closingSocket);
+                        }
+                        catch
+                        {
+                            // Fail open: a list read racing a mutation must not silence a real disconnect.
+                            activeSocket = true;
+                        }
+                        if (!activeSocket)
+                        {
+                            SendLogMessage($"{this.GetType().Name} WebSocket Public closed but not in list. Ignored. ReadyState: {(sender as WebSocketDeflate)?.ReadyState}", LogMessageType.System);
+                            return;
+                        }
                         string message = this.GetType().Name + OsLocalization.Market.Message101 + "\n";
                         message += OsLocalization.Market.Message102;
 
@@ -1147,6 +1163,12 @@ namespace OsEngine.Market.Servers.XT.XTSpot
                 {
                     if (ServerStatus != ServerConnectStatus.Disconnect)
                     {
+                        // A close from a stale private socket arrives after reconnect replaced it; the live private socket is current.
+                        if (!ReferenceEquals(sender, _webSocketPrivate))
+                        {
+                            SendLogMessage($"{this.GetType().Name} WebSocket Private closed but not current. Ignored.", LogMessageType.System);
+                            return;
+                        }
                         string message = this.GetType().Name + OsLocalization.Market.Message101 + "\n";
                         message += OsLocalization.Market.Message102;
 
@@ -1291,6 +1313,22 @@ namespace OsEngine.Market.Servers.XT.XTSpot
                         {
                             _webSocketPublic.Add(newSocket);
                             webSocketPublic = newSocket;
+                        }
+                        else
+                        {
+                            // Detach handlers before disposal so a late close of the unopened socket cannot reach connector events.
+                            try
+                            {
+                                newSocket.OnOpen -= WebSocketPublicNew_OnOpen;
+                                newSocket.OnMessage -= WebSocketPublicNew_OnMessage;
+                                newSocket.OnError -= WebSocketPublicNew_OnError;
+                                newSocket.OnClose -= WebSocketPublicNew_OnClose;
+                                newSocket.Dispose();
+                            }
+                            catch (Exception ex)
+                            {
+                                SendLogMessage($"{this.GetType().Name} split socket cleanup failed: {ex.GetType().Name}: {ex.Message}", LogMessageType.Error);
+                            }
                         }
                     }
 
