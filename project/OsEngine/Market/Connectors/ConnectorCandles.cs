@@ -947,8 +947,6 @@ namespace OsEngine.Market.Connectors
 
         private static readonly object _aliveTasksArrayLocker = new object();  // bug-0654: static field guards static state, monitor must be process-wide
 
-        private bool _alreadyCheckedInAliveTasksArray = false;
-
         private static int _tasksCountOnSubscribe = 0;
 
         private static readonly object _tasksCountLocker = new object();  // bug-0654: static field guards static state, monitor must be process-wide
@@ -957,10 +955,10 @@ namespace OsEngine.Market.Connectors
 
         private async void Subscribe()
         {
+            // Per-run ownership token: the finally of this stack frame releases only the slot this run incremented.
+            bool slotHeld = false;
             try
             {
-                _alreadyCheckedInAliveTasksArray = false;
-
                 while (true)
                 {
                     if (ServerType == ServerType.Optimizer)
@@ -994,10 +992,10 @@ namespace OsEngine.Market.Connectors
 
                         lock (_aliveTasksArrayLocker)
                         {
-                            if (_alreadyCheckedInAliveTasksArray == false)
+                            if (slotHeld == false)
                             {
                                 _aliveTasks++;
-                                _alreadyCheckedInAliveTasksArray = true;
+                                slotHeld = true;
                             }
 
                             if (millisecondsToDelay < 500)
@@ -1226,10 +1224,8 @@ namespace OsEngine.Market.Connectors
             finally
             {
                 // The live branch incremented once per task run; every exit path including the exception one releases it.
-                if (_alreadyCheckedInAliveTasksArray)
+                if (slotHeld)
                 {
-                    _alreadyCheckedInAliveTasksArray = false;
-
                     lock (_aliveTasksArrayLocker)
                     {
                         if (_aliveTasks > 0)
