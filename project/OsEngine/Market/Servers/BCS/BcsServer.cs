@@ -4155,6 +4155,7 @@ namespace OsEngine.Market.Servers.BCS
 
                 bool isMyOrder = false;
                 int orderUserNumber = 0;
+                Guid matchedGuid = Guid.Empty;
 
                 lock (_orderNumbersLocker)
                 {
@@ -4164,14 +4165,22 @@ namespace OsEngine.Market.Servers.BCS
                         && _numberByGuidOrders.TryGetValue(originalId, out orderUserNumber))
                     {
                         isMyOrder = true;
+                        matchedGuid = originalId;
                     }
                     else if (Guid.TryParse(orderEvent.clientOrderId, out Guid currentId)
                         && _numberByGuidOrders.TryGetValue(currentId, out orderUserNumber))
                     {
                         isMyOrder = true;
+                        matchedGuid = currentId;
                     }
 
-                    if (isMyOrder
+                    // Cancel of a price-edited order arrives under the replaced id and must not finish the live order
+                    bool replacedEditCancel = stateType == OrderStateType.Cancel
+                        && matchedGuid != Guid.Empty
+                        && _replacedOrderGuids != null
+                        && _replacedOrderGuids.Contains(matchedGuid);
+
+                    if (isMyOrder && !replacedEditCancel
                         && (stateType == OrderStateType.Done || stateType == OrderStateType.Cancel || stateType == OrderStateType.Fail))
                     {
                         MarkOrderFinished(orderUserNumber);
@@ -4673,6 +4682,8 @@ namespace OsEngine.Market.Servers.BCS
         private Dictionary<string, int> _userNumberByOrderId = new Dictionary<string, int>();
         // User numbers marked terminal by WS/REST events; queue cleanup evicts only these. Any full reset of the mapping dictionaries must clear this list too.
         private List<int> _finishedOrderNumbers;
+        // A price edit cancels the old broker order under a new id; Cancel events for replaced ids belong to the edit, not to the order lifecycle.
+        private List<Guid> _replacedOrderGuids;
         private const int FinishedMappingValveThreshold = 2000;
 
         // первоначальный номер -> последний номер после смены цены (постоянный,
@@ -4964,6 +4975,17 @@ namespace OsEngine.Market.Servers.BCS
 
                     if (response.status == "OK")
                     {
+                        // The edit cancels the order under this id; keep it to filter the edit's own Cancel event
+                        lock (_orderNumbersLocker)
+                        {
+                            _replacedOrderGuids ??= [];
+                            _replacedOrderGuids.Add(guid);
+                            while (_replacedOrderGuids.Count > 1000)
+                            {
+                                _replacedOrderGuids.RemoveAt(0);
+                            }
+                        }
+
                         UpdateOrderIdsAfterReplace(order.NumberUser, clientOrderId);
                         order.Price = newPrice;
                         MyOrderEvent?.Invoke(order);
@@ -5712,6 +5734,8 @@ namespace OsEngine.Market.Servers.BCS
 
         private void RemoveFirstElementsQueue(int count)
         {
+            string valveWarning = null;
+
             lock (_orderNumbersLocker)
             {
                 int evicted = 0;
@@ -5744,10 +5768,9 @@ namespace OsEngine.Market.Servers.BCS
                 if (count >= FinishedMappingValveThreshold && evicted < count
                     && _guidByNumberOrders.Count >= FinishedMappingValveThreshold)
                 {
-                    SendLogMessage("BCS order-mapping safety valve: current count " + _guidByNumberOrders.Count
+                    valveWarning = "BCS order-mapping safety valve: current count " + _guidByNumberOrders.Count
                         + " reached threshold " + FinishedMappingValveThreshold
-                        + " without enough terminal-marked candidates, forcing FIFO eviction",
-                        LogMessageType.Warning);
+                        + " without enough terminal-marked candidates, forcing FIFO eviction";
 
                     int forced = Math.Min(Math.Min(count - evicted, 50), active.Count);
 
@@ -5763,6 +5786,12 @@ namespace OsEngine.Market.Servers.BCS
                 {
                     _orderQueue.Enqueue(active[i]);
                 }
+            }
+
+            // A throwing log subscriber must not abort the enqueue pass that restores the queue under the live mappings
+            if (valveWarning != null)
+            {
+                SendLogMessage(valveWarning, LogMessageType.Warning);
             }
         }
 
