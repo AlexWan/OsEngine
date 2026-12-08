@@ -908,8 +908,6 @@ namespace OsEngine.Market.Connectors
 
             try
             {
-                DateTime timestart = DateTime.Now;
-
                 if (_mySeries != null)
                 {
                     _mySeries.Stop();
@@ -1013,13 +1011,6 @@ namespace OsEngine.Market.Connectors
 
                     if (_needToStopThread)
                     {
-                        lock (_aliveTasksArrayLocker)
-                        {
-                            if (_aliveTasks > 0)
-                            {
-                                _aliveTasks--;
-                            }
-                        }
                         return;
                     }
 
@@ -1124,13 +1115,6 @@ namespace OsEngine.Market.Connectors
                         {
                             if (_needToStopThread)
                             {
-                                lock (_aliveTasksArrayLocker)
-                                {
-                                    if (_aliveTasks > 0)
-                                    {
-                                        _aliveTasks--;
-                                    }
-                                }
                                 return;
                             }
                             if (_myServer == null)
@@ -1174,17 +1158,23 @@ namespace OsEngine.Market.Connectors
                                 _tasksCountOnSubscribe++;
                             }
 
-                            lock (_myServerLocker)
+                            try
                             {
-                                if (_myServer != null)
+                                lock (_myServerLocker)
                                 {
-                                    _mySeries = _myServer.StartThisSecurity(_securityName, TimeFrameBuilder, _securityClass);
+                                    if (_myServer != null)
+                                    {
+                                        _mySeries = _myServer.StartThisSecurity(_securityName, TimeFrameBuilder, _securityClass);
+                                    }
                                 }
                             }
-
-                            lock (_tasksCountLocker)
+                            finally
                             {
-                                _tasksCountOnSubscribe--;
+                                // A throwing subscription must not leave the slot count inflated and jam the gate above.
+                                lock (_tasksCountLocker)
+                                {
+                                    _tasksCountOnSubscribe--;
+                                }
                             }
 
                             if (ServerType == ServerType.Optimizer)
@@ -1224,14 +1214,6 @@ namespace OsEngine.Market.Connectors
                         SecuritySubscribeEvent(Security);
                     }
 
-                    lock (_aliveTasksArrayLocker)
-                    {
-                        if (_aliveTasks > 0)
-                        {
-                            _aliveTasks--;
-                        }
-                    }
-
                     return;
                 }
             }
@@ -1240,6 +1222,22 @@ namespace OsEngine.Market.Connectors
                 // Exception exit is not a planned stop: the next Reconnect must be allowed to restart the task.
                 _taskIsDead = true;
                 SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+            finally
+            {
+                // The live branch incremented once per task run; every exit path including the exception one releases it.
+                if (_alreadyCheckedInAliveTasksArray)
+                {
+                    _alreadyCheckedInAliveTasksArray = false;
+
+                    lock (_aliveTasksArrayLocker)
+                    {
+                        if (_aliveTasks > 0)
+                        {
+                            _aliveTasks--;
+                        }
+                    }
+                }
             }
         }
 
@@ -1297,7 +1295,15 @@ namespace OsEngine.Market.Connectors
         private void _myServer_NeedToReconnectEvent()
         {
             // Only the hard path survives the throttle window right behind a config apply burst.
-            ReconnectHard();
+            try
+            {
+                ReconnectHard();
+            }
+            catch (Exception error)
+            {
+                // A throw escaping this callback kills the raise site and every other subscriber of the event.
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
         }
 
         #endregion
