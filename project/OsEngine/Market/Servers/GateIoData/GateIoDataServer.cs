@@ -1,5 +1,6 @@
 ﻿using Newtonsoft.Json;
 using OsEngine.Entity;
+using OsEngine.Language;
 using OsEngine.Logging;
 using OsEngine.Market.Servers.Entity;
 using OsEngine.Market.Servers.GateIoData.Entity;
@@ -756,8 +757,8 @@ namespace OsEngine.Market.Servers.GateIoData
 
             if (startTime.Year < 2022)
             {
+                startTime = new DateTime(2022, 01, 01);
                 startArchiveDate = "202201";
-                endArchiveDate = "202201";
             }
 
             List<string> needsDayPaths = new List<string>();
@@ -788,11 +789,29 @@ namespace OsEngine.Market.Servers.GateIoData
                 SendLogMessage($"Atention! The loading of trades for the current month can be very long.\n" +
                    $"For fast loading, set end time to {currMonthStart.ToShortDateString()}.", LogMessageType.Error);
 
-                List<Trade> trades = GetOneMonthArchives(security, startArchiveDate, secGroup, needsDayPaths);
+                List<string> archiveDates = GetMonthsList(startTime, currMonthStart.AddMonths(-1));
 
-                if (trades != null && trades.Count > 0)
+                SendLogMessage(OsLocalization.ConvertToLocString("Eng:Trades processing_Ru:Обработка трейдов_") + " " + archiveDates.Count + " " + security.Name, LogMessageType.System);
+
+                // One read pass after all downloads: per-month reads re-delete neighbouring months' day files.
+                for (int i = 0; i < archiveDates.Count; i++)
                 {
-                    allTrades.AddRange(trades);
+                    string needDay = _dailyArchivesPaths.Find(p => p.Contains(security.Name + archiveDates[i]));
+
+                    if (needDay == null) // нет архивов за этот месяц
+                    {
+                        TryGetTradesByMonth(security, archiveDates[i], secGroup);
+                    }
+                }
+
+                for (int i = 0; i < needsDayPaths.Count; i++)
+                {
+                    if (File.Exists(needsDayPaths[i]))
+                    {
+                        List<Trade> dailyTrades = GetTradesByDay(needsDayPaths[i], security);
+
+                        allTrades.AddRange(dailyTrades);
+                    }
                 }
 
                 List<Trade> currMonthTrades = GetTradesCurrMonth(security, currMonthStart, endTime);
@@ -806,10 +825,11 @@ namespace OsEngine.Market.Servers.GateIoData
             {
                 if (startArchiveDate != endArchiveDate)
                 {
-                    // взять из двух месячных архивов
-                    string[] archiveDates = [startArchiveDate, endArchiveDate];
+                    List<string> archiveDates = GetMonthsList(startTime, endTime);
 
-                    for (int i = 0; i < archiveDates.Length; i++)
+                    SendLogMessage(OsLocalization.ConvertToLocString("Eng:Trades processing_Ru:Обработка трейдов_") + " " + archiveDates.Count + " " + security.Name, LogMessageType.System);
+
+                    for (int i = 0; i < archiveDates.Count; i++)
                     {
                         string needDay = _dailyArchivesPaths.Find(p => p.Contains(security.Name + archiveDates[i]));
 
