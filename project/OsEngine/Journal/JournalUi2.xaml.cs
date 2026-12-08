@@ -1342,11 +1342,6 @@ namespace OsEngine.Journal
                 {
                     return;
                 }
-                if (double.IsNaN(_chartEquity.ChartAreas[0].AxisX.ScaleView.Size))
-                {
-                    return;
-                }
-
                 if (e.X == _lastMouseXValue)
                 {
                     return;
@@ -3059,11 +3054,6 @@ namespace OsEngine.Journal
                 {
                     return;
                 }
-                if (double.IsNaN(_chartPortfolio.ChartAreas[0].AxisX.ScaleView.Size))
-                {
-                    return;
-                }
-
                 if (e.X == _lastMouseXValue)
                 {
                     return;
@@ -3606,11 +3596,6 @@ namespace OsEngine.Journal
         {
             try
             {
-                if (double.IsNaN(_chartDd.ChartAreas[0].AxisX.ScaleView.Size))
-                {
-                    return;
-                }
-
                 if (_chartDd.Series == null
                     || _chartDd.Series.Count == 0)
                 {
