@@ -810,6 +810,11 @@ namespace OsEngine.Market.Servers.Optimizer
 
                 for (int i = 0; i < files.Length; i++)
                 {
+                    if (TesterServer.IsTesterServiceFile(Path.GetFileName(files[i])))
+                    {
+                        continue;
+                    }
+
                     security.Add(new SecurityTester());
                     security[security.Count - 1].FileAddress = files[i];
 
@@ -1167,6 +1172,11 @@ namespace OsEngine.Market.Servers.Optimizer
 
             for (int i = 0; i < files.Length; i++)
             {
+                if (TesterServer.IsTesterServiceFile(Path.GetFileName(files[i])))
+                {
+                    continue;
+                }
+
                 security.Add(new SecurityTester());
                 security[security.Count - 1].FileAddress = files[i];
 
@@ -1444,6 +1454,11 @@ namespace OsEngine.Market.Servers.Optimizer
 
             for (int i = 0; i < files.Length; i++)
             {
+                if (TesterServer.IsTesterServiceFile(Path.GetFileName(files[i])))
+                {
+                    continue;
+                }
+
                 security.Add(new SecurityTester());
                 security[security.Count - 1].FileAddress = files[i];
 

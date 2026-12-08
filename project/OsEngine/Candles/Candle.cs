@@ -275,7 +275,19 @@ namespace OsEngine.Entity
         {
             //20131001,100000,97.8000000,97.9900000,97.7500000,97.9000000,1
             //<DATE>,<TIME>,<OPEN>,<HIGH>,<LOW>,<CLOSE>,<VOLUME>,<OPEN INTEREST>
+            // OsEngine writers emit >=7 fields (StringToSave, Finam row); 6 is the historical file minimum
+            if (string.IsNullOrWhiteSpace(In))
+            {
+                throw new FormatException("Candle row is empty.");
+            }
+
             string[] sIn = In.Split(',');
+
+            if (sIn.Length < 6)
+            {
+                string preview = In.Length > 40 ? In.Substring(0, 40) : In;
+                throw new FormatException("Malformed candle row, " + sIn.Length + " fields (min 6): " + preview);
+            }
 
             TimeStart = DateTimeParseHelper.ParseFromTwoStrings(sIn[0], sIn[1]);
 
