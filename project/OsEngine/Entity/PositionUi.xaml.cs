@@ -992,16 +992,9 @@ namespace OsEngine.Entity
 
                     Order curOrd = openOrders[i];
 
-                    for (int i2 = 0; i2 < curOrd.MyTrades.Count; i2++)
+                    if (curOrd.RemoveMyTrade(strNum))
                     {
-                        MyTrade curTrade = curOrd.MyTrades[i2];
-
-                        if (curTrade.NumberTrade == strNum)
-                        {
-                            curOrd.MyTrades.RemoveAt(i2);
-                            isInArray = true;
-                            break;
-                        }
+                        isInArray = true;
                     }
                     curOrd.ReCalculateVolume();
                 }
@@ -1015,16 +1008,9 @@ namespace OsEngine.Entity
 
                     Order curOrd = closeOrders[i];
 
-                    for (int i2 = 0; i2 < curOrd.MyTrades.Count; i2++)
+                    if (curOrd.RemoveMyTrade(strNum))
                     {
-                        MyTrade curTrade = curOrd.MyTrades[i2];
-
-                        if (curTrade.NumberTrade == strNum)
-                        {
-                            curOrd.MyTrades.RemoveAt(i2);
-                            isInArray = true;
-                            break;
-                        }
+                        isInArray = true;
                     }
                     curOrd.ReCalculateVolume();
                 }
