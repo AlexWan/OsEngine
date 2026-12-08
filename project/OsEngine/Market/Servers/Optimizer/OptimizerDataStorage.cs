@@ -1242,7 +1242,8 @@ namespace OsEngine.Market.Servers.Optimizer
 
                         string curStr = reader.ReadLine();
 
-                        if (string.IsNullOrEmpty(curStr))
+                        // A blank row is unreadable to the shared parser, so the skip must precede parsing.
+                        if (string.IsNullOrWhiteSpace(curStr))
                         {
                             continue;
                         }
@@ -1315,7 +1316,8 @@ namespace OsEngine.Market.Servers.Optimizer
                             // if the real part doesn't take place / если вещественной части нет
                             int length = 1;
 
-                            for (int i3 = open.ToString(culture).Length - 1; open.ToString(culture)[i3] == '0'; i3--)
+                            // A zero price renders as an all-zero string, so the backward scan stops at the left edge.
+                            for (int i3 = open.ToString(culture).Length - 1; i3 >= 0 && open.ToString(culture)[i3] == '0'; i3--)
                             {
                                 length = length * 10;
                             }
@@ -1349,7 +1351,7 @@ namespace OsEngine.Market.Servers.Optimizer
                     {
                         string lastRowInFile = reader.ReadLine();
 
-                        if (string.IsNullOrEmpty(lastRowInFile))
+                        if (string.IsNullOrWhiteSpace(lastRowInFile))
                         {
                             continue;
                         }
@@ -1362,8 +1364,11 @@ namespace OsEngine.Market.Servers.Optimizer
                     security[security.Count - 1].TimeEnd = trade2.Time;
                     security[security.Count - 1].Security.Expiration = trade2.Time;
                 }
-                catch (Exception)
+                catch (Exception error)
                 {
+                    SendLogMessage(OsLocalization.ConvertToLocString(
+                        "Eng:The tick file is rejected. The security is not loaded_Ru:Тиковый файл отклонён. Бумага не загружена_")
+                        + " " + files[i] + ". " + error.GetType().Name + ": " + error.Message, LogMessageType.Error);
                     security.Remove(security[security.Count - 1]);
                 }
 
