@@ -925,7 +925,8 @@ namespace OsEngine.Entity
         }
 
         /// <summary>
-        /// Opening time of the current entry cycle by executed trades, creation time when there are no trades
+        /// Position opening time. The time when the first transaction on our position passed on the exchange
+        /// if the transaction is not open yet, it will return the time to create the position
         /// </summary>
         public DateTime TimeOpen
         {
@@ -936,50 +937,30 @@ namespace OsEngine.Entity
                     return TimeCreate;
                 }
 
+                DateTime timeOpen = DateTime.MaxValue;
+
                 try
                 {
-                    DateTime boundary = TimeClose;
-                    DateTime timeOpen = DateTime.MaxValue;
-                    DateTime timeOpenAll = DateTime.MaxValue;
-
                     for (int i = 0; i < OpenOrders.Count; i++)
                     {
-                        // One indexer read per slot. A torn read under a concurrent shrink can return null or throw.
+                        // A torn indexer read under a concurrent shrink can return null from a cleared slot or throw.
                         Order openOrder = OpenOrders[i];
 
-                        if (openOrder == null)
+                        // Unexecuted orders report TimeCreate through TimeExecuteFirstTrade and would poison the minimum.
+                        if (openOrder == null || !openOrder.TradesIsComing)
                         {
                             continue;
                         }
 
-                        // Unexecuted orders report TimeCreate through TimeExecuteFirstTrade and would poison both minimums.
-                        if (!openOrder.TradesIsComing)
+                        if (openOrder.TimeExecuteFirstTrade < timeOpen)
                         {
-                            continue;
-                        }
-
-                        DateTime timeFirstTrade = openOrder.TimeExecuteFirstTrade;
-
-                        if (timeFirstTrade < timeOpenAll)
-                        {
-                            timeOpenAll = timeFirstTrade;
-                        }
-
-                        // Trades before the last close belong to an already finished entry cycle.
-                        if (timeFirstTrade >= boundary && timeFirstTrade < timeOpen)
-                        {
-                            timeOpen = timeFirstTrade;
+                            timeOpen = openOrder.TimeExecuteFirstTrade;
                         }
                     }
 
                     if (timeOpen != DateTime.MaxValue)
                     {
                         return timeOpen;
-                    }
-
-                    if (timeOpenAll != DateTime.MaxValue)
-                    {
-                        return timeOpenAll;
                     }
                 }
                 catch (ArgumentOutOfRangeException error)
