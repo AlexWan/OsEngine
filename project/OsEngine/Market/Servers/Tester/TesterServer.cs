@@ -5515,7 +5515,7 @@ namespace OsEngine.Market.Servers.Tester
                             // if the real part doesn't take place / если вещественной части нет
                             int length = 1;
 
-                            for (int i3 = open.ToString(culture).Length - 1; open.ToString(culture)[i3] == '0'; i3--)
+                            for (int i3 = open.ToString(culture).Length - 1; i3 >= 0 && open.ToString(culture)[i3] == '0'; i3--)
                             {
                                 length = length * 10;
                             }
