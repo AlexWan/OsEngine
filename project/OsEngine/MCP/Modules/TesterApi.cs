@@ -650,6 +650,9 @@ namespace OsEngine.MCP.Modules
 
         #region Run control and status
 
+        // Ceiling for the tester readiness wait in StartTesting; the worker load has a fixed head start.
+        private const int ReadyWaitTimeoutSeconds = 60;
+
         private object StartTesting(JsonElement parameters)
         {
             TesterServer server = GetTesterServerRequired();
@@ -661,6 +664,22 @@ namespace OsEngine.MCP.Modules
                 && (fastForwardElement.ValueKind == JsonValueKind.True || fastForwardElement.ValueKind == JsonValueKind.False))
             {
                 enableFastForward = fastForwardElement.GetBoolean();
+            }
+
+            // Subscriptions only start once the tester worker has promoted the server and loaded securities.
+            DateTime readyDeadline = DateTime.Now.AddSeconds(ReadyWaitTimeoutSeconds);
+
+            while (server.ServerStatus != ServerConnectStatus.Connect
+                || server.Securities == null
+                || server.Securities.Count == 0)
+            {
+                if (DateTime.Now >= readyDeadline)
+                {
+                    throw new InvalidOperationException(
+                        $"Tester server is not ready for testing within {ReadyWaitTimeoutSeconds} seconds. Status: {server.ServerStatus}, securities: {server.Securities?.Count ?? 0}.");
+                }
+
+                System.Threading.Thread.Sleep(50);
             }
 
             server.TestingStart();

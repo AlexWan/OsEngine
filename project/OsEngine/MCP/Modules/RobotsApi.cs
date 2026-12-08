@@ -2027,29 +2027,23 @@ namespace OsEngine.MCP.Modules
                 }
             }
 
-            bool securityChanged = false;
-
             if (parameters.TryGetProperty("security_class", out JsonElement securityClassElement)
                 && securityClassElement.ValueKind == JsonValueKind.String)
             {
                 connector.SecurityClass = securityClassElement.GetString();
-                securityChanged = true;
             }
 
             if (parameters.TryGetProperty("security_name", out JsonElement securityNameElement)
                 && securityNameElement.ValueKind == JsonValueKind.String)
             {
                 connector.SecurityName = securityNameElement.GetString();
-                securityChanged = true;
             }
 
             connector.TimeFrameBuilder.Save();
             connector.Save();
 
-            if (!securityChanged)
-            {
-                connector.ReconnectHard();
-            }
+            // A full config apply must always restart the subscription; no-op setters give no other signal.
+            connector.ReconnectHard();
         }
 
         private BotTabSimple FindBotTabSimple(BotPanel bot, string tabName)

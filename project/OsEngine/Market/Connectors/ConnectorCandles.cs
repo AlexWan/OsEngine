@@ -906,25 +906,37 @@ namespace OsEngine.Market.Connectors
 
             _lastHardReconnectOver = false;
 
-            DateTime timestart = DateTime.Now;
-
-            if (_mySeries != null)
+            try
             {
-                _mySeries.Stop();
-                _mySeries.Clear();
-                _mySeries.CandleUpdateEvent -= MySeries_CandleUpdateEvent;
-                _mySeries.CandleFinishedEvent -= MySeries_CandleFinishedEvent;
+                DateTime timestart = DateTime.Now;
 
-                if (_myServer != null)
+                if (_mySeries != null)
                 {
-                    _myServer.StopThisSecurity(_mySeries);
+                    _mySeries.Stop();
+                    _mySeries.Clear();
+                    _mySeries.CandleUpdateEvent -= MySeries_CandleUpdateEvent;
+                    _mySeries.CandleFinishedEvent -= MySeries_CandleFinishedEvent;
+
+                    if (_myServer != null)
+                    {
+                        _myServer.StopThisSecurity(_mySeries);
+                    }
+                    _mySeries = null;
                 }
-                _mySeries = null;
+
+                // A hard reconnect must mean "now": a soft Reconnect is swallowed inside its 1s throttle window.
+                lock (_reconnectLocker)
+                {
+                    _lastReconnectTime = DateTime.MinValue;
+                }
+
+                Reconnect();
             }
-
-            Reconnect();
-
-            _lastHardReconnectOver = true;
+            finally
+            {
+                // A stop-block failure must not wedge the reentrancy gate for all later hard reconnects.
+                _lastHardReconnectOver = true;
+            }
         }
 
         private bool _taskIsDead;
@@ -1225,6 +1237,8 @@ namespace OsEngine.Market.Connectors
             }
             catch (Exception error)
             {
+                // Exception exit is not a planned stop: the next Reconnect must be allowed to restart the task.
+                _taskIsDead = true;
                 SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
@@ -1282,7 +1296,8 @@ namespace OsEngine.Market.Connectors
 
         private void _myServer_NeedToReconnectEvent()
         {
-            Reconnect();
+            // Only the hard path survives the throttle window right behind a config apply burst.
+            ReconnectHard();
         }
 
         #endregion
