@@ -6202,6 +6202,12 @@ namespace OsEngine.Market.Servers.Tester
 
         private DateTime _lastStartSecurityTime;
 
+        // TestingStart rejects starts within five seconds of a subscription; the MCP path waits it out.
+        public DateTime LastStartSecurityTime
+        {
+            get { return _lastStartSecurityTime; }
+        }
+
         public CandleSeries StartThisSecurity(string securityName, TimeFrameBuilder timeFrameBuilder, string securityClass)
         {
             lock (_starterLocker)

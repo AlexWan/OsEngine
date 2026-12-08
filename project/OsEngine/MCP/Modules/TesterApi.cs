@@ -650,7 +650,30 @@ namespace OsEngine.MCP.Modules
 
         #region Run control and status
 
+        // Ceiling for the tester readiness wait in StartTesting; the worker load has a fixed head start.
+        private const int ReadyWaitTimeoutSeconds = 60;
+
+        // MCP dispatches every request on its own task; two overlapping starts would call TestingStart twice and reset the running test again.
+        private static int _startTestingInFlight;
+
         private object StartTesting(JsonElement parameters)
+        {
+            if (System.Threading.Interlocked.CompareExchange(ref _startTestingInFlight, 1, 0) != 0)
+            {
+                throw new InvalidOperationException("tester_start is already in progress.");
+            }
+
+            try
+            {
+                return StartTestingOnce(parameters);
+            }
+            finally
+            {
+                System.Threading.Interlocked.Exchange(ref _startTestingInFlight, 0);
+            }
+        }
+
+        private object StartTestingOnce(JsonElement parameters)
         {
             TesterServer server = GetTesterServerRequired();
             EnsureSubscribed(server);
@@ -661,6 +684,24 @@ namespace OsEngine.MCP.Modules
                 && (fastForwardElement.ValueKind == JsonValueKind.True || fastForwardElement.ValueKind == JsonValueKind.False))
             {
                 enableFastForward = fastForwardElement.GetBoolean();
+            }
+
+            // Subscriptions only start once the tester worker has promoted the server and loaded securities.
+            // TestingStart answers Message97 while a subscription is younger than five seconds, so the wait covers that settling too.
+            DateTime readyDeadline = DateTime.Now.AddSeconds(ReadyWaitTimeoutSeconds);
+
+            while (server.ServerStatus != ServerConnectStatus.Connect
+                || server.Securities == null
+                || server.Securities.Count == 0
+                || server.LastStartSecurityTime.AddSeconds(5) > DateTime.Now)
+            {
+                if (DateTime.Now >= readyDeadline)
+                {
+                    throw new InvalidOperationException(
+                        $"Tester server is not ready for testing within {ReadyWaitTimeoutSeconds} seconds. Status: {server.ServerStatus}, securities: {server.Securities?.Count ?? 0}, last security start: {server.LastStartSecurityTime:O}.");
+                }
+
+                System.Threading.Thread.Sleep(50);
             }
 
             server.TestingStart();

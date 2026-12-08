@@ -906,25 +906,35 @@ namespace OsEngine.Market.Connectors
 
             _lastHardReconnectOver = false;
 
-            DateTime timestart = DateTime.Now;
-
-            if (_mySeries != null)
+            try
             {
-                _mySeries.Stop();
-                _mySeries.Clear();
-                _mySeries.CandleUpdateEvent -= MySeries_CandleUpdateEvent;
-                _mySeries.CandleFinishedEvent -= MySeries_CandleFinishedEvent;
-
-                if (_myServer != null)
+                if (_mySeries != null)
                 {
-                    _myServer.StopThisSecurity(_mySeries);
+                    _mySeries.Stop();
+                    _mySeries.Clear();
+                    _mySeries.CandleUpdateEvent -= MySeries_CandleUpdateEvent;
+                    _mySeries.CandleFinishedEvent -= MySeries_CandleFinishedEvent;
+
+                    if (_myServer != null)
+                    {
+                        _myServer.StopThisSecurity(_mySeries);
+                    }
+                    _mySeries = null;
                 }
-                _mySeries = null;
+
+                // A hard reconnect must mean "now": a soft Reconnect is swallowed inside its 1s throttle window.
+                lock (_reconnectLocker)
+                {
+                    _lastReconnectTime = DateTime.MinValue;
+                }
+
+                Reconnect();
             }
-
-            Reconnect();
-
-            _lastHardReconnectOver = true;
+            finally
+            {
+                // A stop-block failure must not wedge the reentrancy gate for all later hard reconnects.
+                _lastHardReconnectOver = true;
+            }
         }
 
         private bool _taskIsDead;
@@ -1001,13 +1011,6 @@ namespace OsEngine.Market.Connectors
 
                     if (_needToStopThread)
                     {
-                        lock (_aliveTasksArrayLocker)
-                        {
-                            if (_aliveTasks > 0)
-                            {
-                                _aliveTasks--;
-                            }
-                        }
                         return;
                     }
 
@@ -1112,13 +1115,6 @@ namespace OsEngine.Market.Connectors
                         {
                             if (_needToStopThread)
                             {
-                                lock (_aliveTasksArrayLocker)
-                                {
-                                    if (_aliveTasks > 0)
-                                    {
-                                        _aliveTasks--;
-                                    }
-                                }
                                 return;
                             }
                             if (_myServer == null)
@@ -1162,17 +1158,23 @@ namespace OsEngine.Market.Connectors
                                 _tasksCountOnSubscribe++;
                             }
 
-                            lock (_myServerLocker)
+                            try
                             {
-                                if (_myServer != null)
+                                lock (_myServerLocker)
                                 {
-                                    _mySeries = _myServer.StartThisSecurity(_securityName, TimeFrameBuilder, _securityClass);
+                                    if (_myServer != null)
+                                    {
+                                        _mySeries = _myServer.StartThisSecurity(_securityName, TimeFrameBuilder, _securityClass);
+                                    }
                                 }
                             }
-
-                            lock (_tasksCountLocker)
+                            finally
                             {
-                                _tasksCountOnSubscribe--;
+                                // A throwing subscription must not leave the slot count inflated and jam the gate above.
+                                lock (_tasksCountLocker)
+                                {
+                                    _tasksCountOnSubscribe--;
+                                }
                             }
 
                             if (ServerType == ServerType.Optimizer)
@@ -1212,6 +1214,22 @@ namespace OsEngine.Market.Connectors
                         SecuritySubscribeEvent(Security);
                     }
 
+                    return;
+                }
+            }
+            catch (Exception error)
+            {
+                // Exception exit is not a planned stop: the next Reconnect must be allowed to restart the task.
+                _taskIsDead = true;
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+            finally
+            {
+                // The live branch incremented once per task run; every exit path including the exception one releases it.
+                if (_alreadyCheckedInAliveTasksArray)
+                {
+                    _alreadyCheckedInAliveTasksArray = false;
+
                     lock (_aliveTasksArrayLocker)
                     {
                         if (_aliveTasks > 0)
@@ -1219,13 +1237,7 @@ namespace OsEngine.Market.Connectors
                             _aliveTasks--;
                         }
                     }
-
-                    return;
                 }
-            }
-            catch (Exception error)
-            {
-                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -1282,7 +1294,16 @@ namespace OsEngine.Market.Connectors
 
         private void _myServer_NeedToReconnectEvent()
         {
-            Reconnect();
+            // Only the hard path survives the throttle window right behind a config apply burst.
+            try
+            {
+                ReconnectHard();
+            }
+            catch (Exception error)
+            {
+                // A throw escaping this callback kills the raise site and every other subscriber of the event.
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
         }
 
         #endregion
