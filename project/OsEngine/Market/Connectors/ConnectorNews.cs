@@ -395,13 +395,6 @@ namespace OsEngine.Market.Connectors
 
                     if (_needToStopThread)
                     {
-                        lock (_aliveTasksArrayLocker)
-                        {
-                            if (_aliveTasks > 0)
-                            {
-                                _aliveTasks--;
-                            }
-                        }
                         return;
                     }
 
@@ -480,13 +473,6 @@ namespace OsEngine.Market.Connectors
                     {
                         if (_needToStopThread)
                         {
-                            lock (_aliveTasksArrayLocker)
-                            {
-                                if (_aliveTasks > 0)
-                                {
-                                    _aliveTasks--;
-                                }
-                            }
                             return;
                         }
                         if (_myServer == null)
@@ -521,17 +507,23 @@ namespace OsEngine.Market.Connectors
                             _tasksCountOnSubscribe++;
                         }
 
-                        lock (_myServerLocker)
+                        try
                         {
-                            if (_myServer != null)
+                            lock (_myServerLocker)
                             {
-                                result = _myServer.SubscribeNews();
+                                if (_myServer != null)
+                                {
+                                    result = _myServer.SubscribeNews();
+                                }
                             }
                         }
-
-                        lock (_tasksCountLocker)
+                        finally
                         {
-                            _tasksCountOnSubscribe--;
+                            // A throwing subscription must not leave the slot count inflated and jam the gate above.
+                            lock (_tasksCountLocker)
+                            {
+                                _tasksCountOnSubscribe--;
+                            }
                         }
 
                         OptimizerServer myOptimizerServer = _myServer as OptimizerServer;
@@ -560,6 +552,20 @@ namespace OsEngine.Market.Connectors
                         SubscribeEvent();
                     }
 
+                    return;
+                }
+            }
+            catch (Exception error)
+            {
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+            finally
+            {
+                // The live branch incremented once per task run; every exit path including the exception one releases it.
+                if (_alreadyCheckedInAliveTasksArray)
+                {
+                    _alreadyCheckedInAliveTasksArray = false;
+
                     lock (_aliveTasksArrayLocker)
                     {
                         if (_aliveTasks > 0)
@@ -567,13 +573,7 @@ namespace OsEngine.Market.Connectors
                             _aliveTasks--;
                         }
                     }
-
-                    return;
                 }
-            }
-            catch (Exception error)
-            {
-                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
