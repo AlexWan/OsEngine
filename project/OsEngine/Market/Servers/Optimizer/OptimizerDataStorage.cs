@@ -1187,6 +1187,14 @@ namespace OsEngine.Market.Servers.Optimizer
                 string str = reader.ReadLine();
                 string lastString2 = str;
 
+                if (TesterServer.IsOsEngineCandleRow(str))
+                {
+                    // The loader closes the reader only after the try block, so the skip closes it here.
+                    security.Remove(security[security.Count - 1]);
+                    reader.Close();
+                    continue;
+                }
+
                 try
                 {
                     // checks whether ticks are in the file / смотрим тики ли в файле
