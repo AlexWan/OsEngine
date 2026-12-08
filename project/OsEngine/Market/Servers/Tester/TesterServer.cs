@@ -5447,7 +5447,7 @@ namespace OsEngine.Market.Servers.Tester
 
                         string curStr = reader.ReadLine();
 
-                        if (string.IsNullOrEmpty(curStr))
+                        if (string.IsNullOrWhiteSpace(curStr))
                         {
                             continue;
                         }
@@ -5549,7 +5549,7 @@ namespace OsEngine.Market.Servers.Tester
                     {
                         string lastRowInFile = reader.ReadLine();
 
-                        if (string.IsNullOrEmpty(lastRowInFile))
+                        if (string.IsNullOrWhiteSpace(lastRowInFile))
                         {
                             continue;
                         }
