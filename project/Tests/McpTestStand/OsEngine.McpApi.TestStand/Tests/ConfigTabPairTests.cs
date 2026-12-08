@@ -1024,7 +1024,7 @@ namespace OsEngine.McpApi.TestStand.Tests
 
                 int trades = ExtractTrades(Quiet("tester_get_report", new { }));
 
-                if (finished && legsVisible && correlation != 0)
+                if (finished && legsVisible && correlation != 0 && trades >= 1)
                 {
                     _context.RecordPass(Module, method, $"прогон testerlight на OsData-данных {LiveSec1}/{LiveSec2} {LiveTimeFrame}: A-5 Pair-source зарегистрирован, correlation_last={correlation:F4} (CorrelationChangeEvent атрибутирован паре), trades={trades}");
                 }
@@ -1233,32 +1233,48 @@ namespace OsEngine.McpApi.TestStand.Tests
         /// <summary>
         /// Запуск теста с подтверждением fast-forward (tester_start не гарантирует FF сам).
         /// </summary>
-        // Returns null on completion, otherwise the failure phase plus the last tester_start error text.
+        // Фаза 1: ровно один tester_start; немедленная ошибка — отказ сразу, иначе ждём evidence старта до 120 с.
+        // Фаза 2: NotActive — финал только при подтверждённом evidence; progress>=100 — финал безусловно.
+        // Возврат: null при завершении прогона, иначе текст отказа с префиксом фазы.
         private string StartTestAndWait(int timeoutSeconds)
         {
-            DateTime startDeadline = DateTime.Now.AddSeconds(120);
-            bool playing = false;
-            string lastStartError = "";
+            string startResponse = Quiet("tester_start", new { fast_forward = true });
 
-            while (DateTime.Now < startDeadline && !playing)
+            if (IsError(startResponse)
+                || !TryParseInner(GetInner(startResponse), out JsonElement startStatus))
             {
-                string response = Quiet("tester_start", new { fast_forward = true });
-
-                if (TryParseInner(GetInner(response), out JsonElement status))
-                {
-                    playing = GetPropString(status, "regime") == "Play";
-                }
-
-                if (!playing)
-                {
-                    lastStartError = Trim(ErrorText(response), 160);
-                    System.Threading.Thread.Sleep(2000);
-                }
+                return "no_start, tester_start: " + Trim(ErrorText(startResponse), 160);
             }
 
-            if (!playing)
+            bool evidence = HasRunEvidence(startStatus) || IsRunTerminal(startStatus);
+
+            if (!evidence)
             {
-                return "no_play_120s, tester_start: " + lastStartError;
+                DateTime startDeadline = DateTime.Now.AddSeconds(120);
+                string lastStatus = Trim(ErrorText(startResponse), 160);
+
+                while (DateTime.Now < startDeadline)
+                {
+                    System.Threading.Thread.Sleep(1000);
+
+                    string response = Quiet("tester_get_status", new { });
+
+                    if (TryParseInner(GetInner(response), out JsonElement status))
+                    {
+                        if (HasRunEvidence(status))
+                        {
+                            evidence = true;
+                            break;
+                        }
+                    }
+
+                    lastStatus = Trim(ErrorText(response), 160);
+                }
+
+                if (!evidence)
+                {
+                    return "no_start, нет evidence за 120с: " + lastStatus;
+                }
             }
 
             DateTime deadline = DateTime.Now.AddSeconds(timeoutSeconds);
@@ -1275,7 +1291,7 @@ namespace OsEngine.McpApi.TestStand.Tests
                         ? progressElement.GetDouble()
                         : 0;
 
-                    if (regime == "NotActive" || progress >= 100)
+                    if (progress >= 100 || (regime == "NotActive" && evidence))
                     {
                         return null;
                     }
@@ -1290,6 +1306,54 @@ namespace OsEngine.McpApi.TestStand.Tests
             }
 
             return "incomplete_" + timeoutSeconds + "s";
+        }
+
+        // Признак реального старта прогона: прогресс, ход времени или Play.
+        private static bool HasRunEvidence(JsonElement status)
+        {
+            if (GetProgress(status) > 0)
+            {
+                return true;
+            }
+
+            if (GetPropString(status, "regime") == "Play")
+            {
+                return true;
+            }
+
+            return TryGetTime(status, "time_start", out DateTime start)
+                && TryGetTime(status, "time_now", out DateTime now)
+                && now > start;
+        }
+
+        // Терминальный статус: прогресс выбран или время дошло до конца периода.
+        private static bool IsRunTerminal(JsonElement status)
+        {
+            if (GetProgress(status) >= 100)
+            {
+                return true;
+            }
+
+            return TryGetTime(status, "time_end", out DateTime end)
+                && end > DateTime.MinValue
+                && TryGetTime(status, "time_now", out DateTime now)
+                && now >= end;
+        }
+
+        private static double GetProgress(JsonElement status)
+        {
+            return TryProp(status, "progress_percent", out JsonElement progress) && progress.ValueKind == JsonValueKind.Number
+                ? progress.GetDouble()
+                : 0;
+        }
+
+        private static bool TryGetTime(JsonElement status, string name, out DateTime value)
+        {
+            value = DateTime.MinValue;
+
+            return TryProp(status, name, out JsonElement element)
+                && element.ValueKind == JsonValueKind.String
+                && DateTime.TryParse(element.GetString(), null, System.Globalization.DateTimeStyles.RoundtripKind, out value);
         }
 
         /// <summary>
