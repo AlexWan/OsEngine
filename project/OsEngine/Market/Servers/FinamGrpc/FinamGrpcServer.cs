@@ -5643,6 +5643,10 @@ namespace OsEngine.Market.Servers.FinamGrpc
                     if (endUtc <= parsed)
                     {
                         // Window predates the account trade history: no retry can fix it, no trades exist there.
+                        SendLogMessage("FinamTradeFloor: window below floor, request skipped account=" + MaskAccountId(accountId)
+                            + " floor=" + FormatFloor(parsed)
+                            + " window=" + startUtc.ToString("yyyy-MM-dd HH:mm") + " - " + endUtc.ToString("yyyy-MM-dd HH:mm")
+                            + " (UTC)", LogMessageType.System);
                         return null;
                     }
 
@@ -5756,7 +5760,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
             if (floor != DateTime.MinValue)
             {
-                return orderTimeMoscow >= floor;
+                // Floor is UTC while order time is a Moscow wall-clock; compare in one domain.
+                return ToUtc(orderTimeMoscow) >= floor;
             }
 
             return orderTimeMoscow >= new DateTime(1990, 1, 1);
