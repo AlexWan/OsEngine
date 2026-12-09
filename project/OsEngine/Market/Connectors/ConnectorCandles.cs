@@ -492,6 +492,9 @@ namespace OsEngine.Market.Connectors
         }
         private string _securityName;
 
+        // The tester-branch BidAsk drop marker is logged once per instance; this flag is never reset.
+        private bool _bidAskFormsMismatchLogged;
+
         /// <summary>
         /// connector's security class
         /// </summary>
@@ -1490,6 +1493,27 @@ namespace OsEngine.Market.Connectors
             }
         }
 
+        // Registrations may carry the OsData .txt tail while configs omit it; match exact first, then cut one literal tail on both sides.
+        private static bool SecurityNamesMatch(string configName, string registeredName)
+        {
+            if (configName == registeredName)
+            {
+                return true;
+            }
+
+            return TrimTxtSuffix(configName) == TrimTxtSuffix(registeredName);
+        }
+
+        private static string TrimTxtSuffix(string name)
+        {
+            if (name != null && name.Length > 4 && name.EndsWith(".txt", StringComparison.Ordinal))
+            {
+                return name.Substring(0, name.Length - 4);
+            }
+
+            return name;
+        }
+
         /// <summary>
         /// incoming best bid with ask
         /// </summary>
@@ -1497,9 +1521,32 @@ namespace OsEngine.Market.Connectors
         {
             try
             {
-                if (security.Name != _securityName)
+                string configName = _securityName;
+
+                if (StartProgram == StartProgram.IsOsTrader)
                 {
-                    return;
+                    if (security.Name != _securityName)
+                    {
+                        return;
+                    }
+                }
+                else
+                {// Tester or Optimizer
+                    Security eventSecurity = security;
+
+                    if (eventSecurity == null || !SecurityNamesMatch(configName, eventSecurity.Name))
+                    {
+                        if (!_bidAskFormsMismatchLogged)
+                        {
+                            _bidAskFormsMismatchLogged = true;
+                            SendNewLogMessage("ConnectorCandles: BidAsk event dropped. Config security name '"
+                                + configName + "' does not match event security name '"
+                                + (eventSecurity == null ? "null" : eventSecurity.Name)
+                                + "'. This warning is logged once.", LogMessageType.Warning);
+                        }
+
+                        return;
+                    }
                 }
 
                 // one-sided bid/ask is a partial observation (one-sided depth, auction): keep last complete best pair (bug-0023, T5b)
