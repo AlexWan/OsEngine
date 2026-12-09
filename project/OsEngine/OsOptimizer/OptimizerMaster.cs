@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms.Integration;
 using OsEngine.Entity;
 using OsEngine.Language;
@@ -1762,6 +1763,11 @@ namespace OsEngine.OsOptimizer
                             {
                                 errors.Add($"No data in storage for {simple.Connector.SecurityName} {simple.Connector.TimeFrame}");
                             }
+                            else if (HaveCandlesInPhasesHeadless(
+                                simple.Connector.SecurityName, simple.Connector.TimeFrame) == false)
+                            {
+                                errors.Add($"No data in storage for {simple.Connector.SecurityName} {simple.Connector.TimeFrame} within optimization phases");
+                            }
                         }
                     }
                     else if (sources[i].TabType == BotTabType.Index)
@@ -1778,6 +1784,11 @@ namespace OsEngine.OsOptimizer
                                     index.Tabs[i2].SecurityName, index.Tabs[i2].TimeFrame) == false)
                                 {
                                     errors.Add($"No data in storage for {index.Tabs[i2].SecurityName} {index.Tabs[i2].TimeFrame}");
+                                }
+                                else if (HaveCandlesInPhasesHeadless(
+                                    index.Tabs[i2].SecurityName, index.Tabs[i2].TimeFrame) == false)
+                                {
+                                    errors.Add($"No data in storage for {index.Tabs[i2].SecurityName} {index.Tabs[i2].TimeFrame} within optimization phases");
                                 }
                             }
                         }
@@ -1796,6 +1807,11 @@ namespace OsEngine.OsOptimizer
                                     screener.Tabs[i2].Connector.SecurityName, screener.Tabs[i2].Connector.TimeFrame) == false)
                                 {
                                     errors.Add($"No data in storage for {screener.Tabs[i2].Connector.SecurityName} {screener.Tabs[i2].Connector.TimeFrame}");
+                                }
+                                else if (HaveCandlesInPhasesHeadless(
+                                    screener.Tabs[i2].Connector.SecurityName, screener.Tabs[i2].Connector.TimeFrame) == false)
+                                {
+                                    errors.Add($"No data in storage for {screener.Tabs[i2].Connector.SecurityName} {screener.Tabs[i2].Connector.TimeFrame} within optimization phases");
                                 }
                             }
                         }
@@ -1879,6 +1895,22 @@ namespace OsEngine.OsOptimizer
             }
 
             return false;
+        }
+
+        private bool HaveCandlesInPhasesHeadless(string secName, TimeFrame timeFrame)
+        {
+            if (Storage == null || Storage.SecuritiesTester == null || Fazes == null)
+            {
+                return false;
+            }
+
+            // The record interval marks registered data coverage, not density. Border touch counts as covered.
+            return Storage.SecuritiesTester.Any(record => record.Security != null
+                && record.Security.Name == secName
+                && (record.TimeFrame == timeFrame
+                    || record.TimeFrame == TimeFrame.Sec1
+                    || record.TimeFrame == TimeFrame.Tick)
+                && Fazes.Any(faze => record.TimeStart <= faze.TimeEnd && record.TimeEnd >= faze.TimeStart));
         }
 
         /// <summary>
