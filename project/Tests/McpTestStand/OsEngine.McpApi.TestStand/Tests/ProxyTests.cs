@@ -81,9 +81,9 @@ namespace OsEngine.McpApi.TestStand.Tests
 
                 string password = config.GetProperty("password").GetString() ?? string.Empty;
 
-                if (password == "mcpsecretpassword")
+                if (password != "****")
                 {
-                    _context.RecordFail(Module, method, "password is not masked");
+                    _context.RecordFail(Module, method, $"proxy_create did not mask password to the constant canon (got {password.Length} symbols)");
                     return false;
                 }
 
@@ -118,9 +118,11 @@ namespace OsEngine.McpApi.TestStand.Tests
 
                 foreach (JsonElement proxy in config.GetProperty("proxies").EnumerateArray())
                 {
-                    if (proxy.GetProperty("password").GetString() == "mcpsecretpassword")
+                    string listedPassword = proxy.GetProperty("password").GetString() ?? string.Empty;
+
+                    if (listedPassword.Length > 0 && listedPassword != "****")
                     {
-                        _context.RecordFail(Module, method, "password is not masked in the list");
+                        _context.RecordFail(Module, method, "proxy list has a password not masked to the constant canon");
                         return;
                     }
 

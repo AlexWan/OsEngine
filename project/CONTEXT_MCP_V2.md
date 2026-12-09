@@ -321,7 +321,7 @@ curl -N -H "X-Api-Key: osengine-mcp-default-key" -H "Accept: text/event-stream" 
 
 Формат `notifications/message`: `params.level` (из `LogMessageType`), `params.logger = "osengine"`, `params.data = { event, payload }`.
 
-`server_instance.log` и `server_instance_get_log` маскируют точные совпадения значений Password-параметров и параметра `Public key` (String, BUG-0421; канон: 2 первых символа + `*` + 2 последних). Значения короче 5 символов не маскируются (неотличимы от обычных слов), прочие String-параметры с кустарными токенами и экранированные вхождения не покрываются.
+`server_instance.log` и `server_instance_get_log` маскируют точные совпадения значений Password-параметров и параметра `Public key` (String, BUG-0421; канон `MaskSecret`, BUG-1089: любое непустое значение — константа `****`, пустое остаётся пустым; концы секрета и его точная длина не раскрываются). Значения короче 5 символов в тексте не подменяются (неотличимы от обычных слов), прочие String-параметры с кустарными токенами и экранированные вхождения не покрываются.
 
 Пример кадра:
 

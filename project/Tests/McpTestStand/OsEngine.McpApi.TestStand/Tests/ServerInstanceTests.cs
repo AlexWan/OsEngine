@@ -390,10 +390,8 @@ namespace OsEngine.McpApi.TestStand.Tests
 
                     string echoed = valueElement.GetString() ?? string.Empty;
 
-                    // MaskSecret canonical (ServerInstanceApi.MaskSecret): 2 head + '*'*(len-4) + 2 tail, <=4 => "****"
-                    string expected = secret.Length <= 4
-                        ? "****"
-                        : secret.Substring(0, 2) + new string('*', secret.Length - 4) + secret.Substring(secret.Length - 2);
+                    // MaskSecret canonical: a non-empty secret always masks to the constant "****".
+                    const string expected = "****";
 
                     if (echoed == secret)
                     {
@@ -512,10 +510,8 @@ namespace OsEngine.McpApi.TestStand.Tests
                 string setResponse = _context.Client.ToolsCall(setMethod, setRequest);
                 _context.PrintResponse(setResponse);
 
-                // MaskSecret canonical (ServerInstanceApi.MaskSecret): 2 head + '*'*(len-4) + 2 tail, <=4 => "****"
-                string expected = secret.Length <= 4
-                    ? "****"
-                    : secret.Substring(0, 2) + new string('*', secret.Length - 4) + secret.Substring(secret.Length - 2);
+                // MaskSecret canonical: a non-empty secret always masks to the constant "****".
+                const string expected = "****";
 
                 using (var setDocument = JsonDocument.Parse(setResponse))
                 {
