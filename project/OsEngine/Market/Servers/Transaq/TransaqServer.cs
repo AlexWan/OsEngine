@@ -1454,11 +1454,18 @@ namespace OsEngine.Market.Servers.Transaq
             if (ServerStatus != ServerConnectStatus.Connect)
             {
                 // security?.Name: this log runs outside try, a raw NRE here would escape the method (master threw inside try -> Error + null)
-                SendLogMessage($"Candle history request for {security?.Name} skipped: not connected.", LogMessageType.System);
+                SendLogMessage($"Candle history request for {security?.Name} skipped: not connected. ServerStatus before rate gate wait: {ServerStatus}", LogMessageType.System);
                 return null;
             }
 
             _rateGateCandle.WaitToProceed();
+
+            // the status can drop while the rate gate holds the thread. TML rejects commands without connection
+            if (ServerStatus != ServerConnectStatus.Connect)
+            {
+                SendLogMessage($"Candle history request for {security?.Name} aborted after rate-gate wait. ServerStatus: {ServerStatus}", LogMessageType.System);
+                return null;
+            }
 
             try
             {
@@ -1492,9 +1499,11 @@ namespace OsEngine.Market.Servers.Transaq
                 // sending command / отправка команды
                 string res = ConnectorSendCommand(cmd);
 
+                SendLogMessage($"Candle history command sent for {security.Name}. ServerStatus: {ServerStatus}, result: {res}", LogMessageType.System);
+
                 if (res != "<result success=\"true\"/>")
                 {
-                    // connection was closed after the entry check (Stop/rate-gate race): DLL rejects the command — routine, not Error, and no reason to wait
+                    // connection was closed after the re-check (Stop/rate-gate race): DLL rejects the command — routine, not Error, and no reason to wait
                     if (ServerStatus != ServerConnectStatus.Connect)
                     {
                         SendLogMessage(OsLocalization.Market.Message95 + "  " + res, LogMessageType.System);
@@ -1993,6 +2002,9 @@ namespace OsEngine.Market.Servers.Transaq
 
             if (ServerStatus == ServerConnectStatus.Disconnect)
             {
+                // the re-subscribe loop popped this security. Abandoning it here would drop the subscription forever
+                SendLogMessage($"Subscribe to {security.Name} skipped after rate-gate wait. ServerStatus: {ServerStatus}", LogMessageType.System);
+                RequeueUnsignedSecurity(security);
                 return;
             }
 
@@ -2014,6 +2026,11 @@ namespace OsEngine.Market.Servers.Transaq
 
             // sending command / отправка команды
             string resTrades = ConnectorSendCommand(cmdTrades);
+
+            if (resTrades != "<result success=\"true\"/>")
+            {
+                SendLogMessage($"Trades subscribe command rejected for {security.Name}. ServerStatus: {ServerStatus}, result: {resTrades}", LogMessageType.System);
+            }
 
             string cmdDepth = "<command id=\"subscribe\">";
 
@@ -2042,7 +2059,20 @@ namespace OsEngine.Market.Servers.Transaq
 
             cmdDepth += "</command>";
 
+            // the connection can drop between the two subscribe commands
+            if (ServerStatus == ServerConnectStatus.Disconnect)
+            {
+                SendLogMessage($"Market depth subscribe to {security.Name} skipped before command. ServerStatus: {ServerStatus}", LogMessageType.System);
+                RequeueUnsignedSecurity(security);
+                return;
+            }
+
             string resDepth = ConnectorSendCommand(cmdDepth);
+
+            if (resDepth != "<result success=\"true\"/>")
+            {
+                SendLogMessage($"Market depth subscribe command rejected for {security.Name}. ServerStatus: {ServerStatus}, result: {resDepth}", LogMessageType.System);
+            }
 
             bool tradesFailed = resTrades != "<result success=\"true\"/>";
             bool depthFailed = resDepth != "<result success=\"true\"/>";
@@ -2087,6 +2117,8 @@ namespace OsEngine.Market.Servers.Transaq
                 {
                     if (ServerStatus == ServerConnectStatus.Disconnect)
                     {
+                        SendLogMessage($"Subscribe retry to {security.Name} stopped. ServerStatus: {ServerStatus}", LogMessageType.System);
+                        RequeueUnsignedSecurity(security);
                         return;
                     }
 
@@ -2100,6 +2132,37 @@ namespace OsEngine.Market.Servers.Transaq
             {
                 _subscribeSecurities.Add(security);
                 _subscribeFailLogged.Remove(security.Name + "_" + security.NameClass);
+            }
+        }
+
+        private void RequeueUnsignedSecurity(Security security)
+        {
+            bool requeued = false;
+
+            lock (_subscribeSecuritiesLocker)
+            {
+                bool isInQueue = false;
+
+                for (int i = 0; i < _unsignedSecurities.Count; i++)
+                {
+                    if (_unsignedSecurities[i].Name == security.Name
+                        && _unsignedSecurities[i].NameClass == security.NameClass)
+                    {
+                        isInQueue = true;
+                        break;
+                    }
+                }
+
+                if (isInQueue == false)
+                {
+                    _unsignedSecurities.Add(security);
+                    requeued = true;
+                }
+            }
+
+            if (requeued)
+            {
+                SendLogMessage($"Security {security.Name} re-queued for subscribe retry", LogMessageType.System);
             }
         }
 
