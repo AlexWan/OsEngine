@@ -152,6 +152,13 @@ namespace OsEngine.Entity
 
             string[] sIn = In.Split(',');
 
+            // OsEngine writers emit >=7 fields (GetSaveString); 4 is the minimum parseable tick row
+            if (sIn.Length < 4)
+            {
+                string preview = In.Length > 40 ? In.Substring(0, 40) : In;
+                throw new FormatException("Malformed tick row, " + sIn.Length + " fields (min 4): " + preview);
+            }
+
             if (sIn.Length >= 6 && (sIn[5] == "C" || sIn[5] == "S"))
             {
                 // download data from IqFeed
