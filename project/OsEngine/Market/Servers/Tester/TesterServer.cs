@@ -1173,8 +1173,22 @@ namespace OsEngine.Market.Servers.Tester
                     if (_needToReloadSecurities)
                     {
                         _needToReloadSecurities = false;
+                        // A run started inside the reload window must wait for an explicit restart until the reload completes.
+                        if (TesterRegime == TesterRegime.Play || TesterRegime == TesterRegime.PlusOne)
+                        {
+                            SendLogMessage(OsLocalization.ConvertToLocString("Eng:Pending data reload takes priority over the run. The run is stopped, restart the test after the reload_Ru:Ожидающая перезагрузка данных приоритетнее прогона. Прогон остановлен, перезапустите тест после перезагрузки_"), LogMessageType.System);
+                        }
                         TesterRegime = TesterRegime.NotActive;
                         LoadSecurities();
+                        // The Folder branch sets _dataIsReady with zero files, the count check gates the success line.
+                        if (_dataIsReady && (Securities?.Count ?? 0) > 0)
+                        {
+                            SendLogMessage(OsLocalization.ConvertToLocString("Eng:Tester data reload is complete. Start the test_Ru:Перезагрузка данных Тестера завершена. Запустите тест_"), LogMessageType.System);
+                        }
+                        else
+                        {
+                            SendLogMessage(OsLocalization.ConvertToLocString("Eng:Tester data reload not completed. Settings are not applied, see log_Ru:Перезагрузка данных Тестера не завершена. Настройки не применились, см. журнал_"), LogMessageType.System);
+                        }
                     }
 
                     if (TesterRegime == TesterRegime.Pause ||
@@ -4707,6 +4721,12 @@ namespace OsEngine.Market.Servers.Tester
 
         public void ReloadSecurities()
         {
+            SendLogMessage(OsLocalization.ConvertToLocString("Eng:Tester data source reload_Ru:Перезагрузка источника данных_")
+                + (TesterRegime == TesterRegime.Play || TesterRegime == TesterRegime.PlusOne
+                    ? OsLocalization.ConvertToLocString("Eng:. Current run is stopped. Restart the test to continue_Ru:. Текущий прогон остановлен. Для продолжения перезапустите тест_")
+                    : ""),
+                LogMessageType.System);
+
             // clear all data and disconnect / чистим все данные, отключаемся
             TesterRegime = TesterRegime.NotActive;
             _dataIsReady = false;

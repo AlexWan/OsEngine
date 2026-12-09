@@ -316,7 +316,7 @@ curl -N -H "X-Api-Key: osengine-mcp-default-key" -H "Accept: text/event-stream" 
 | `data_set_load_completed_event` / `data_set_security_load_completed_event` | `notifications/message` |
 | `optimizer.test.finished` | `notifications/message` |
 | `optimizer.test.progress` | `notifications/progress` (при `progressToken`) + `notifications/message` |
-| `tester.test.started` / `.finished` / `.paused` / `.resumed` / `.progress` | `notifications/message` |
+| `tester.test.started` / `.finished` / `.paused` / `.resumed` / `.stopped` / `.progress` | `notifications/message` (`.stopped` при переходе Play/Pause в NotActive, включая `tester_stop`) |
 | `heartbeat` | `notifications/message` (уровень `debug`) |
 
 Формат `notifications/message`: `params.level` (из `LogMessageType`), `params.logger = "osengine"`, `params.data = { event, payload }`.
