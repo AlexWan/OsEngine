@@ -306,7 +306,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "tester_get_status",
-                    Description = "Get tester status: regime, current time, start/end time, fast forward",
+                    Description = "Get tester status: regime, current time, start/end time, fast forward, data_exhausted (true on any pause at data EOF)",
                     InputSchema = new { type = "object", properties = new { }, required = new string[0] }
                 },
                 new McpTool
@@ -797,7 +797,8 @@ namespace OsEngine.MCP.Modules
                 time_end = server.TimeEnd.ToString("O"),
                 fast_forward = server.TestingFastIsActivate,
                 is_already_started = server.IsAlreadyStarted,
-                progress_percent = progressPercent
+                progress_percent = progressPercent,
+                data_exhausted = server.IsDataExhaustedPause
             };
         }
 
