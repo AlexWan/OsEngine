@@ -4435,6 +4435,29 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 EmitOrder(response, generation);
                 return true;
             }
+            catch (RpcException error) when (error.StatusCode == StatusCode.NotFound
+                || error.StatusCode == StatusCode.FailedPrecondition
+                || error.StatusCode == StatusCode.InvalidArgument)
+            {
+                // the broker reports the order as terminal or unknown. One status request reconciles it.
+                SendLogMessage("Finam CancelOrder rejected. Status: " + error.StatusCode
+                    + " NumUser: " + order.NumberUser
+                    + " NumMarket: " + order.NumberMarket
+                    + ". Requesting the order status once", LogMessageType.Warning);
+
+                try
+                {
+                    GetOrderStatus(order);
+                }
+                catch (Exception statusError)
+                {
+                    // the rate gate or transport can throw inside the re-query. The caller's cancel loop must not break.
+                    SendLogMessage("Finam status re-query after cancel rejection failed. NumUser: " + order.NumberUser
+                        + " " + statusError.ToString(), LogMessageType.Warning);
+                }
+
+                return true;
+            }
             catch (Exception error)
             {
                 SendLogMessage(error.ToString(), LogMessageType.Error);
@@ -4584,6 +4607,10 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
         public OrderStateType GetOrderStatus(Order order)
         {
+            string accountId = null;
+            string exchangeOrderId = null;
+            long generation = _generation;
+
             try
             {
                 if (order == null)
@@ -4591,14 +4618,14 @@ namespace OsEngine.Market.Servers.FinamGrpc
                     return OrderStateType.None;
                 }
 
-                string accountId = ResolveOrderAccount(order.PortfolioNumber);
+                accountId = ResolveOrderAccount(order.PortfolioNumber);
 
                 if (accountId == null)
                 {
                     return OrderStateType.None;
                 }
 
-                string exchangeOrderId = GetExchangeOrderId(order.NumberMarket);
+                exchangeOrderId = GetExchangeOrderId(order.NumberMarket);
 
                 if (string.IsNullOrEmpty(exchangeOrderId))
                 {
@@ -4611,7 +4638,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
                     }
                 }
 
-                long generation = _generation;
+                generation = _generation;
                 WaitRateGate("GetOrder");
                 OrderState response = _ordersClient.GetOrder(new GetOrderRequest
                 {
@@ -4634,12 +4661,78 @@ namespace OsEngine.Market.Servers.FinamGrpc
                     return converted.State;
                 }
             }
+            catch (RpcException error) when (error.StatusCode == StatusCode.NotFound)
+            {
+                return SynthesizeStateAfterBrokerLoss(order, accountId, exchangeOrderId, generation, error);
+            }
             catch (Exception error)
             {
                 SendLogMessage(error.ToString(), LogMessageType.Error);
             }
 
             return OrderStateType.None;
+        }
+
+        // No broker state exists. Trades decide Cancel versus Done; identity comes from the local order.
+        private OrderStateType SynthesizeStateAfterBrokerLoss(Order order, string accountId, string exchangeOrderId, long generation, RpcException error)
+        {
+            SendLogMessage("Finam order not found at broker. NumUser: " + order.NumberUser
+                + " NumMarket: " + order.NumberMarket
+                + ". Reconciling trades and synthesizing the terminal state. " + error.StatusCode.ToString(), LogMessageType.Warning);
+
+            if (accountId == null
+                || string.IsNullOrEmpty(exchangeOrderId))
+            {
+                return OrderStateType.None;
+            }
+
+            DateTime from = order.TimeCreate;
+
+            if (order.TimeCallBack != DateTime.MinValue)
+            {
+                DateTime callbackStart = order.TimeCallBack.AddMinutes(-5);
+
+                if (callbackStart > from)
+                {
+                    from = callbackStart;
+                }
+            }
+
+            decimal executed = ReconcileTrades(accountId, exchangeOrderId, from, generation, true);
+
+            Order terminal = new Order();
+            terminal.NumberUser = order.NumberUser;
+            terminal.NumberMarket = order.NumberMarket;
+            terminal.PortfolioNumber = order.PortfolioNumber;
+            terminal.SecurityNameCode = order.SecurityNameCode;
+            terminal.SecurityClassCode = order.SecurityClassCode;
+            terminal.ServerType = ServerType.FinamGrpc;
+            terminal.Side = order.Side;
+            terminal.TypeOrder = order.TypeOrder;
+            terminal.Price = order.Price;
+            terminal.Volume = order.Volume;
+            terminal.TimeCreate = order.TimeCreate;
+            terminal.TimeCallBack = order.TimeCallBack;
+            terminal.VolumeExecute = executed;
+
+            if (executed <= 0m)
+            {
+                terminal.State = OrderStateType.Cancel;
+
+                SendLogMessage("Finam order not found at broker and no trades found. Forcing Cancel. NumUser: " + order.NumberUser
+                    + " NumMarket: " + order.NumberMarket, LogMessageType.Warning);
+            }
+            else if (executed < order.Volume)
+            {
+                terminal.State = OrderStateType.Partial;
+            }
+            else
+            {
+                terminal.State = OrderStateType.Done;
+            }
+
+            EmitOrderForce(terminal, generation);
+            return terminal.State;
         }
 
         private string FindExchangeOrderIdByUserNumber(string accountId, int numberUser)
@@ -5493,7 +5586,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
             ReconcileTrades(accountId, null, oldest, currentGeneration);
         }
 
-        private void ReconcileTrades(string accountId, string orderId, DateTime from, long? generation = null, bool forceEmit = false)
+        // returns the sum of executed volume in lots over the trades loaded for orderId
+        private decimal ReconcileTrades(string accountId, string orderId, DateTime from, long? generation = null, bool forceEmit = false)
         {
             long currentGeneration = generation ?? _generation;
             DateTime start = from == DateTime.MinValue ? MoscowNow().AddDays(-1) : from.AddMinutes(-1);
@@ -5502,16 +5596,25 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
             if (currentGeneration != _generation)
             {
-                return;
+                return 0m;
             }
 
             trades.Sort(CompareAccountTrades);
+
+            decimal executed = 0m;
 
             for (int i = 0; i < trades.Count; i++)
             {
                 if (currentGeneration != _generation)
                 {
-                    return;
+                    return executed;
+                }
+
+                Security tradeSecurity = ResolveSecurity(trades[i].Symbol);
+
+                if (tradeSecurity != null)
+                {
+                    executed += ToDecimal(trades[i].Size) / LotDivisor(tradeSecurity);
                 }
 
                 EmitMyTrade(trades[i], accountId, currentGeneration, forceEmit);
@@ -5524,6 +5627,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
                     _tradeRecoveryWatermarks[accountId] = end;
                 }
             }
+
+            return executed;
         }
 
         private List<AccountTrade> LoadAccountTrades(string accountId, string orderId, DateTime start, DateTime end)

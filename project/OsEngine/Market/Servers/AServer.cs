@@ -4494,8 +4494,11 @@ namespace OsEngine.Market.Servers
 
                     // one signal per suppression cycle: NumberOfErrors grows on every suppressed
                     // call, so ==1 hits exactly once; reconnect clears _canceledOrders (bug-0178, #105)
-                    if (saveOrder.NumberOfErrors == 1)
+                    if (saveOrder.NumberOfErrors == 1
+                        && saveOrder.StatusCheckRequested == false)
                     {
+                        saveOrder.StatusCheckRequested = true;
+
                         SendLogMessage(
                         "AServer Error. You can't cancel order. There have already been five attempts to cancel order. "
                          + "NumberUser: " + order.NumberUser
@@ -4503,6 +4506,9 @@ namespace OsEngine.Market.Servers
                          , LogMessageType.Error);
 
                         CancelOrderFailEvent?.Invoke(order);
+
+                        // the hub re-checks the real state on its own thread, the grid thread returns now
+                        _ordersHub?.RequestOrderStatusCheck(order);
                     }
 
                     return;
@@ -5627,6 +5633,9 @@ namespace OsEngine.Market.Servers
         public int NumberOfCalls;
 
         public int NumberOfErrors;
+
+        // one hub status probe per suppression cycle, reset with the registry
+        public bool StatusCheckRequested;
     }
 
     public class SecurityFlowTime
