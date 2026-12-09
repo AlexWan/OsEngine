@@ -326,6 +326,7 @@ namespace OsEngine.Entity
             if (series.TimeFrameBuilder.CandleSeriesRealization == null)
             {
                 // belt and braces: never activate a series whose builder died while starting (bug-0077)
+                ClearHistoryPending(series);
                 SendLogMessage(AbortedSeriesMessage(series), LogMessageType.Error);
                 return;
             }
@@ -370,6 +371,9 @@ namespace OsEngine.Entity
                     {
                         List<Trade> allTrades = _server.GetAllTradesToSecurity(series.Security);
                         series.PreLoad(allTrades);
+
+                        // a completed preload is a legal start. The retry marker must not survive it
+                        ClearHistoryPending(series);
                     }
                 }
                 else
@@ -463,6 +467,8 @@ namespace OsEngine.Entity
                 // same abort check: builder may have been destroyed during preload (bug-0077)
                 if (series.TimeFrameBuilder.CandleSeriesRealization == null)
                 {
+                    // a dead builder cannot retry. Its pending entry would re-enqueue forever on each reconnect
+                    ClearHistoryPending(series);
                     SendLogMessage(AbortedSeriesMessage(series), LogMessageType.Error);
                     return;
                 }
@@ -485,6 +491,12 @@ namespace OsEngine.Entity
         {
             try
             {
+                // StopSeries has cleaned the registry. A rollback must not re-register a stopped series
+                if (series.IsStopped)
+                {
+                    return;
+                }
+
                 series.HistoryPending = true;
 
                 bool isNewEntry = false;
