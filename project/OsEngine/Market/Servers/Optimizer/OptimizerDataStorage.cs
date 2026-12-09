@@ -1170,12 +1170,20 @@ namespace OsEngine.Market.Servers.Optimizer
 
             List<SecurityTester> security = new List<SecurityTester>();
 
+            int examined = 0;
+            int rejected = 0;
+            int skippedOtherFormat = 0;
+            int skippedService = 0;
+
             for (int i = 0; i < files.Length; i++)
             {
                 if (TesterServer.IsTesterServiceFile(Path.GetFileName(files[i])))
                 {
+                    skippedService++;
                     continue;
                 }
+
+                examined++;
 
                 security.Add(new SecurityTester());
                 security[security.Count - 1].FileAddress = files[i];
@@ -1208,6 +1216,7 @@ namespace OsEngine.Market.Servers.Optimizer
                 {
                     reader.Close();
                     security.RemoveAt(security.Count - 1);
+                    rejected++;
                     SendLogMessage(OsLocalization.ConvertToLocString(
                         "Eng:The tick file is rejected. The first line is empty. The security is not loaded_Ru:Тиковый файл отклонён. Первая строка пуста. Бумага не загружена_")
                         + " " + files[i], LogMessageType.Error);
@@ -1221,6 +1230,7 @@ namespace OsEngine.Market.Servers.Optimizer
                     // The loader closes the reader only after the try block, so the skip closes it here.
                     security.Remove(security[security.Count - 1]);
                     reader.Close();
+                    skippedOtherFormat++;
                     continue;
                 }
 
@@ -1381,6 +1391,7 @@ namespace OsEngine.Market.Servers.Optimizer
                 }
                 catch (Exception error)
                 {
+                    rejected++;
                     SendLogMessage(OsLocalization.ConvertToLocString(
                         "Eng:The tick file is rejected. The security is not loaded_Ru:Тиковый файл отклонён. Бумага не загружена_")
                         + " " + files[i] + ". " + error.GetType().Name + ": " + error.Message, LogMessageType.Error);
@@ -1390,6 +1401,29 @@ namespace OsEngine.Market.Servers.Optimizer
                 reader.Close();
 
 
+            }
+
+            // Сводка на папку: пофайловых логов мало, чтобы увидеть провал загрузки целиком.
+            // Error — ни одна бумага не загружена, System — часть файлов отклонена.
+
+            if (examined > 0 && (rejected + skippedOtherFormat > 0 || security.Count == 0))
+            {
+                string summary = OsLocalization.ConvertToLocString("Eng:Tick loading finished. Examined files_Ru:Загрузка тиков завершена. Файлов просмотрено_")
+                    + " " + examined
+                    + OsLocalization.ConvertToLocString("Eng:; loaded_Ru:; загружено_") + " " + security.Count
+                    + OsLocalization.ConvertToLocString("Eng:; rejected_Ru:; отклонено_") + " " + rejected
+                    + OsLocalization.ConvertToLocString("Eng:; skipped as other format_Ru:; пропущено как другой формат_") + " " + skippedOtherFormat
+                    + OsLocalization.ConvertToLocString("Eng:; service files_Ru:; служебных файлов_") + " " + skippedService
+                    + ". Folder " + folderName;
+
+                if (security.Count == 0)
+                {
+                    SendLogMessage(summary, LogMessageType.Error);
+                }
+                else
+                {
+                    SendLogMessage(summary, LogMessageType.System);
+                }
             }
 
             // save securities / сохраняем бумаги
