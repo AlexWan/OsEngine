@@ -4201,6 +4201,10 @@ namespace OsEngine.Market.Servers
                 {
                     ServerRealization.ChangeOrderPrice(order.Order, order.NewPrice);
                 }
+                else if (order.OrderSendType == OrderSendType.ChangePrice)
+                {
+                    SendLogMessage("AServer Error. Server " + ServerType + " does not support changing order price. Order " + order.Order.NumberUser + ", " + order.Order.Side + ", new price " + order.NewPrice, LogMessageType.Error);
+                }
             }
             catch (Exception error)
             {
