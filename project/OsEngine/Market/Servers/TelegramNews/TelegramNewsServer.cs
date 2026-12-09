@@ -1181,12 +1181,27 @@ namespace OsEngine.Market.Servers.TelegramNews
             Action<string, LogMessageType> handler = LogMessageEvent;
             if (handler != null)
             {
-                handler(message, messageType);
+                try
+                {
+                    handler(message, messageType);
+                }
+                catch (Exception error)
+                {
+                    ServerMaster.SendNewLogMessage(BuildLogParkLine(message, messageType, error), LogMessageType.Error);
+                }
             }
             else if (messageType == LogMessageType.Error)
             {
                 ServerMaster.SendNewLogMessage(message, messageType);
             }
+        }
+
+        private const string LogParkConnectorName = "TelegramNews";
+
+        private static string BuildLogParkLine(string message, LogMessageType type, Exception error)
+        {
+            string line = "[LogPark] " + LogParkConnectorName + " | " + type + " | " + message + " | subscriber failure: " + error;
+            return line.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ');
         }
 
         #endregion
