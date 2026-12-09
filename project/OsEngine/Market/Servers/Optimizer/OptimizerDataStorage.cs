@@ -1335,6 +1335,11 @@ namespace OsEngine.Market.Servers.Optimizer
                         }
                     }
 
+                    if (minPriceStep == decimal.MaxValue)
+                    {
+                        // The window yields no usable price step: no line parsed, or parsed lines give no step.
+                        throw new InvalidDataException("Tick file has no usable trade lines in the price step window: " + name);
+                    }
 
                     if (minPriceStep == 1 &&
                         countFive == countOfTrades)
