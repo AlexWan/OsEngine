@@ -1643,6 +1643,10 @@ namespace OsEngine.Market.Servers.FinamGrpc
                         AccountId = accounts[i]
                     }, CreateMetadata(), DateTime.UtcNow.AddSeconds(30));
                     UpdatePortfolio(response, generation);
+
+                    string floorSource;
+                    DateTime accountFloor = FloorFromAccountDates(response, out floorSource);
+                    UpdateTradeHistoryFloor(accounts[i], accountFloor, floorSource);
                 }
                 catch (Exception error)
                 {
@@ -5438,6 +5442,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
             }
 
             DateTime oldest = MoscowNow().AddDays(-7);
+            int garbageTimes = 0;
 
             for (int i = 0; i < states.Count; i++)
             {
@@ -5454,11 +5459,25 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 {
                     DateTime orderTime = ToMoscow(states[i].TransactAt);
 
-                    if (orderTime < oldest)
+                    // TransactAt below the account history floor is server garbage and must not drag the recovery window.
+                    if (IsRecoveryTimeSane(orderTime, accountId))
                     {
-                        oldest = orderTime;
+                        if (orderTime < oldest)
+                        {
+                            oldest = orderTime;
+                        }
+                    }
+                    else
+                    {
+                        garbageTimes++;
                     }
                 }
+            }
+
+            if (garbageTimes > 0)
+            {
+                SendLogMessage("FinamTradeFloor: filtered " + garbageTimes + " order times outside recovery range account="
+                    + MaskAccountId(accountId) + " oldest=" + oldest.ToString("yyyy-MM-dd HH:mm"), LogMessageType.System);
             }
 
             lock (_dedupLocker)
@@ -5516,39 +5535,51 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 return result;
             }
 
-            WaitRateGate("AccountTrades");
-            TradesResponse response = _accountsClient.Trades(new TradesRequest
+            DateTime floor = GetTradeHistoryFloor(accountId);
+            DateTime startUtc = ToUtc(start);
+            DateTime endUtc = ToUtc(end);
+
+            if (floor != DateTime.MinValue && startUtc < floor)
             {
-                AccountId = accountId,
-                Limit = 100,
-                Interval = new Interval
-                {
-                    StartTime = Timestamp.FromDateTime(ToUtc(start)),
-                    EndTime = Timestamp.FromDateTime(ToUtc(end))
-                }
-            }, CreateMetadata(), DateTime.UtcNow.AddSeconds(30));
+                SendLogMessage("FinamTradeFloor: window start clamped account=" + MaskAccountId(accountId)
+                    + " from=" + startUtc.ToString("yyyy-MM-dd HH:mm:ss") + " to_start=" + floor.ToString("yyyy-MM-dd HH:mm:ss")
+                    + " (UTC)", LogMessageType.System);
+                startUtc = floor;
+            }
+
+            if (endUtc <= startUtc)
+            {
+                return result;
+            }
+
+            return LoadAccountTradesUtc(accountId, orderId, startUtc, endUtc);
+        }
+
+        private List<AccountTrade> LoadAccountTradesUtc(string accountId, string orderId, DateTime startUtc, DateTime endUtc)
+        {
+            List<AccountTrade> result = new List<AccountTrade>();
+
+            TradesResponse response = RequestAccountTrades(accountId, ref startUtc, endUtc);
 
             if (response == null)
             {
                 return result;
             }
 
-            if (response.Trades.Count >= 100 && end - start > TimeSpan.FromSeconds(1))
+            if (response.Trades.Count >= 100 && endUtc - startUtc > TimeSpan.FromSeconds(1))
             {
-                DateTime middle = new DateTime(start.Ticks + (end.Ticks - start.Ticks) / 2, start.Kind);
-                result.AddRange(LoadAccountTrades(accountId, orderId, start, middle));
-                result.AddRange(LoadAccountTrades(accountId, orderId, middle, end));
+                DateTime middleUtc = new DateTime(startUtc.Ticks + (endUtc.Ticks - startUtc.Ticks) / 2, DateTimeKind.Utc);
+                result.AddRange(LoadAccountTradesUtc(accountId, orderId, startUtc, middleUtc));
+                result.AddRange(LoadAccountTradesUtc(accountId, orderId, middleUtc, endUtc));
                 return result;
             }
 
             if (response.Trades.Count >= 100)
             {
-                // дно биссекции: больше 100 сделок в секунду через это API не достать (курсора нет).
-                // Не бросаем исключение — иначе реконсиляция зацикливается на «отравленном» окне;
-                // отдаём собранное (дедуп отсечёт повторы) и честно фиксируем неполноту в лог
+                // The API has no cursor: at the minimum interval results above the cap stay partial; log the gap and return.
                 SendLogMessage("Finam account trades reached the 100-item limit at the minimum recovery interval for "
-                    + accountId + " [" + start.ToString("yyyy-MM-dd HH:mm:ss") + " - " + end.ToString("yyyy-MM-dd HH:mm:ss")
-                    + "]. Returning partial data, reconciliation may be incomplete for this window.", LogMessageType.Error);
+                    + MaskAccountId(accountId) + " [" + startUtc.ToString("yyyy-MM-dd HH:mm:ss") + " - " + endUtc.ToString("yyyy-MM-dd HH:mm:ss")
+                    + "] UTC. Returning partial data, reconciliation may be incomplete for this window.", LogMessageType.Error);
             }
 
             for (int i = 0; i < response.Trades.Count; i++)
@@ -5562,6 +5593,241 @@ namespace OsEngine.Market.Servers.FinamGrpc
             return result;
         }
 
+        private TradesResponse RequestAccountTrades(string accountId, ref DateTime startUtc, DateTime endUtc)
+        {
+            int floorRejects = 0;
+            int unknownRejects = 0;
+
+            while (true)
+            {
+                try
+                {
+                    WaitRateGate("AccountTrades");
+                    return _accountsClient.Trades(new TradesRequest
+                    {
+                        AccountId = accountId,
+                        Limit = 100,
+                        Interval = new Interval
+                        {
+                            StartTime = Timestamp.FromDateTime(startUtc),
+                            EndTime = Timestamp.FromDateTime(endUtc)
+                        }
+                    }, CreateMetadata(), DateTime.UtcNow.AddSeconds(30));
+                }
+                catch (RpcException error) when (error.StatusCode == StatusCode.InvalidArgument)
+                {
+                    DateTime parsed;
+
+                    if (TryParseHistoryFloor(error.Status.Detail, out parsed) == false)
+                    {
+                        unknownRejects++;
+
+                        if (unknownRejects > 1)
+                        {
+                            throw;
+                        }
+
+                        SendLogMessage("FinamTradeFloor: InvalidArgument without floor detail account=" + MaskAccountId(accountId)
+                            + " retrying the same window once", LogMessageType.Error);
+                        continue;
+                    }
+
+                    UpdateTradeHistoryFloor(accountId, parsed, "rpc_detail");
+                    floorRejects++;
+
+                    if (floorRejects > 3)
+                    {
+                        throw;
+                    }
+
+                    if (endUtc <= parsed)
+                    {
+                        // Window predates the account trade history: no retry can fix it, no trades exist there.
+                        SendLogMessage("FinamTradeFloor: window below floor, request skipped account=" + MaskAccountId(accountId)
+                            + " floor=" + FormatFloor(parsed)
+                            + " window=" + startUtc.ToString("yyyy-MM-dd HH:mm") + " - " + endUtc.ToString("yyyy-MM-dd HH:mm")
+                            + " (UTC)", LogMessageType.System);
+                        return null;
+                    }
+
+                    if (startUtc < parsed)
+                    {
+                        startUtc = parsed;
+                    }
+                }
+            }
+        }
+
+        private DateTime GetTradeHistoryFloor(string accountId)
+        {
+            bool known;
+            DateTime cached = DateTime.MinValue;
+
+            lock (_dedupLocker)
+            {
+                known = _tradeHistoryFloors.TryGetValue(accountId, out cached);
+            }
+
+            if (known)
+            {
+                SendLogMessage("FinamTradeFloor: cache hit account=" + MaskAccountId(accountId) + " floor=" + FormatFloor(cached), LogMessageType.System);
+                return cached;
+            }
+
+            DateTime floor = QueryAccountHistoryFloor(accountId);
+
+            lock (_dedupLocker)
+            {
+                _tradeHistoryFloors[accountId] = floor;
+            }
+
+            return floor;
+        }
+
+        private DateTime QueryAccountHistoryFloor(string accountId)
+        {
+            try
+            {
+                WaitRateGate("GetAccount");
+                GetAccountResponse response = _accountsClient.GetAccount(new GetAccountRequest
+                {
+                    AccountId = accountId
+                }, CreateMetadata(), DateTime.UtcNow.AddSeconds(30));
+
+                string source;
+                DateTime floor = FloorFromAccountDates(response, out source);
+                SendLogMessage("FinamTradeFloor: floor seeded account=" + MaskAccountId(accountId) + " floor=" + FormatFloor(floor)
+                    + " source=" + source, LogMessageType.System);
+                return floor;
+            }
+            catch (Exception error)
+            {
+                SendLogMessage("FinamTradeFloor: account floor query failed account=" + MaskAccountId(accountId) + ". " + error.Message, LogMessageType.Error);
+                return DateTime.MinValue;
+            }
+        }
+
+        private static DateTime FloorFromAccountDates(GetAccountResponse response, out string source)
+        {
+            source = "none";
+            DateTime floor = DateTime.MinValue;
+
+            if (response != null)
+            {
+                if (response.FirstTradeDate != null)
+                {
+                    floor = response.FirstTradeDate.ToDateTime();
+                    source = "first_trade_date";
+                }
+                else if (response.OpenAccountDate != null)
+                {
+                    floor = response.OpenAccountDate.ToDateTime();
+                    source = "open_account_date";
+                }
+            }
+
+            if (floor < SanityFloorUtc)
+            {
+                source = "none";
+                return DateTime.MinValue;
+            }
+
+            return floor;
+        }
+
+        private void UpdateTradeHistoryFloor(string accountId, DateTime floor, string source)
+        {
+            DateTime previous;
+            bool changed;
+
+            lock (_dedupLocker)
+            {
+                _tradeHistoryFloors.TryGetValue(accountId, out previous);
+                changed = previous != floor;
+                _tradeHistoryFloors[accountId] = floor;
+            }
+
+            if (changed)
+            {
+                SendLogMessage("FinamTradeFloor: floor refreshed account=" + MaskAccountId(accountId)
+                    + " old=" + FormatFloor(previous) + " new=" + FormatFloor(floor) + " source=" + source, LogMessageType.System);
+            }
+        }
+
+        private bool IsRecoveryTimeSane(DateTime orderTimeMoscow, string accountId)
+        {
+            DateTime floor = GetTradeHistoryFloor(accountId);
+
+            if (floor != DateTime.MinValue)
+            {
+                // Floor is UTC while order time is a Moscow wall-clock; compare in one domain.
+                return ToUtc(orderTimeMoscow) >= floor;
+            }
+
+            return orderTimeMoscow >= new DateTime(1990, 1, 1);
+        }
+
+        private static bool TryParseHistoryFloor(string detail, out DateTime floorUtc)
+        {
+            floorUtc = DateTime.MinValue;
+
+            if (string.IsNullOrEmpty(detail))
+            {
+                return false;
+            }
+
+            const string marker = "must be greater than seconds: ";
+            int index = detail.IndexOf(marker, StringComparison.Ordinal);
+
+            if (index < 0)
+            {
+                return false;
+            }
+
+            index += marker.Length;
+            int digitsEnd = index;
+
+            while (digitsEnd < detail.Length && detail[digitsEnd] >= '0' && detail[digitsEnd] <= '9')
+            {
+                digitsEnd++;
+            }
+
+            long seconds;
+
+            if (digitsEnd == index || long.TryParse(detail.Substring(index, digitsEnd - index), out seconds) == false)
+            {
+                return false;
+            }
+
+            if (seconds <= 0 || seconds > 4102444800L)
+            {
+                return false;
+            }
+
+            floorUtc = DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime;
+            return true;
+        }
+
+        private static string MaskAccountId(string accountId)
+        {
+            if (string.IsNullOrEmpty(accountId))
+            {
+                return "***";
+            }
+
+            if (accountId.Length <= 3)
+            {
+                return accountId.Substring(0, 1) + "***";
+            }
+
+            return accountId.Substring(0, 2) + "***" + accountId.Substring(accountId.Length - 1);
+        }
+
+        private static string FormatFloor(DateTime floorUtc)
+        {
+            return floorUtc == DateTime.MinValue ? "none" : floorUtc.ToString("yyyy-MM-dd HH:mm") + " UTC";
+        }
+
         private int CompareAccountTrades(AccountTrade first, AccountTrade second)
         {
             DateTime firstTime = first.Timestamp == null ? DateTime.MinValue : first.Timestamp.ToDateTime();
@@ -5572,6 +5838,11 @@ namespace OsEngine.Market.Servers.FinamGrpc
         public event Action ForceCheckOrdersAfterReconnectEvent;
 
         private readonly Dictionary<string, DateTime> _tradeRecoveryWatermarks = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+
+        // Server rejects endTime below a tariff-dynamic per-account history floor; cache it, never hard-code a date.
+        private readonly Dictionary<string, DateTime> _tradeHistoryFloors = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+
+        private static readonly DateTime SanityFloorUtc = new DateTime(1990, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
         private long _initialPrivateDataReconciledGeneration = -1;
 
