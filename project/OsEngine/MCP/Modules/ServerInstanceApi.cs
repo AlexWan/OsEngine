@@ -503,12 +503,8 @@ namespace OsEngine.MCP.Modules
                 return string.Empty;
             }
 
-            if (text.Length <= 4)
-            {
-                return "****";
-            }
-
-            return text.Substring(0, 2) + new string('*', text.Length - 4) + text.Substring(text.Length - 2);
+            // A constant mask: keeping head, tail or exact length of a secret feeds offline recovery of it.
+            return "****";
         }
 
         /// <summary>

@@ -1269,7 +1269,7 @@ namespace OsEngine.MCP
             }
         }
 
-        // строка — канон MaskSecret (2+2), не-строка под секретным полем — целиком в «****»
+        // Strings follow the MaskSecret canon; a non-string under a secret field goes fully into "****".
         private static void WriteMasked(Utf8JsonWriter writer, JsonElement element)
         {
             if (element.ValueKind == JsonValueKind.String)
