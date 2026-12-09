@@ -413,6 +413,43 @@ namespace OsEngine.Entity
         }
 
         /// <summary>
+        /// Remove the trade with the given trade number from this order. Returns true if a trade was removed
+        /// </summary>
+        public bool RemoveMyTrade(string numberTrade)
+        {
+            if (string.IsNullOrEmpty(numberTrade))
+            {
+                return false;
+            }
+
+            lock (_tradesLocker)
+            {
+                if (_trades == null)
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < _trades.Count; i++)
+                {
+                    if (_trades[i] == null)
+                    {
+                        continue;
+                    }
+
+                    if (_trades[i].NumberTrade == numberTrade)
+                    {
+                        _trades.RemoveAt(i);
+                        _volumeExecuteChange = true;
+                        _middlePriceChange = true;
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
         /// Take the average order execution price
         /// </summary>
         public decimal GetMiddlePrice()
