@@ -6734,6 +6734,27 @@ namespace OsEngine.Market.Servers.Tester
 
         public List<SecurityTester> SecuritiesTester;
 
+        // Registrations carry the OsData file extension while configs may omit it; the gate must match both forms.
+        private static bool SecurityNamesMatch(string configName, string registeredName)
+        {
+            if (configName == registeredName)
+            {
+                return true;
+            }
+
+            return TrimTxtSuffix(configName) == TrimTxtSuffix(registeredName);
+        }
+
+        private static string TrimTxtSuffix(string name)
+        {
+            if (name != null && name.Length > 4 && name.EndsWith(".txt", StringComparison.Ordinal))
+            {
+                return name.Substring(0, name.Length - 4);
+            }
+
+            return name;
+        }
+
         public void SynchSecurities(List<BotPanel> bots)
         {
             if (bots == null || bots.Count == 0 ||
@@ -6867,7 +6888,7 @@ namespace OsEngine.Market.Servers.Tester
 
             for (int i = 0; i < SecuritiesTester.Count; i++)
             {
-                if (namesSecurity.Find(name => name == SecuritiesTester[i].Security.Name) == null)
+                if (namesSecurity.Find(name => SecurityNamesMatch(name, SecuritiesTester[i].Security.Name)) == null)
                 {
                     SecuritiesTester[i].IsActive = false;
                 }
