@@ -172,7 +172,7 @@ namespace OsEngine.Market.Servers.Tester
                 }
                 _typeTesterData = value;
                 Save();
-                ReloadSecurities();
+                RequestSourceReload();
             }
 
         }
@@ -4649,7 +4649,7 @@ namespace OsEngine.Market.Servers.Tester
                 }
 
                 _sourceDataType = value;
-                ReloadSecurities();
+                RequestSourceReload();
             }
         }
         private TesterSourceDataType _sourceDataType;
@@ -4725,7 +4725,7 @@ namespace OsEngine.Market.Servers.Tester
 
             if (_sourceDataType == TesterSourceDataType.Set)
             {
-                ReloadSecurities();
+                RequestSourceReload();
             }
             Save();
         }
@@ -4747,7 +4747,7 @@ namespace OsEngine.Market.Servers.Tester
 
             if (_sourceDataType == TesterSourceDataType.Folder)
             {
-                ReloadSecurities();
+                RequestSourceReload();
             }
             Save();
         }
@@ -4777,6 +4777,40 @@ namespace OsEngine.Market.Servers.Tester
             if (NeedToReconnectEvent != null)
             {
                 NeedToReconnectEvent();
+            }
+        }
+
+        internal readonly object SourceConfigurationLocker = new object();
+        private volatile bool _sourceReloadDeferred;
+        private volatile bool _sourceReloadPending;
+
+        private void RequestSourceReload()
+        {
+            if (_sourceReloadDeferred)
+            {
+                _sourceReloadPending = true;
+                return;
+            }
+
+            ReloadSecurities();
+        }
+
+        internal void BeginSourceConfiguration()
+        {
+            // A concurrent UI setter can race the open window; its reload request is bounded to End.
+            _sourceReloadDeferred = true;
+        }
+
+        internal void EndSourceConfiguration()
+        {
+            // UI race possible, consequences bounded; End always reloads pending once.
+            bool pending = _sourceReloadPending;
+            _sourceReloadDeferred = false;
+            _sourceReloadPending = false;
+
+            if (pending)
+            {
+                ReloadSecurities();
             }
         }
 
