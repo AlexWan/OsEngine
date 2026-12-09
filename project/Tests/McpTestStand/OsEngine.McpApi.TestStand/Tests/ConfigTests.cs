@@ -252,9 +252,9 @@ namespace OsEngine.McpApi.TestStand.Tests
                         return;
                     }
 
-                    if (!apiKey.Contains("*"))
+                    if (apiKey != "****")
                     {
-                        _context.RecordFail(Module, method + ".apiKey_masked", $"apiKey is returned unmasked by mcp_settings_get (length {apiKey.Length}, no '*' in value)");
+                        _context.RecordFail(Module, method + ".apiKey_masked", $"apiKey is returned unmasked by mcp_settings_get (length {apiKey.Length}, not the constant canon)");
                         return;
                     }
 
@@ -293,9 +293,9 @@ namespace OsEngine.McpApi.TestStand.Tests
                             ? setApiKeyElement.GetString() ?? string.Empty
                             : string.Empty;
 
-                        if (setApiKey.Length > 0 && !setApiKey.Contains("*"))
+                        if (setApiKey.Length > 0 && setApiKey != "****")
                         {
-                            _context.RecordFail(Module, setMethod + ".apiKey_masked", $"apiKey is echoed unmasked by mcp_settings_set (length {setApiKey.Length}, no '*' in value)");
+                            _context.RecordFail(Module, setMethod + ".apiKey_masked", $"apiKey is echoed unmasked by mcp_settings_set (length {setApiKey.Length}, not the constant canon)");
                             return;
                         }
                     }
