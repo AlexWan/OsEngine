@@ -820,6 +820,8 @@ namespace OsEngine.Market.Servers.XT.XTFutures
 
             private void CreatePublicWebSocketConnect()
             {
+                WebSocketDeflate newSocket = null;
+
                 try
                 {
                     if (FIFOListWebSocketPublicMessage == null)
@@ -827,12 +829,20 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                         FIFOListWebSocketPublicMessage = new ConcurrentQueue<string>();
                     }
 
-                    _webSocketPublic.Add(CreateNewPublicSocket());
+                    newSocket = CreateNewPublicSocket();
                 }
                 catch (Exception ex)
                 {
                     SendLogMessage($"{ex.Message} {ex.StackTrace}", LogMessageType.Error);
                 }
+
+                // Local catch swallows creation failure; throw outside it so Connect rejects the session like an empty listenKey.
+                if (newSocket == null)
+                {
+                    throw new InvalidOperationException("XTFutures public socket creation failed.");
+                }
+
+                _webSocketPublic.Add(newSocket);
             }
 
             private WebSocketDeflate CreateNewPublicSocket()
@@ -900,6 +910,12 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                         for (int i = 0; i < _webSocketPublic.Count; i++)
                         {
                             WebSocketDeflate webSocketPublic = _webSocketPublic[i];
+
+                            // A null element must not abort unsubscribe of the remaining sockets.
+                            if (webSocketPublic == null)
+                            {
+                                continue;
+                            }
 
                             webSocketPublic.OnOpen -= WebSocketPublicNew_OnOpen;
                             webSocketPublic.OnClose -= WebSocketPublicNew_OnClose;
@@ -1306,22 +1322,46 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                         // creating a new socket
                         WebSocketDeflate newSocket = CreateNewPublicSocket();
 
-                        DateTime timeEnd = DateTime.Now.AddSeconds(10);
-
-                        while (newSocket.ReadyState != WebSocketState.Open)
+                        // Creation failed and was already logged. Abort the rotation and keep the current socket.
+                        if (newSocket == null)
                         {
-                            Thread.Sleep(1000);
-
-                            if (timeEnd < DateTime.Now)
-                            {
-                                break;
-                            }
+                            SendLogMessage($"{this.GetType().Name} Public socket creation failed during subscription split. Rotation aborted.", LogMessageType.Error);
                         }
-
-                        if (newSocket.ReadyState == WebSocketState.Open)
+                        else
                         {
-                            _webSocketPublic.Add(newSocket);
-                            webSocketPublic = newSocket;
+                            DateTime timeEnd = DateTime.Now.AddSeconds(10);
+
+                            while (newSocket.ReadyState != WebSocketState.Open)
+                            {
+                                Thread.Sleep(1000);
+
+                                if (timeEnd < DateTime.Now)
+                                {
+                                    break;
+                                }
+                            }
+
+                            if (newSocket.ReadyState == WebSocketState.Open)
+                            {
+                                _webSocketPublic.Add(newSocket);
+                                webSocketPublic = newSocket;
+                            }
+                            else
+                            {
+                                // Detach handlers before disposal so a late close of the unopened socket cannot reach connector events.
+                                try
+                                {
+                                    newSocket.OnOpen -= WebSocketPublicNew_OnOpen;
+                                    newSocket.OnMessage -= WebSocketPublicNew_OnMessage;
+                                    newSocket.OnError -= WebSocketPublicNew_OnError;
+                                    newSocket.OnClose -= WebSocketPublicNew_OnClose;
+                                    newSocket.Dispose();
+                                }
+                                catch (Exception ex)
+                                {
+                                    SendLogMessage($"{this.GetType().Name} split socket cleanup failed: {ex.GetType().Name}: {ex.Message}", LogMessageType.Error);
+                                }
+                            }
                         }
                     }
 
