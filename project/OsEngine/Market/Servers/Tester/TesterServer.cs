@@ -6017,10 +6017,7 @@ namespace OsEngine.Market.Servers.Tester
 
                     Stream stream = GetDataStream(fs, prefix);
 
-                    if (stream == null)
-                    {
-                        return;
-                    }
+                    if (stream == null) throw new InvalidDataException("prefix_not_qscalp: " + fileName);
 
                     string securityName = "";
 
@@ -6029,17 +6026,17 @@ namespace OsEngine.Market.Servers.Tester
                         DataBinaryReader dataReader = new DataBinaryReader(stream);
                         long lastMilliseconds = 0;
 
-                        if (ReadFileHeader(stream, dataReader, ref securityTester, ref lastMilliseconds) == false) return;
+                        if (ReadFileHeader(stream, dataReader, ref securityTester, ref lastMilliseconds) == false) throw new InvalidDataException("header_invalid: " + fileName);
 
                         int streamCount = dataReader.ReadByte();
-                        if (streamCount != 1) return;
+                        if (streamCount != 1) throw new InvalidDataException("stream_count_mismatch: " + fileName);
 
                         StreamType streamType = (StreamType)dataReader.ReadByte();
-                        if (streamType != StreamType.Quotes) return;
+                        if (streamType != StreamType.Quotes) throw new InvalidDataException("stream_type_mismatch: " + fileName);
 
                         securityName = dataReader.ReadString();
 
-                        if (GetPriceStep(ref securityTester, securityName) == false) return;
+                        if (GetPriceStep(ref securityTester, securityName) == false) throw new InvalidDataException("price_step_invalid: " + fileName);
 
                         ReadQuotesFile(dataReader, ref securityTester, ref lastMilliseconds);
                     }
@@ -6049,17 +6046,17 @@ namespace OsEngine.Market.Servers.Tester
                         DealsStream dealsStream = new DealsStream();
                         long lastMilliseconds = 0;
 
-                        if (ReadFileHeader(stream, dataReader, ref securityTester, ref lastMilliseconds) == false) return;
+                        if (ReadFileHeader(stream, dataReader, ref securityTester, ref lastMilliseconds) == false) throw new InvalidDataException("header_invalid: " + fileName);
 
                         int streamCount = dataReader.ReadByte();
-                        if (streamCount != 1) return;
+                        if (streamCount != 1) throw new InvalidDataException("stream_count_mismatch: " + fileName);
 
                         StreamType streamType = (StreamType)dataReader.ReadByte();
-                        if (streamType != StreamType.Deals) return;
+                        if (streamType != StreamType.Deals) throw new InvalidDataException("stream_type_mismatch: " + fileName);
 
                         securityName = dataReader.ReadString();
 
-                        if (GetPriceStep(ref securityTester, securityName) == false) return;
+                        if (GetPriceStep(ref securityTester, securityName) == false) throw new InvalidDataException("price_step_invalid: " + fileName);
 
                         ReadDealsFile(dealsStream, dataReader, ref securityTester, ref lastMilliseconds);
                     }
@@ -6068,10 +6065,10 @@ namespace OsEngine.Market.Servers.Tester
                         DataBinaryReader dataReader = new DataBinaryReader(stream);
                         long lastMilliseconds = 0;
 
-                        if (ReadFileHeader(stream, dataReader, ref securityTester, ref lastMilliseconds) == false) return;
+                        if (ReadFileHeader(stream, dataReader, ref securityTester, ref lastMilliseconds) == false) throw new InvalidDataException("header_invalid: " + fileName);
 
                         int streamCount = dataReader.ReadByte();
-                        if (streamCount != 2) return;
+                        if (streamCount != 2) throw new InvalidDataException("stream_count_mismatch: " + fileName);
 
                         StreamType streamType0 = (StreamType)dataReader.ReadByte();
                         securityName = streamType0 == StreamType.Messages ? null : dataReader.ReadString();
@@ -6079,13 +6076,13 @@ namespace OsEngine.Market.Servers.Tester
                         StreamType streamType1 = (StreamType)dataReader.ReadByte();
                         string dealsSecurityName = streamType1 == StreamType.Messages ? null : dataReader.ReadString();
 
-                        if (streamType0 != StreamType.Quotes || streamType1 != StreamType.Deals) return;
+                        if (streamType0 != StreamType.Quotes || streamType1 != StreamType.Deals) throw new InvalidDataException("stream_type_mismatch: " + fileName);
 
-                        if (GetPriceStep(ref securityTester, securityName) == false) return;
+                        if (GetPriceStep(ref securityTester, securityName) == false) throw new InvalidDataException("price_step_invalid: " + fileName);
 
                         ReadBothFile(dataReader, ref securityTester, ref lastMilliseconds);
                     }
-                    else return;
+                    else throw new InvalidDataException("file_type_unknown: " + fileName);
                 }
                 catch (Exception error)
                 {
