@@ -698,6 +698,12 @@ namespace OsEngine.Market.Servers.Tester
             return pathToSettings;
         }
 
+        public static bool IsTesterServiceFile(string fileName)
+        {
+            return string.Equals(fileName, "SecurityTestSettings.txt", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fileName, "SecuritiesSettings.txt", StringComparison.OrdinalIgnoreCase);
+        }
+
         private string GetSecuritiesSettingsPath()
         {
             string pathToSettings;
@@ -5035,6 +5041,11 @@ namespace OsEngine.Market.Servers.Tester
 
             for (int i = 0; i < files.Length; i++)
             {
+                if (IsTesterServiceFile(Path.GetFileName(files[i])))
+                {
+                    continue;
+                }
+
                 security.Add(new SecurityTester());
                 security[security.Count - 1].FileAddress = files[i];
                 security[security.Count - 1].NewCandleEvent += TesterServer_NewCandleEvent;
@@ -5467,6 +5478,11 @@ namespace OsEngine.Market.Servers.Tester
 
             for (int i = 0; i < files.Length; i++)
             {
+                if (IsTesterServiceFile(Path.GetFileName(files[i])))
+                {
+                    continue;
+                }
+
                 security.Add(new SecurityTester());
                 security[security.Count - 1].FileAddress = files[i];
                 security[security.Count - 1].NewCandleEvent += TesterServer_NewCandleEvent;
@@ -5778,6 +5794,11 @@ namespace OsEngine.Market.Servers.Tester
 
             for (int i = 0; i < files.Length; i++)
             {
+                if (IsTesterServiceFile(Path.GetFileName(files[i])))
+                {
+                    continue;
+                }
+
                 // timeframe / тф
                 // price step / шаг цены
                 // begin / начало
