@@ -219,7 +219,14 @@ namespace OsEngine.Market.Servers.Binance.Spot
             }
             catch (Exception ex)
             {
-                LogMessageEvent?.Invoke(ex.ToString(), LogMessageType.Error);
+                try
+                {
+                    LogMessageEvent?.Invoke(ex.ToString(), LogMessageType.Error);
+                }
+                catch (Exception error)
+                {
+                    ServerMaster.SendNewLogMessage(BuildLogParkLine(ex.ToString(), LogMessageType.Error, error), LogMessageType.Error);
+                }
             }
         }
 
@@ -3563,7 +3570,28 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
         private void SendLogMessage(string message, LogMessageType type)
         {
-            LogMessageEvent?.Invoke(message, type);
+            Action<string, LogMessageType> handler = LogMessageEvent;
+            if (handler == null)
+            {
+                return;
+            }
+
+            try
+            {
+                handler(message, type);
+            }
+            catch (Exception error)
+            {
+                ServerMaster.SendNewLogMessage(BuildLogParkLine(message, type, error), LogMessageType.Error);
+            }
+        }
+
+        private const string LogParkConnectorName = "BinanceSpot";
+
+        private static string BuildLogParkLine(string message, LogMessageType type, Exception error)
+        {
+            string line = "[LogPark] " + LogParkConnectorName + " | " + type + " | " + message + " | subscriber failure: " + error;
+            return line.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ');
         }
 
         public event Action<string, LogMessageType> LogMessageEvent;
