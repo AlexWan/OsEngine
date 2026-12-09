@@ -163,6 +163,23 @@ namespace OsEngine.Market.Servers
         {
             set
             {
+                // One-time constructor seam: re-entry corrupts the parameter layout and double-starts workers.
+                if (_serverIsCreated)
+                {
+                    if (ReferenceEquals(value, _serverRealization))
+                    {
+                        SendLogMessage("ServerRealization is a one-time constructor seam. The same realization was set again on a created server, ignored. Server: " + ServerNameUnique, LogMessageType.Warning);
+                        return;
+                    }
+                    SendLogMessage("ServerRealization is a one-time constructor seam. Replacing the realization on a created server corrupts its state, recreate the server instead. Server: " + ServerNameUnique, LogMessageType.Error);
+                    throw new InvalidOperationException("AServer.ServerRealization is a one-time constructor seam, it cannot be re-assigned on a created server. Recreate the server to change the realization.");
+                }
+
+                if (value == null)
+                {
+                    throw new ArgumentNullException(nameof(value));
+                }
+
                 _serverConnectStatus = ServerConnectStatus.Disconnect;
                 _serverRealization = value;
                 _serverRealization.NewTradesEvent += ServerRealization_NewTradesEvent;
