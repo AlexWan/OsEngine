@@ -30,7 +30,7 @@ namespace OsEngine.Market.Servers.XT.XTFutures
         public XTFuturesServer(int uniqueNumber)
         {
             ServerNum = uniqueNumber;
-            XTServerSpotRealization realization = new XTServerSpotRealization();
+            XTFuturesRealization realization = new XTFuturesRealization();
             ServerRealization = realization;
 
             CreateParameterString(OsLocalization.Market.ServerParamPublicKey, "");
@@ -41,11 +41,11 @@ namespace OsEngine.Market.Servers.XT.XTFutures
         }
 
 
-        public class XTServerSpotRealization : IServerRealization
+        public class XTFuturesRealization : IServerRealization
         {
             #region 1 Constructor, Status, Connection
 
-            public XTServerSpotRealization()
+            public XTFuturesRealization()
             {
                 ServerStatus = ServerConnectStatus.Disconnect;
 
