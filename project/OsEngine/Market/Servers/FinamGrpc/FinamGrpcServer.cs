@@ -6652,12 +6652,27 @@ namespace OsEngine.Market.Servers.FinamGrpc
             Action<string, LogMessageType> handler = LogMessageEvent;
             if (handler != null)
             {
-                handler(message, type);
+                try
+                {
+                    handler(message, type);
+                }
+                catch (Exception error)
+                {
+                    ServerMaster.SendNewLogMessage(BuildLogParkLine(message, type, error), LogMessageType.Error);
+                }
             }
             else if (type == LogMessageType.Error)
             {
                 ServerMaster.SendNewLogMessage(message, type);
             }
+        }
+
+        private const string LogParkConnectorName = "FinamGrpc";
+
+        private static string BuildLogParkLine(string message, LogMessageType type, Exception error)
+        {
+            string line = "[LogPark] " + LogParkConnectorName + " | " + type + " | " + message + " | subscriber failure: " + error;
+            return line.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ');
         }
 
         public event Action<string, LogMessageType> LogMessageEvent;
