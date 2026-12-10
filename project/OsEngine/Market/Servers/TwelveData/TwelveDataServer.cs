@@ -1583,6 +1583,8 @@ namespace OsEngine.Market.Servers.TwelveData
                         _webSocketPublic.Add(newSocket);
                         webSocketPublic = newSocket;
                     }
+                    // Abandoned on timeout. Helper detaches handlers first: no false DisconnectEvent.
+                    else { AbandonPublicSocket(newSocket); }
                 }
 
                 if (webSocketPublic != null)
@@ -1593,6 +1595,33 @@ namespace OsEngine.Market.Servers.TwelveData
             catch (Exception ex)
             {
                 SendLogMessage("TwelveData subscribe error: " + ex.Message + " " + ex.StackTrace, LogMessageType.Error);
+            }
+        }
+
+        private void AbandonPublicSocket(WebSocket socket)
+        {
+            try
+            {
+                if (socket == null)
+                {
+                    return;
+                }
+
+                socket.OnOpen -= WebSocketPublic_Opened;
+                socket.OnClose -= WebSocketPublic_Closed;
+                socket.OnMessage -= WebSocketPublic_MessageReceived;
+                socket.OnError -= WebSocketPublic_Error;
+
+                if (socket.ReadyState == WebSocketState.Open)
+                {
+                    socket.CloseAsync();
+                }
+
+                socket.Dispose();
+            }
+            catch (Exception ex)
+            {
+                SendLogMessage(ex.ToString(), LogMessageType.Error);
             }
         }
 

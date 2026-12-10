@@ -1329,6 +1329,8 @@ namespace OsEngine.Market.Servers.HTX.Spot
                     _webSocketPublic.Add(newSocket);
                     webSocketPublic = newSocket;
                 }
+                // Abandoned on timeout. Helper detaches handlers first: no false DisconnectEvent.
+                else { AbandonPublicSocket(newSocket); }
             }
 
             string clientId = "";
@@ -1346,6 +1348,33 @@ namespace OsEngine.Market.Servers.HTX.Spot
                     topic = $"market.{security.Name}.ticker";
                     webSocketPublic.SendAsync($"{{ \"sub\": \"{topic}\",\"id\": \"{clientId}\" }}");
                 }
+            }
+        }
+
+        private void AbandonPublicSocket(WebSocket socket)
+        {
+            try
+            {
+                if (socket == null)
+                {
+                    return;
+                }
+
+                socket.OnOpen -= webSocketPublic_OnOpen;
+                socket.OnClose -= webSocketPublic_OnClose;
+                socket.OnMessage -= webSocketPublic_OnMessage;
+                socket.OnError -= webSocketPublic_OnError;
+
+                if (socket.ReadyState == WebSocketState.Open)
+                {
+                    socket.CloseAsync();
+                }
+
+                socket.Dispose();
+            }
+            catch (Exception ex)
+            {
+                SendLogMessage(ex.ToString(), LogMessageType.Error);
             }
         }
 
