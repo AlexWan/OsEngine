@@ -2122,6 +2122,23 @@ namespace OsEngine.Market.Servers.Bitfinex
                     if (newSocketMarketDepths == null
                         || newSocketTrades == null)
                     {
+                        // A discarded socket may already be connecting; detach handlers so it emits no server signals.
+                        if (newSocketMarketDepths != null)
+                        {
+                            newSocketMarketDepths.OnOpen -= WebSocketPublicMarketDepthsNew_OnOpen;
+                            newSocketMarketDepths.OnClose -= WebSocketPublicMarketDepthsNew_OnClose;
+                            newSocketMarketDepths.OnError -= WebSocketPublicMarketDepthsNew_OnError;
+                            newSocketMarketDepths.CloseAsync();
+                        }
+
+                        if (newSocketTrades != null)
+                        {
+                            newSocketTrades.OnOpen -= WebSocketPublicTradesNew_OnOpen;
+                            newSocketTrades.OnClose -= WebSocketPublicTradesNew_OnClose;
+                            newSocketTrades.OnError -= WebSocketPublicTradesNew_OnError;
+                            newSocketTrades.CloseAsync();
+                        }
+
                         SendLogMessage("CreateSubscribeMessageWebSocket: socket rotation skipped, new public socket is null. Sending continues on current sockets", LogMessageType.Warning);
 
                         // Rotation is all-or-nothing: close the survivor instead of leaking it open with attached handlers
