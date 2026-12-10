@@ -1372,9 +1372,9 @@ namespace OsEngine.Market.Servers.Bitfinex
                     _webSocketPrivate.OnError -= WebSocketPrivate_Error;
                     _webSocketPrivate.CloseAsync();
                 }
-                catch
+                catch (Exception error)
                 {
-                    // ignore
+                    SendLogMessage(error.ToString(), LogMessageType.Error);
                 }
 
                 _webSocketPrivate = null;
