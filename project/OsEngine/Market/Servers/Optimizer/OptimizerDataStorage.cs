@@ -2422,7 +2422,9 @@ namespace OsEngine.Market.Servers.Optimizer
             }
         }
 
-        private object _lockerLoadCandles = "candlesLocker";
+        // Dedicated monitor: a string literal is interned, so the lock was process-wide
+        // across every storage instance (bug-0735).
+        private readonly object _lockerLoadCandles = new object();
 
         private long _tradesId;
 

@@ -2640,7 +2640,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
             }
         }
 
-        private string _lockOrder = "lockOrder";
+        private readonly object _lockOrder = new object();
 
         private void ExecuteOrderOnMarginExchange(Order order)
         {
