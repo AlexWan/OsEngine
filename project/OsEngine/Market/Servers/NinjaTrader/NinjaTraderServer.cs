@@ -287,7 +287,28 @@ namespace OsEngine.Market.Servers.NinjaTrader
         /// </summary>
         private void SendLogMessage(string message, LogMessageType type)
         {
-            LogMessageEvent?.Invoke(message, type);
+            Action<string, LogMessageType> handler = LogMessageEvent;
+            if (handler == null)
+            {
+                return;
+            }
+
+            try
+            {
+                handler(message, type);
+            }
+            catch (Exception error)
+            {
+                ServerMaster.SendNewLogMessage(BuildLogParkLine(message, type, error), LogMessageType.Error);
+            }
+        }
+
+        private const string LogParkConnectorName = "NinjaTrader";
+
+        private static string BuildLogParkLine(string message, LogMessageType type, Exception error)
+        {
+            string line = "[LogPark] " + LogParkConnectorName + " | " + type + " | " + message + " | subscriber failure: " + error;
+            return line.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ');
         }
 
         public void ResearchTradesToOrders(List<Order> orders)
