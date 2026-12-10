@@ -873,9 +873,10 @@ namespace OsEngine.McpApi.TestStand.Tests
                     return;
                 }
 
-                string badHundred = _context.Client.ToolsCall(setMethod, new { threads_count = 100 });
+                // Value above MaxThreadsCount must be rejected.
+                string badAbove = _context.Client.ToolsCall(setMethod, new { threads_count = 1000 });
 
-                if (!ExpectIsError(badHundred, setMethod))
+                if (!ExpectIsError(badAbove, setMethod))
                 {
                     return;
                 }
