@@ -193,7 +193,12 @@ namespace OsEngine.MCP.Modules
 
                 if (!refresh && cache.TryGetValue(className, out description) && description != null)
                 {
-                    // Use cached description.
+                    if (description.Location != location)
+                    {
+                        // A committed cache can hold a stale location. Fresh classification wins. SaveCache persists it.
+                        description.Location = location;
+                        cacheUpdated = true;
+                    }
                 }
                 else
                 {
@@ -415,7 +420,7 @@ namespace OsEngine.MCP.Modules
             {
                 class_name = description.ClassName,
                 display_name = description.DisplayName,
-                location = description.Location,
+                location,
                 description = description.Description,
                 parameters_count = description.ParameterCount,
                 series_count = description.SeriesCount,
