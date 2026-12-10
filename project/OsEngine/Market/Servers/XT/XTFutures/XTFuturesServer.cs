@@ -1398,7 +1398,8 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                                         {
                                             string securityName = _subscribedSecurities[j];
 
-                                            SendPublic(webSocketPublic, $"{{\"method\": \"UNSUBSCRIBE\", \"params\": [\"depth_update@{securityName}\",\"depth@{securityName},{20}\"], \"id\": \"1252\"}}");
+                                            // Unsubscribe matches a channel by exact string, so this payload mirrors the SUBSCRIBE params.
+                                            SendPublic(webSocketPublic, $"{{\"method\": \"UNSUBSCRIBE\", \"params\": [\"depth_update@{securityName}\",\"depth@{securityName},20,100ms\"], \"id\": \"1252\"}}");
                                             SendPublic(webSocketPublic, $"{{\"method\": \"UNSUBSCRIBE\", \"params\": [\"trade@{securityName}\"], \"id\": \"1253\"}}");
                                         }
                                     }
@@ -1939,8 +1940,7 @@ namespace OsEngine.Market.Servers.XT.XTFutures
 
                 try
                 {
-                    // diag: re-SUB даёт свежий снап за ~0.3 с (probe 30/30). Параметры дословно как Subscribe(),
-                    // не как UnsubscribeFromAllWebSockets с рассогласованием «depth@...,20»/trades@.
+                    // Channels below match the SUBSCRIBE payload so each unsubscribe removes its own channel.
                     // _subscribedSecurities не снимаем: подписка живая, идемпотентный SUB переохлаждает стрим
                     SendPublic(webSocketPublic, $"{{\"method\":\"UNSUBSCRIBE\",\"params\":[\"depth_update@{symbol}\",\"depth@{symbol},20,100ms\"],\"id\":\"1301\"}}");
                     SendPublic(webSocketPublic, $"{{\"method\":\"SUBSCRIBE\",\"params\":[\"depth_update@{symbol}\", \"depth@{symbol},20,100ms\"],\"id\":\"1302\"}}");
