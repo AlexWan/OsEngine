@@ -1399,7 +1399,7 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                                             string securityName = _subscribedSecurities[j];
 
                                             SendPublic(webSocketPublic, $"{{\"method\": \"UNSUBSCRIBE\", \"params\": [\"depth_update@{securityName}\",\"depth@{securityName},{20}\"], \"id\": \"1252\"}}");
-                                            SendPublic(webSocketPublic, $"{{\"method\": \"UNSUBSCRIBE\", \"params\": [\"trades@{securityName}\"], \"id\": \"1253\"}}");
+                                            SendPublic(webSocketPublic, $"{{\"method\": \"UNSUBSCRIBE\", \"params\": [\"trade@{securityName}\"], \"id\": \"1253\"}}");
                                         }
                                     }
                                 }
