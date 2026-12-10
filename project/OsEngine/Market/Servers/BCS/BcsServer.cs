@@ -1617,8 +1617,10 @@ namespace OsEngine.Market.Servers.BCS
 
             SendLogMessage($"BCS: securities directory NOT loaded. {detail}", LogMessageType.Error);
 
-            // an empty directory must not leave the connector visibly connected
-            ForceDisconnect();
+            // terminal failure must be visible even when status already sits at Disconnect (e.g. WS watchdog raced ahead)
+            _directoryLoadStopRequested = true;
+            ServerStatus = ServerConnectStatus.Disconnect;
+            DisconnectEvent?.Invoke();
         }
 
         private void UpdateSecuritiesFromServer(List<BcsSecurity> securities)
