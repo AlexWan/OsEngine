@@ -1671,8 +1671,9 @@ namespace OsEngine.Market.Servers.Optimizer
                     trade2.SetMarketDepthFromString(lastString2);
                     security[security.Count - 1].TimeEnd = trade2.Time;
                 }
-                catch
+                catch (Exception error)
                 {
+                    SendLogMessage(OsLocalization.ConvertToLocString("Eng:The market depth file is rejected. The security is not loaded_Ru:Файл стакана отклонён. Бумага не загружена_") + " " + files[i] + " " + error.GetType().Name + " " + error.Message, LogMessageType.Error);
                     security.Remove(security[security.Count - 1]);
                 }
 
@@ -1684,6 +1685,8 @@ namespace OsEngine.Market.Servers.Optimizer
             if (security == null ||
                 security.Count == 0)
             {
+                // files.Length is above zero here: the empty-folder guard returned before the loop.
+                SendLogMessage(OsLocalization.ConvertToLocString("Eng:All files in the folder were rejected. No depth securities loaded_Ru:Все файлы в папке отклонены. Стаканные бумаги не загружены_") + ". Folder " + folderName + ". Files " + files.Length + ", loaded 0", LogMessageType.System);
                 return;
             }
 
