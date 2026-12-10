@@ -746,31 +746,42 @@ namespace OsEngine.MCP.Modules
             OptimizerMaster master = GetMasterRequired();
             OptimizerDataStorage storage = master.Storage;
 
-            if (parameters.TryGetProperty("source_type", out JsonElement sourceTypeElement)
-                && sourceTypeElement.ValueKind == JsonValueKind.String
-                && TryParseSingleEnumName<TesterSourceDataType>(sourceTypeElement.GetString(), true, out TesterSourceDataType sourceType))
+            lock (storage.SourceConfigurationLocker)
             {
-                storage.SourceDataType = sourceType;
-            }
+                storage.BeginSourceConfiguration();
+                try
+                {
+                    if (parameters.TryGetProperty("source_type", out JsonElement sourceTypeElement)
+                        && sourceTypeElement.ValueKind == JsonValueKind.String
+                        && TryParseSingleEnumName<TesterSourceDataType>(sourceTypeElement.GetString(), true, out TesterSourceDataType sourceType))
+                    {
+                        storage.SourceDataType = sourceType;
+                    }
 
-            if (parameters.TryGetProperty("set_name", out JsonElement setNameElement)
-                && setNameElement.ValueKind == JsonValueKind.String
-                && !string.IsNullOrWhiteSpace(setNameElement.GetString()))
-            {
-                storage.SetNewSet(setNameElement.GetString());
-            }
+                    if (parameters.TryGetProperty("set_name", out JsonElement setNameElement)
+                        && setNameElement.ValueKind == JsonValueKind.String
+                        && !string.IsNullOrWhiteSpace(setNameElement.GetString()))
+                    {
+                        storage.SetNewSet(setNameElement.GetString());
+                    }
 
-            if (parameters.TryGetProperty("folder_path", out JsonElement folderElement)
-                && folderElement.ValueKind == JsonValueKind.String)
-            {
-                storage.PathToFolder = folderElement.GetString();
-            }
+                    if (parameters.TryGetProperty("folder_path", out JsonElement folderElement)
+                        && folderElement.ValueKind == JsonValueKind.String)
+                    {
+                        storage.PathToFolder = folderElement.GetString();
+                    }
 
-            if (parameters.TryGetProperty("type_tester_data", out JsonElement typeElement)
-                && typeElement.ValueKind == JsonValueKind.String
-                && TryParseSingleEnumName<TesterDataType>(typeElement.GetString(), true, out TesterDataType typeTesterData))
-            {
-                storage.TypeTesterData = typeTesterData;
+                    if (parameters.TryGetProperty("type_tester_data", out JsonElement typeElement)
+                        && typeElement.ValueKind == JsonValueKind.String
+                        && TryParseSingleEnumName<TesterDataType>(typeElement.GetString(), true, out TesterDataType typeTesterData))
+                    {
+                        storage.TypeTesterData = typeTesterData;
+                    }
+                }
+                finally
+                {
+                    storage.EndSourceConfiguration();
+                }
             }
 
             if (parameters.TryGetProperty("date_from", out JsonElement dateFromElement)

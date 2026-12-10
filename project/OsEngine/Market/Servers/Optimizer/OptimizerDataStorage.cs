@@ -90,7 +90,7 @@ namespace OsEngine.Market.Servers.Optimizer
 
                 _typeTesterData = value;
                 Save();
-                ReloadSecurities(false);
+                RequestSourceReload();
             }
         }
         private TesterDataType _typeTesterData;
@@ -458,7 +458,7 @@ namespace OsEngine.Market.Servers.Optimizer
                 }
 
                 _sourceDataType = value;
-                ReloadSecurities(false);
+                RequestSourceReload();
             }
         }
         private TesterSourceDataType _sourceDataType;
@@ -531,7 +531,7 @@ namespace OsEngine.Market.Servers.Optimizer
 
             if (_sourceDataType == TesterSourceDataType.Set)
             {
-                ReloadSecurities(false);
+                RequestSourceReload();
             }
             Save();
         }
@@ -632,6 +632,42 @@ namespace OsEngine.Market.Servers.Optimizer
             catch (Exception ex)
             {
                 SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        internal readonly object SourceConfigurationLocker = new object();
+
+        private volatile bool _sourceReloadDeferred;
+
+        private volatile bool _sourceReloadPending;
+
+        private void RequestSourceReload()
+        {
+            if (_sourceReloadDeferred)
+            {
+                _sourceReloadPending = true;
+                return;
+            }
+
+            ReloadSecurities(false);
+        }
+
+        // A concurrent UI setter racing into the window still reloads once at End.
+        internal void BeginSourceConfiguration()
+        {
+            _sourceReloadDeferred = true;
+        }
+
+        // End clears the flags before reloading, a throw in ReloadSecurities cannot leave deferred set.
+        internal void EndSourceConfiguration()
+        {
+            bool pending = _sourceReloadPending;
+            _sourceReloadDeferred = false;
+            _sourceReloadPending = false;
+
+            if (pending)
+            {
+                ReloadSecurities(false);
             }
         }
 
