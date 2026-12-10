@@ -52,6 +52,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
             ServerNum = uniqueId;
 
             _realization = new FinamGrpcServerRealization(uniqueId);
+            _realization._quoteServer = this;
             ServerRealization = _realization;
 
             CreateParameterPassword(OsLocalization.Market.ServerParamToken, "");
@@ -118,6 +119,196 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 ServerMaster.SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
+
+        #region Quote chunk contract
+
+        // Fatal and surrender state is owned by the server realization and shared through this reference.
+
+        // Server-enforced limit, pinned by live probe: 15 accepted, 16 rejected, both security classes.
+        internal const int QuoteMaxSymbolsPerStream = 15;
+
+        // A chunk gets at most 3 fatal attempts, then halving degradation or surrender.
+        internal const int QuoteFatalAttemptsLimit = 3;
+
+        // Chunk key = chunk label, then its symbols; without symbols it means the whole desired list.
+        internal static List<string> PartitionQuoteSymbols(List<string> symbols, int maxSymbolsPerChunk)
+        {
+            List<string> chunks = new List<string>();
+
+            if (symbols == null || symbols.Count == 0)
+            {
+                return chunks;
+            }
+
+            int size = Math.Max(1, maxSymbolsPerChunk);
+
+            for (int start = 0; start < symbols.Count; start += size)
+            {
+                chunks.Add("Q" + chunks.Count + ";" + string.Join(";", symbols.GetRange(start, Math.Min(size, symbols.Count - start))));
+            }
+
+            return chunks;
+        }
+
+        internal static List<string> ResolveQuoteChunk(string key)
+        {
+            List<string> symbols = new List<string>();
+
+            if (string.IsNullOrEmpty(key))
+            {
+                return symbols;
+            }
+
+            string[] parts = key.Split(';');
+
+            for (int i = 1; i < parts.Length; i++)
+            {
+                if (parts[i].Length > 0)
+                {
+                    symbols.Add(parts[i]);
+                }
+            }
+
+            return symbols;
+        }
+
+        // Fatal state mutates from reader, supervisor and teardown; StopStream runs outside _streamLocker.
+        private object _quoteFatalLocker = new object();
+
+        private object QuoteFatalLocker
+        {
+            get
+            {
+                object locker = _quoteFatalLocker;
+
+                if (locker == null)
+                {
+                    locker = new object();
+                    _quoteFatalLocker = locker;
+                }
+
+                return locker;
+            }
+        }
+
+        private readonly Dictionary<string, int> _quoteFatalAttempts = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        // The budget flag may over-report busy but never under-reports, so the fast path stays correct.
+        private volatile bool _quoteBudgetArmed;
+
+        private readonly HashSet<string> _quoteSurrendered = new HashSet<string>(StringComparer.Ordinal);
+
+        private readonly HashSet<string> _quoteChunkHalving = new HashSet<string>(StringComparer.Ordinal);
+
+        internal int RegisterQuoteFatal(string chunkKey)
+        {
+            lock (QuoteFatalLocker)
+            {
+                _quoteBudgetArmed = true;
+
+                int attempts;
+                _quoteFatalAttempts.TryGetValue(chunkKey, out attempts);
+                attempts++;
+                _quoteFatalAttempts[chunkKey] = attempts;
+
+                if (attempts >= QuoteFatalAttemptsLimit)
+                {
+                    _quoteSurrendered.Add(chunkKey);
+                }
+
+                return attempts;
+            }
+        }
+
+        // A surrendered chunk counts as satisfied; otherwise resync would restart it forever.
+        internal bool QuoteChunksSatisfied(string key)
+        {
+            lock (QuoteFatalLocker)
+            {
+                return _quoteSurrendered.Contains(key) || _quoteChunkHalving.Contains(key);
+            }
+        }
+
+        // Halving children restart legitimately; the supervisor checks surrender memory only.
+        internal bool IsQuoteSurrendered(string key)
+        {
+            lock (QuoteFatalLocker)
+            {
+                return _quoteSurrendered.Contains(key);
+            }
+        }
+
+        internal bool IsQuoteHalvingChild(string key)
+        {
+            lock (QuoteFatalLocker)
+            {
+                return _quoteChunkHalving.Contains(key);
+            }
+        }
+
+        // Halving creates child leases; the parent is marked surrendered so repartition skips it.
+        // A single symbol cannot be halved, so the chunk surrenders whole.
+        internal bool TryGetQuoteHalvingKeys(string key, out string left, out string right)
+        {
+            left = "";
+            right = "";
+
+            List<string> symbols = ResolveQuoteChunk(key);
+
+            if (symbols.Count < 2)
+            {
+                return false;
+            }
+
+            string prefix = key.Split(';')[0] + "/H";
+            int middle = symbols.Count / 2;
+
+            left = prefix + "1;" + string.Join(";", symbols.GetRange(0, middle));
+            right = prefix + "2;" + string.Join(";", symbols.GetRange(middle, symbols.Count - middle));
+
+            lock (QuoteFatalLocker)
+            {
+                _quoteSurrendered.Add(key);
+                _quoteChunkHalving.Add(left);
+                _quoteChunkHalving.Add(right);
+            }
+
+            return true;
+        }
+
+        internal void ResetQuoteFatalState()
+        {
+            lock (QuoteFatalLocker)
+            {
+                _quoteFatalAttempts.Clear();
+                _quoteSurrendered.Clear();
+                _quoteChunkHalving.Clear();
+                _quoteBudgetArmed = false;
+            }
+        }
+
+        // First chunk message resets the counter; the limit counts consecutive failures only.
+        // Surrender memory survives until reconnect.
+        internal void ClearQuoteChunkAttempt(string chunkKey)
+        {
+            // No chunk has spent budget: return without taking the fatal lock.
+            if (_quoteBudgetArmed == false)
+            {
+                return;
+            }
+
+            lock (QuoteFatalLocker)
+            {
+                _quoteFatalAttempts.Remove(chunkKey);
+
+                if (_quoteFatalAttempts.Count == 0)
+                {
+                    _quoteBudgetArmed = false;
+                }
+            }
+        }
+
+        #endregion
     }
 
     public class FinamGrpcServerRealization : IServerRealization
@@ -376,6 +567,12 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 _quoteActiveSignature = null;
             }
 
+            // Reconnect clears quote surrender memory and fatal counters.
+            _quoteServer.ResetQuoteFatalState();
+
+            // Previous-session open-error attribution must not survive reconnect.
+            _quoteOpenErrors.Clear();
+
             lock (_reconciliationLocker)
             {
                 _reconciliationQueue.Clear();
@@ -493,6 +690,9 @@ namespace OsEngine.Market.Servers.FinamGrpc
         public ServerType ServerType => ServerType.FinamGrpc;
 
         public ServerConnectStatus ServerStatus { get; set; } = ServerConnectStatus.Disconnect;
+
+        // The chunk routines share the server-owned fatal store through this reference.
+        internal FinamGrpcServer _quoteServer;
 
         public DateTime ServerTime { get; set; }
 
@@ -2665,6 +2865,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 return false;
             }
 
+            FinamStreamLease displaced = null;
+
             lock (_streamLocker)
             {
                 FinamStreamLease existing;
@@ -2687,7 +2889,14 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 lease = new FinamStreamLease(kind, key, requiredGeneration ?? _generation, linked);
                 lease.Security = security;
                 lease.AccountId = accountId;
+                displaced = existing;
                 _streams[id] = lease;
+            }
+
+            // Dispose a displaced lease; its linked CancellationTokenSource would otherwise leak.
+            if (displaced != null)
+            {
+                CleanupLease(displaced, waitForReader: false);
             }
 
             try
@@ -2742,12 +2951,20 @@ namespace OsEngine.Market.Servers.FinamGrpc
                         }
                         else if (kind == FinamStreamKind.Quote)
                         {
-                            List<string> quoteSymbols = GetQuoteDesiredSymbols();
+                            // Subscribe exactly this chunk's symbols by key.
+                            List<string> quoteSymbols = FinamGrpcServer.ResolveQuoteChunk(key);
+
+                            if (quoteSymbols.Count == 0)
+                            {
+                                quoteSymbols = GetQuoteDesiredSymbols();
+                            }
 
                             if (quoteSymbols.Count == 0)
                             {
                                 throw new InvalidOperationException("Finam quote stream has no symbols to subscribe.");
                             }
+
+                            SendLogMessage("Finam [FX0470] quote-open chunk=" + key + " symbols=" + quoteSymbols.Count, LogMessageType.System);
 
                             SubscribeQuoteRequest quoteRequest = new SubscribeQuoteRequest();
                             quoteRequest.Symbols.AddRange(quoteSymbols);
@@ -2803,6 +3020,15 @@ namespace OsEngine.Market.Servers.FinamGrpc
             }
             catch (Exception error)
             {
+                // Open errors are attributed per chunk key; false branches write none and spend no budget.
+
+                RpcException rpc = error as RpcException;
+
+                if (kind == FinamStreamKind.Quote)
+                {
+                    _quoteOpenErrors[key] = rpc != null ? rpc.StatusCode + ": " + rpc.Message : error.GetType().Name + ": " + error.Message;
+                }
+
                 SendLogMessage(error.ToString(), LogMessageType.Error);
 
                 lock (_streamLocker)
@@ -2857,6 +3083,25 @@ namespace OsEngine.Market.Servers.FinamGrpc
                                 continue;
                             }
 
+                            // Retry must not resurrect a surrendered chunk; halving children may restart.
+                            if (lease.Kind == FinamStreamKind.Quote && _quoteServer.IsQuoteSurrendered(lease.Key))
+                            {
+                                string surrenderedId = StreamId(lease.Kind, lease.Key);
+
+                                lock (_streamLocker)
+                                {
+                                    FinamStreamLease current;
+
+                                    if (_streams.TryGetValue(surrenderedId, out current) && current == lease)
+                                    {
+                                        _streams.Remove(surrenderedId);
+                                    }
+                                }
+
+                                CleanupLease(lease, waitForReader: false);
+                                continue;
+                            }
+
                             RestartStream(lease);
                         }
 
@@ -2906,6 +3151,13 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
             if (started == false)
             {
+                if (lease.Kind == FinamStreamKind.Quote)
+                {
+                    // A failed chunk retries through its own retry lease only; the global signature stays.
+                    ProcessQuoteChunkFailure(lease.Key, ConsumeQuoteOpenError(lease.Key));
+                    return;
+                }
+
                 FinamStreamLease retry = CreateRetryLease(lease);
 
                 if (retry == null)
@@ -2994,6 +3246,41 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 || code == StatusCode.Unimplemented;
         }
 
+        // Error text is "<StatusCode>: <msg>" or a bare exception name; unknown text stays transient.
+        // ResourceExhausted is fatal at open: retry never helps, so no halving phantom.
+        private bool IsQuoteFatalErrorText(string errorText)
+        {
+            if (string.IsNullOrEmpty(errorText))
+            {
+                return false;
+            }
+
+            int colon = errorText.IndexOf(':');
+
+            string code = (colon > 0 ? errorText.Substring(0, colon) : errorText).Trim();
+
+            return code == nameof(StatusCode.InvalidArgument)
+                || code == nameof(StatusCode.PermissionDenied)
+                || code == nameof(StatusCode.NotFound)
+                || code == nameof(StatusCode.Unimplemented)
+                || code == nameof(StatusCode.ResourceExhausted);
+        }
+
+        // Size-limit statuses are the only ones where halving a chunk makes sense.
+        private bool IsQuoteSizeLimitError(string errorText)
+        {
+            if (string.IsNullOrEmpty(errorText))
+            {
+                return false;
+            }
+
+            int colon = errorText.IndexOf(':');
+
+            string code = (colon > 0 ? errorText.Substring(0, colon) : errorText).Trim();
+
+            return code == nameof(StatusCode.InvalidArgument);
+        }
+
         private bool IsPrivateStreamKind(FinamStreamKind kind)
         {
             return kind == FinamStreamKind.JwtRenewal
@@ -3012,11 +3299,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
             if (lease.Kind == FinamStreamKind.Quote)
             {
-                lock (_streamLocker)
-                {
-                    _quoteActiveSignature = null;
-                }
-
+                // In-stream quote failure runs the same chunk gate; the status is carried in the text.
+                ProcessQuoteChunkFailure(lease.Key, reason);
                 return;
             }
 
@@ -3550,8 +3834,6 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
         #region Quote stream (L1, volumes, option greeks)
 
-        private const string QuoteStreamKey = "quotes";
-
         private bool _quoteSyncDirty;
 
         private DateTime _quoteSyncNotBefore = DateTime.MinValue;
@@ -3587,6 +3869,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
                 List<string> symbols = GetQuoteDesiredSymbols();
                 string signature = string.Join(";", symbols);
+                List<string> chunkKeys = FinamGrpcServer.PartitionQuoteSymbols(symbols, FinamGrpcServer.QuoteMaxSymbolsPerStream);
+                bool signatureChanged;
 
                 lock (_streamLocker)
                 {
@@ -3595,34 +3879,42 @@ namespace OsEngine.Market.Servers.FinamGrpc
                         return;
                     }
 
-                    if (string.Equals(_quoteActiveSignature, signature, StringComparison.Ordinal))
-                    {
-                        FinamStreamLease existing;
-                        string existingId = StreamId(FinamStreamKind.Quote, QuoteStreamKey);
-
-                        if (symbols.Count == 0
-                            || (_streams.TryGetValue(existingId, out existing) && existing.RestartRequested == false))
-                        {
-                            _quoteSyncDirty = false;
-                            return;
-                        }
-                    }
-
                     _quoteSyncDirty = false;
+                    signatureChanged = string.Equals(_quoteActiveSignature, signature, StringComparison.Ordinal) == false;
                     _quoteActiveSignature = signature;
                 }
 
-                StopStream(FinamStreamKind.Quote, QuoteStreamKey);
-
-                if (symbols.Count > 0 && StartStream(FinamStreamKind.Quote, QuoteStreamKey, null, null) == false)
+                if (signatureChanged == false)
                 {
-                    // не удалось открыть — пробуем ещё раз с паузой, не роняя сервер
-                    lock (_streamLocker)
+                    // An unchanged set retries the failed chunk through its own retry lease, no full resubmit.
+                    bool allChunksAccountedFor = true;
+
+                    for (int i = 0; i < chunkKeys.Count; i++)
                     {
-                        _quoteActiveSignature = null;
-                        _quoteSyncDirty = true;
-                        _quoteSyncNotBefore = DateTime.UtcNow.AddSeconds(15);
+                        if (_quoteServer.QuoteChunksSatisfied(chunkKeys[i]) == false && QuoteChunkLive(chunkKeys[i]) == false)
+                        {
+                            allChunksAccountedFor = false;
+                            break;
+                        }
                     }
+
+                    if (allChunksAccountedFor)
+                    {
+                        return;
+                    }
+                }
+                else
+                {
+                    // Positional chunk keys can collide after a set change; signature change resets surrender memory.
+                    // Reset happens here and on CloseSession only; sync still runs on the dirty flag.
+                    _quoteServer.ResetQuoteFatalState();
+                }
+
+                StopObsoleteQuoteStreams(new HashSet<string>(chunkKeys, StringComparer.Ordinal));
+
+                for (int i = 0; i < chunkKeys.Count; i++)
+                {
+                    OpenQuoteChunk(chunkKeys[i], false);
                 }
             }
             catch (Exception error)
@@ -3650,8 +3942,219 @@ namespace OsEngine.Market.Servers.FinamGrpc
             return symbols;
         }
 
+        // Open-error attribution is per chunk key, so one chunk never spends another chunk's budget.
+        // Only the Quote-open catch writes it; the failure handler reads it once and removes it.
+        private readonly ConcurrentDictionary<string, string> _quoteOpenErrors
+            = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+
+        private readonly object _quoteJitterLocker = new object();
+
+        private readonly Random _quoteJitterRandom = new Random();
+
+        private bool QuoteChunkLive(string key)
+        {
+            FinamStreamLease lease;
+
+            lock (_streamLocker)
+            {
+                if (_streams.TryGetValue(StreamId(FinamStreamKind.Quote, key), out lease) == false || lease == null)
+                {
+                    return false;
+                }
+
+                if (lease.Generation != _generation)
+                {
+                    return false;
+                }
+
+                // Alive: current-generation lease without RestartRequested, or one inside supervisor backoff.
+                return lease.RestartRequested == false || lease.LastMessageUtc > DateTime.UtcNow;
+            }
+        }
+
+        // Single failure gate for a quote chunk: fatal counter, then supervisor backoff.
+        // At the limit only size-limit statuses halve; anything else surrenders the chunk whole.
+        private void ProcessQuoteChunkFailure(string chunkKey, string errorText)
+        {
+            // An old-generation failure must not stop the new session's live lease under the same key.
+            long generation = _generation;
+
+            lock (_sessionLocker)
+            {
+                if (generation != _generation || _rootCancellation == null)
+                {
+                    return;
+                }
+            }
+
+            // Only non-transient statuses spend the fatal budget; Unavailable and Deadline retry freely.
+            bool quoteFatal = IsQuoteFatalErrorText(errorText);
+            int attempt = quoteFatal ? _quoteServer.RegisterQuoteFatal(chunkKey) : 0;
+
+            SendLogMessage("Finam [FX0470] quote-open FAIL chunk=" + chunkKey
+                + " attempt=" + (quoteFatal ? attempt.ToString() : "transient") + "/" + FinamGrpcServer.QuoteFatalAttemptsLimit + " error=" + errorText, LogMessageType.Error);
+
+            StopStream(FinamStreamKind.Quote, chunkKey);
+
+            if (quoteFatal == false || attempt < FinamGrpcServer.QuoteFatalAttemptsLimit)
+            {
+                SeedQuoteChunkRetry(chunkKey, quoteFatal ? attempt : 1);
+                return;
+            }
+
+            string left;
+            string right;
+
+            // Splitting a non-size fatal wastes child opens; such chunks surrender whole at once.
+            if (IsQuoteSizeLimitError(errorText) == false)
+            {
+                SendLogMessage("Finam [FX0470] quote-surrender chunk=" + chunkKey
+                    + " after " + attempt + " attempts (non-size status)", LogMessageType.Error);
+                return;
+            }
+
+            // Halving creates child leases and records the parent as surrendered.
+            if (_quoteServer.TryGetQuoteHalvingKeys(chunkKey, out left, out right))
+            {
+                SendLogMessage("Finam [FX0470] quote-halving chunk=" + chunkKey + " -> 2 sub-leases", LogMessageType.System);
+                OpenQuoteChunk(left, true);
+                OpenQuoteChunk(right, true);
+            }
+            else
+            {
+                SendLogMessage("Finam [FX0470] quote-surrender chunk=" + chunkKey
+                    + " after " + attempt + " attempts", LogMessageType.Error);
+            }
+        }
+
+        private void OpenQuoteChunk(string chunkKey, bool halvingChild)
+        {
+            // Children register protection before opening, so the satisfied gate is bypassed for them only.
+            // Liveness still applies to every key: no duplicate lease is ever created.
+            if (halvingChild == false && _quoteServer.QuoteChunksSatisfied(chunkKey))
+            {
+                return;
+            }
+
+            if (QuoteChunkLive(chunkKey))
+            {
+                return;
+            }
+
+            if (StartStream(FinamStreamKind.Quote, chunkKey, null, null) == false)
+            {
+                ProcessQuoteChunkFailure(chunkKey, ConsumeQuoteOpenError(chunkKey));
+            }
+        }
+
+        // Absent open-error text stays neutral: not a fatal status, so no budget is spent.
+        private string ConsumeQuoteOpenError(string chunkKey)
+        {
+            string errorText;
+
+            if (_quoteOpenErrors.TryRemove(chunkKey, out errorText))
+            {
+                return errorText;
+            }
+
+            return "subscribe open failed (no status)";
+        }
+
+        // Per-chunk retry lease uses the supervisor backoff ladder: 5s, 10s, 20s with jitter.
+        private void SeedQuoteChunkRetry(string chunkKey, int attempts)
+        {
+            CancellationTokenSource linked;
+            long generation = _generation;
+
+            lock (_sessionLocker)
+            {
+                // An old-generation backoff is void for the new session.
+                if (_rootCancellation == null || generation != _generation)
+                {
+                    return;
+                }
+
+                linked = CancellationTokenSource.CreateLinkedTokenSource(_rootCancellation.Token);
+            }
+
+            FinamStreamLease retry = new FinamStreamLease(FinamStreamKind.Quote, chunkKey, generation, linked);
+            retry.RestartRequested = true;
+            retry.RestartAttempts = attempts;
+            retry.FirstRestartFailureUtc = DateTime.UtcNow;
+
+            double delaySeconds = Math.Min(60, 5 * Math.Pow(2, attempts - 1));
+
+            // Random is not thread-safe and both reader and supervisor compute quote backoff jitter.
+            lock (_quoteJitterLocker)
+            {
+                delaySeconds *= 0.75 + _quoteJitterRandom.NextDouble() * 0.5;
+            }
+
+            retry.LastMessageUtc = DateTime.UtcNow.AddSeconds(delaySeconds);
+
+            string id = StreamId(FinamStreamKind.Quote, chunkKey);
+
+            lock (_streamLocker)
+            {
+                if (_streams.ContainsKey(id) == false)
+                {
+                    _streams[id] = retry;
+                    SendLogMessage("Finam [FX0470] quote-backoff chunk=" + chunkKey
+                        + " retry in " + delaySeconds.ToString("0") + "s", LogMessageType.System);
+                }
+                else
+                {
+                    linked.Dispose();
+                }
+            }
+
+            _streamWake.Set();
+        }
+
+        // Stop quote leases outside the new partition; enumerate by lease Kind, not by key prefix.
+        // Halving children keep running under their own leases.
+        private void StopObsoleteQuoteStreams(HashSet<string> keepKeys)
+        {
+            List<FinamStreamLease> obsolete = new List<FinamStreamLease>();
+
+            lock (_streamLocker)
+            {
+                List<string> ids = new List<string>();
+
+                foreach (KeyValuePair<string, FinamStreamLease> pair in _streams)
+                {
+                    if (pair.Value.Kind != FinamStreamKind.Quote)
+                    {
+                        continue;
+                    }
+
+                    if (keepKeys.Contains(pair.Value.Key) || _quoteServer.IsQuoteHalvingChild(pair.Value.Key))
+                    {
+                        continue;
+                    }
+
+                    obsolete.Add(pair.Value);
+                    ids.Add(pair.Key);
+                }
+
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    _streams.Remove(ids[i]);
+                }
+            }
+
+            for (int i = 0; i < obsolete.Count; i++)
+            {
+                CleanupLease(obsolete[i]);
+            }
+        }
+
         private async Task ReadQuoteStreamAsync(FinamStreamLease lease, AsyncServerStreamingCall<SubscribeQuoteResponse> call)
         {
+            // Budget resets on stream establishment, on the first message of this open only.
+            // Per-message reset would let a one-message flapper refill the budget forever.
+            bool established = false;
+
             try
             {
                 while (await call.ResponseStream.MoveNext(lease.Cancellation.Token).ConfigureAwait(false))
@@ -3668,6 +4171,13 @@ namespace OsEngine.Market.Servers.FinamGrpc
                         }
 
                         lease.LastMessageUtc = DateTime.UtcNow;
+
+                        if (established == false)
+                        {
+                            established = true;
+                            _quoteServer.ClearQuoteChunkAttempt(lease.Key);
+                        }
+
                         SubscribeQuoteResponse response = call.ResponseStream.Current;
 
                         // ошибки приходят внутри потока, без обрыва RPC — логируем один раз на текст
