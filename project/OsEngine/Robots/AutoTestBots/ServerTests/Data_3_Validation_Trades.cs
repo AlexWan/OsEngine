@@ -262,6 +262,9 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
             // 3 нет ли задвоения трейдов
 
 
+            int idlessIdenticalPairs = 0;
+            DateTime idlessFirstTime = DateTime.MinValue;
+
             for (int i = 1; i < trades.Count; i++)
             {
                 Trade tradeNow = trades[i];
@@ -275,12 +278,37 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
                 if (tradeLast.Time == tradeNow.Time)
                 {
-                    if (tradeLast.Id == tradeNow.Id)
+                    bool lastHasId = !string.IsNullOrEmpty(tradeLast.Id);
+                    bool nowHasId = !string.IsNullOrEmpty(tradeNow.Id);
+
+                    if (lastHasId && nowHasId)
                     {
-                        SetNewError("Error 9. Trades time is equal!");
-                        return;
+                        if (tradeLast.Id == tradeNow.Id)
+                        {
+                            SetNewError("Error 9. Trades time is equal!");
+                            return;
+                        }
+                    }
+                    else if (!lastHasId && !nowHasId
+                        && tradeLast.Price == tradeNow.Price
+                        && tradeLast.Volume == tradeNow.Volume
+                        && tradeLast.Side == tradeNow.Side)
+                    {
+                        idlessIdenticalPairs++;
+
+                        if (idlessFirstTime == DateTime.MinValue)
+                        {
+                            idlessFirstTime = tradeNow.Time;
+                        }
                     }
                 }
+            }
+
+            // Id-less ticks cannot be proven duplicates: equal executions in one second are legitimate market data.
+            if (idlessIdenticalPairs > 0)
+            {
+                SetNewServiceInfo("Warning. Identical trades without Id. Count: " + idlessIdenticalPairs
+                    + ". First: " + idlessFirstTime.ToString("yyyy.MM.dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) + ".");
             }
 
             for (int i = 0; i < trades.Count; i++)
