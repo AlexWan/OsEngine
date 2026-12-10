@@ -1010,6 +1010,7 @@ namespace OsEngine.Market.Servers.BCS
             }
         }
 
+        // Not an IServerRealization member: hosts and tests stop a running connector through this entry point
         public void StopServer()
         {
             // an explicit stop ends in-flight directory pauses and socket reconnects
@@ -1210,7 +1211,7 @@ namespace OsEngine.Market.Servers.BCS
             _useOptions = ((ServerParameterBool)ServerParameters[6]).Value;
             _useOther = ((ServerParameterBool)ServerParameters[7]).Value;
 
-            if (_useStock && !SecuritiesDirectoryDeadlineExceeded())
+            if (_useStock && !SecuritiesDirectoryHalted)
             {
                 _directoryStartedCalls++;
                 List<BcsSecurity> securities = GetSecuritiesByType("STOCK");
@@ -1219,7 +1220,7 @@ namespace OsEngine.Market.Servers.BCS
                     UpdateSecuritiesFromServer(securities);
             }
 
-            if (_useCurrency && !SecuritiesDirectoryDeadlineExceeded())
+            if (_useCurrency && !SecuritiesDirectoryHalted)
             {
                 _directoryStartedCalls++;
                 List<BcsSecurity> securities = GetSecuritiesByType("CURRENCY");
@@ -1228,7 +1229,7 @@ namespace OsEngine.Market.Servers.BCS
                     UpdateSecuritiesFromServer(securities);
             }
 
-            if (_useFutures && !SecuritiesDirectoryDeadlineExceeded())
+            if (_useFutures && !SecuritiesDirectoryHalted)
             {
                 _directoryStartedCalls++;
                 List<BcsSecurity> securities = GetSecuritiesByType("FUTURES");
@@ -1237,7 +1238,7 @@ namespace OsEngine.Market.Servers.BCS
                     UpdateSecuritiesFromServer(securities);
             }
 
-            if (_useBonds && !SecuritiesDirectoryDeadlineExceeded())
+            if (_useBonds && !SecuritiesDirectoryHalted)
             {
                 _directoryStartedCalls++;
                 List<BcsSecurity> securities = GetSecuritiesByType("BONDS");
@@ -1246,7 +1247,7 @@ namespace OsEngine.Market.Servers.BCS
                     UpdateSecuritiesFromServer(securities);
             }
 
-            if (_useFunds && !SecuritiesDirectoryDeadlineExceeded())
+            if (_useFunds && !SecuritiesDirectoryHalted)
             {
                 _directoryStartedCalls++;
                 List<BcsSecurity> securities = GetSecuritiesByType("MUTUAL_FUNDS");
@@ -1254,7 +1255,7 @@ namespace OsEngine.Market.Servers.BCS
                 if (securities != null && securities.Count > 0)
                     UpdateSecuritiesFromServer(securities);
 
-                if (!SecuritiesDirectoryDeadlineExceeded())
+                if (!SecuritiesDirectoryHalted)
                 {
                     _directoryStartedCalls++;
                     securities = GetSecuritiesByType("ETF");
@@ -1264,7 +1265,7 @@ namespace OsEngine.Market.Servers.BCS
                 }
             }
 
-            if (_useOptions && !SecuritiesDirectoryDeadlineExceeded())
+            if (_useOptions && !SecuritiesDirectoryHalted)
             {
                 string[] baseAssetsForOptions = new string[] {"VTBR", "SBER", "T", "GAZP", "LKOH", "NVTK", "AFLT", "PLZL", "GMKN", "YNDX", "PIKK", "SMLT", "SNGSP",
                     "CHMF", "NLMK", "SVCB", "ROSN", "AFKS", "VKCO", "MTLR", "TATN", "MGNT", "ALRS", "MAGN", "MOEX", "SBERP", "SNGS", "MTSS", "RTKM", "IRAO",
@@ -1272,7 +1273,7 @@ namespace OsEngine.Market.Servers.BCS
 
                 for (int i = 0; i < baseAssetsForOptions.Length; i++)
                 {
-                    if (SecuritiesDirectoryDeadlineExceeded())
+                    if (SecuritiesDirectoryHalted)
                     {
                         break;
                     }
@@ -1285,7 +1286,7 @@ namespace OsEngine.Market.Servers.BCS
                 }
             }
 
-            if (_useOther && !SecuritiesDirectoryDeadlineExceeded())
+            if (_useOther && !SecuritiesDirectoryHalted)
             {
                 _directoryStartedCalls++;
                 List<BcsSecurity> securities = GetSecuritiesByType("INDICES");
@@ -1293,7 +1294,7 @@ namespace OsEngine.Market.Servers.BCS
                 if (securities != null && securities.Count > 0)
                     UpdateSecuritiesFromServer(securities);
 
-                if (!SecuritiesDirectoryDeadlineExceeded())
+                if (!SecuritiesDirectoryHalted)
                 {
                     _directoryStartedCalls++;
                     securities = GetSecuritiesByType("GOODS");
@@ -1423,6 +1424,9 @@ namespace OsEngine.Market.Servers.BCS
                 if (response.StatusCode == HttpStatusCode.OK)
                 {
                     failCount = 0;
+                    // page success overwrites prior failures: accounting and signals follow the call outcome
+                    callFailed = false;
+                    replaced429 = false;
 
                     string responseMsg = "";
 
@@ -1437,14 +1441,16 @@ namespace OsEngine.Market.Servers.BCS
                         }
                         else
                         {
-                            return securitiesResp;
+                            break;
                         }
                     }
                     catch (Exception ex)
                     {
                         // the body is the server reason for a corrupt payload: one line, bounded
-                        SendLogMessage($"Error parsing securities for {type}. Path: {path}. {ex.Message}. Body: '{OneLineBody(responseMsg)}'", LogMessageType.Error);
-                        return securitiesResp;
+                        callFailed = true;
+                        lastFailure = "response body could not be parsed";
+                        SendLogMessage($"Error parsing securities for {type}. Path: {path}. {ex.Message}. Body: '{OneLineBody(responseMsg, 200)}'", LogMessageType.Error);
+                        break;
                     }
                 }
                 else
@@ -1467,7 +1473,7 @@ namespace OsEngine.Market.Servers.BCS
 
                     if (code == 429)
                     {
-                        // an escaped 429 burned the layer-1 budget already: one page re-place only, no second exponential
+                        // directory policy: an escaped 429 gets one page re-place; a header pause wins over the ladder
                         terminal = replaced429;
                         replaced429 = true;
                         backoff = retryAfterSec > 0 ? TimeSpan.FromSeconds(retryAfterSec) : NextTransientBackoff(3, 0.2);
@@ -1511,11 +1517,12 @@ namespace OsEngine.Market.Servers.BCS
 
                 if (failCount >= 5)
                 {
-                    // класс не теряем: возвращаем всё, что успели скачать
+                    // keep what downloaded: a partial class beats losing it all
                     SendLogMessage($"There are too many attempts to download securities {type} type. Last: {lastFailure}. Возвращаю частичный список: {securitiesResp.Count} бумаг.", LogMessageType.Error);
                 }
 
-                if (_securities.Count == 0 && !SecuritiesDirectoryStopRequested)
+                // signal only for a call that failed empty while the directory itself holds nothing
+                if (securitiesResp.Count == 0 && _securities.Count == 0 && !SecuritiesDirectoryStopRequested)
                 {
                     SignalDirectoryNotLoaded($"Type {type}: {lastFailure}. Failures: {failCount}, downloaded before cut: {securitiesResp.Count} securities.");
                 }
@@ -1539,6 +1546,9 @@ namespace OsEngine.Market.Servers.BCS
 
         private bool SecuritiesDirectoryStopRequested => _directoryLoadStopRequested || IsCompletelyDeleted;
 
+        // after a NOT-loaded signal or the overall deadline no further call may start
+        private bool SecuritiesDirectoryHalted => SecuritiesDirectoryStopRequested || _directoryDeadlineHit || SecuritiesDirectoryDeadlineExceeded();
+
         private bool SecuritiesDirectoryDeadlineExceeded()
         {
             if (_directoryDeadlineActive && _directoryOverallWatch.Elapsed.TotalSeconds > SecuritiesDirectoryDeadlineSec)
@@ -1556,6 +1566,7 @@ namespace OsEngine.Market.Servers.BCS
             return TimeSpan.FromSeconds(seconds);
         }
 
+        // HTTP-date Retry-After is not honoured: only delta-seconds may extend a pause
         private static double RetryAfterSeconds(HttpResponseMessage response)
         {
             TimeSpan? delta = response.Headers.RetryAfter?.Delta;
@@ -1568,16 +1579,16 @@ namespace OsEngine.Market.Servers.BCS
             return Math.Min(delta.Value.TotalSeconds, 30);
         }
 
-        private static string OneLineBody(string body)
+        private static string OneLineBody(string body, int cap = SecuritiesErrorBodyCap)
         {
             if (string.IsNullOrEmpty(body))
             {
                 return "";
             }
 
-            if (body.Length > SecuritiesErrorBodyCap)
+            if (body.Length > cap)
             {
-                body = body.Substring(0, SecuritiesErrorBodyCap);
+                body = body.Substring(0, cap);
             }
 
             return body.Replace("\r", " ").Replace("\n", " ");
@@ -5429,8 +5440,8 @@ namespace OsEngine.Market.Servers.BCS
                                 continue;
                             }
 
-                            // a 429 carrying Retry-After is returned to the caller: only the caller layer may honour the server-mandated pause
-                            if (response.StatusCode == HttpStatusCode.TooManyRequests && i < maxRetries - 1 && response.Headers.RetryAfter == null)
+                            // directory 429 + Retry-After belongs to the caller policy; money endpoints keep internal retries
+                            if (response.StatusCode == HttpStatusCode.TooManyRequests && i < maxRetries - 1 && (response.Headers.RetryAfter == null || !path.Contains("/instruments/")))
                             {
                                 int delayMs = 1000 * (1 << i);
 
