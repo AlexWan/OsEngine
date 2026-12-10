@@ -1202,10 +1202,9 @@ namespace OsEngine.Market.Servers
 
                 if (ServerStatus == ServerConnectStatus.Connect || _subscribeSecurities.Count > 0)
                 {
-                    // bug-0809: stopping a live server or one with subscriptions is the case that at night
-                    // looked like a silent death of the connector, it must be visible as Error
-                    SendLogMessage("[StopServer] stop while connected/subscribed (status=" + ServerStatus
-                        + ", subscriptions=" + _subscribeSecurities.Count + ")", LogMessageType.Error);
+                    // Every StopServer call is intentional. Warning records the live stop without claiming a defect.
+                    SendLogMessage("[StopServer] intentional stop while connected/subscribed (status=" + ServerStatus
+                        + ", subscriptions=" + _subscribeSecurities.Count + ")", LogMessageType.Warning);
                 }
             }
             catch (Exception error)
@@ -1598,11 +1597,9 @@ namespace OsEngine.Market.Servers
                     {
                         if (_subscribeSecurities.Count > 0)
                         {
-                            // bug-0809: stop accepted with live subscriptions, the state machine will not
-                            // bring the server back until StartServer (intentional stop). Counted before
-                            // Dispose. Message9 below stays the only stop marker per tick
+                            // The gate allows only an intentional stop. Warning keeps it visible without claiming a defect.
                             SendLogMessage("[StopServer] stop accepted with " + _subscribeSecurities.Count
-                                + " active subscriptions: no auto-reconnect until StartServer", LogMessageType.Error);
+                                + " active subscriptions: no auto-reconnect until StartServer", LogMessageType.Warning);
                         }
 
                         SendLogMessage(OsLocalization.Market.Message9, LogMessageType.System);
