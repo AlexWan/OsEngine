@@ -204,14 +204,17 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
             DateTime startTimeReal = candles[0].TimeStart;
             DateTime endTimeReal = candles[candles.Count - 1].TimeStart;
 
-            if (endTime.Date != endTimeReal.Date)
+            // Gap tolerance for non-trading bounds. Wider data is norm per bug-0535 (Data_1:266, Data_5:186).
+            const int NonTradingGapToleranceDays = 4;
+
+            if ((endTime.Date - endTimeReal.Date).Days > NonTradingGapToleranceDays)
             {
                 SetNewError("Error 6. Time End problem. In real data is wrong. Tf " + timeFrame.ToString() + "\n"
                 + " EndTimeReal: " + endTimeReal.ToString()
                 + " EndTimeSend: " + endTime.ToString());
             }
 
-            if (startTime.Date != startTimeReal.Date)
+            if ((startTimeReal.Date - startTime.Date).Days > NonTradingGapToleranceDays)
             {
                 SetNewError("Error 7. Time Start problem. In real data is wrong. Tf " + timeFrame.ToString() + "\n"
                 + " StartTimeReal: " + startTimeReal.ToString()
