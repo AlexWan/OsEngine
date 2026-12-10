@@ -638,7 +638,7 @@ namespace OsEngine.Market.Servers.BCS
 
                         int subscriptionsCount;
 
-                        lock (wrapper.Subscriptions)
+                        lock (wrapper.SubscriptionsLocker)
                         {
                             subscriptionsCount = wrapper.Subscriptions.Count;
                         }
@@ -2830,7 +2830,7 @@ namespace OsEngine.Market.Servers.BCS
                     return;
                 }
 
-                lock (wrapper.Subscriptions)
+                lock (wrapper.SubscriptionsLocker)
                 {
                     wrapper.Subscriptions.Add(security);
                 }
@@ -2904,7 +2904,7 @@ namespace OsEngine.Market.Servers.BCS
 
                     int count;
 
-                    lock (wrapper.Subscriptions)
+                    lock (wrapper.SubscriptionsLocker)
                     {
                         count = wrapper.Subscriptions.Count;
                     }
@@ -2968,7 +2968,7 @@ namespace OsEngine.Market.Servers.BCS
 
                 List<Security> securities;
 
-                lock (wrapper.Subscriptions)
+                lock (wrapper.SubscriptionsLocker)
                 {
                     securities = new List<Security>(wrapper.Subscriptions);
                 }
@@ -3228,7 +3228,7 @@ namespace OsEngine.Market.Servers.BCS
 
             string classCode = null;
 
-            lock (wrapper.Subscriptions)
+            lock (wrapper.SubscriptionsLocker)
             {
                 Security security = wrapper.Subscriptions.Find(s => s.Name == securityName);
 
@@ -3296,7 +3296,7 @@ namespace OsEngine.Market.Servers.BCS
 
             Security security = null;
 
-            lock (wrapper.Subscriptions)
+            lock (wrapper.SubscriptionsLocker)
             {
                 security = wrapper.Subscriptions.Find(s => s.Name == securityName);
             }
@@ -3354,7 +3354,7 @@ namespace OsEngine.Market.Servers.BCS
 
                     List<Security> securities;
 
-                    lock (wrappers[i].Subscriptions)
+                    lock (wrappers[i].SubscriptionsLocker)
                     {
                         securities = new List<Security>(wrappers[i].Subscriptions);
                     }
@@ -3603,7 +3603,7 @@ namespace OsEngine.Market.Servers.BCS
 
                 for (int i = 0; i < _webSocketPublicList.Count; i++)
                 {
-                    lock (_webSocketPublicList[i].Subscriptions)
+                    lock (_webSocketPublicList[i].SubscriptionsLocker)
                     {
                         _webSocketPublicList[i].Subscriptions.RemoveAll(s => s.Name == ticker);
                     }

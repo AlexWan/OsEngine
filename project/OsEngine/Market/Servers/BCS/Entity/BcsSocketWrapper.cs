@@ -22,6 +22,10 @@ namespace OsEngine.Market.Servers.BCS.Entity
         // securities subscribed on this socket; batched subscribe frames are rebuilt from them on reconnect
         public List<Security> Subscriptions { get; } = new List<Security>();
 
+        // Monitor for Subscriptions. Locking the public list itself lets any holder of the
+        // reference block the section; the locker is owned by the wrapper (bug-0735).
+        public readonly object SubscriptionsLocker = new object();
+
         public DateTime LastReconnectTime { get; set; } = DateTime.MinValue;
 
         public int ReconnectAttempts { get; set; }
