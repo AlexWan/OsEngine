@@ -154,6 +154,9 @@ namespace OsEngine.Market.Servers.TInvest
                     _pollSubscribedSecurities.Clear();
                 }
                 _subscribeRetryCounts.Clear();
+                // reconcile state is session-bound: after Connect the server has confirmed nothing yet
+                _reconcileEverAcked.Clear();
+                _reconcileResubLastTryUtc.Clear();
 
                 // сброс троттлинга портфелей: первая загрузка после Connect
                 // обязана пройти, иначе при быстром реконнекте портфели останутся пустыми
@@ -570,6 +573,16 @@ namespace OsEngine.Market.Servers.TInvest
                             RequestMySubscriptions();
                         }
 
+                        // the reconcile verdict belongs to this tick, never to the reader thread
+                        List<MarketDataStreamWrapper> reconcileStreams = _marketDataStreams;
+                        if (reconcileStreams != null)
+                        {
+                            for (int i = 0; i < reconcileStreams.Count; i++)
+                            {
+                                EvaluateReconcileWindow(reconcileStreams[i], DateTime.UtcNow);
+                            }
+                        }
+
                         Thread.Sleep(5000);
                     }
                 }
@@ -706,6 +719,8 @@ namespace OsEngine.Market.Servers.TInvest
                 _obResubPending.Clear();
                 _obSchedules.Clear();
                 _obScheduleNextFetchUtc = DateTime.MinValue;
+                _reconcileEverAcked.Clear();
+                _reconcileResubLastTryUtc.Clear();
 
                 if (ServerStatus != ServerConnectStatus.Disconnect)
                 {
@@ -2808,6 +2823,9 @@ namespace OsEngine.Market.Servers.TInvest
                 _obSchedules.Clear();
                 _obScheduleNextFetchUtc = DateTime.MinValue;
 
+                // full (re)connect re-subscribes everything: reconcile facts start blank
+                _reconcileEverAcked.Clear();
+
                 _gRpcMetadata = new Metadata();
 
                 _gRpcMetadata.Add("Authorization", $"Bearer {_accessToken}");
@@ -3539,6 +3557,30 @@ namespace OsEngine.Market.Servers.TInvest
             {
                 return false;
             }
+
+            for (int i = 0; i < day.Intervals.Count; i++)
+            {
+                var interval = day.Intervals[i].Interval;
+                if (interval == null || interval.StartTs == null || interval.EndTs == null)
+                    continue;
+
+                if (nowUtc >= interval.StartTs.ToDateTime() && nowUtc < interval.EndTs.ToDateTime())
+                    return true;
+            }
+
+            return false;
+        }
+
+        // Schedule payloads may omit the is_trading_day stamp; the interval window is authoritative here.
+        private static bool InReconcileSessionUtc(TradingDay day, DateTime nowUtc)
+        {
+            if (day == null || day.Intervals.Count == 0)
+                return false;
+
+            if (day.ClearingStartTime != null && day.ClearingEndTime != null
+                && nowUtc >= day.ClearingStartTime.ToDateTime()
+                && nowUtc <= day.ClearingEndTime.ToDateTime())
+                return false;
 
             for (int i = 0; i < day.Intervals.Count; i++)
             {
@@ -4673,21 +4715,25 @@ namespace OsEngine.Market.Servers.TInvest
                     // BUG-0130 R3/R5: читатель только снимает ack-записи и выставляет атомарный флаг
                     // на обёртке; дисконнект исполняет ватчдог. Дедлайн fatally-статусов — серверные
                     // лимиты/валидность (identical ретрай не лечит), остальные FAIL — как no-ack.
+                    // The reconcile window only accumulates here; the verdict lives in the watchdog tick.
                     if (marketData.SubscribeTradesResponse != null)
                     {
                         foreach (TradeSubscription sub in marketData.SubscribeTradesResponse.TradeSubscriptions)
                         {
+                            streamWrapper.AccumulateReconcileResponse(sub.InstrumentUid, MarketDataSubType.Trades, sub.SubscriptionStatus, DateTime.UtcNow);
+
                             if (sub.SubscriptionStatus != SubscriptionStatus.Success)
                             {
-                                Security security = GetSecurityByIdFast(sub.InstrumentUid);
-                                SendLogMessage($"Failed to subscribe to trades for {security?.Name}. Status: {sub.SubscriptionStatus}", LogMessageType.Error);
-
-                                string uid = sub.InstrumentUid;
-                                Task.Run(() => RetryFailedSubscription(uid, "trades"));
-                                // REWORK P2-6: отказ консюмит pending-запись (R4); Unspecified (proto3
-                                // default) — не финальный отказ, запись живёт до штатного таймаута
+                                // UNSPECIFIED is the proto3 default - an unverified ack, not a refusal:
+                                // no Error log, no retry, no arms, the shared retry counter stays intact
                                 if (sub.SubscriptionStatus != SubscriptionStatus.Unspecified)
                                 {
+                                    Security security = GetSecurityByIdFast(sub.InstrumentUid);
+                                    SendLogMessage($"Failed to subscribe to trades for {security?.Name}. Status: {sub.SubscriptionStatus}", LogMessageType.Error);
+
+                                    string uid = sub.InstrumentUid;
+                                    Task.Run(() => RetryFailedSubscription(uid, "trades"));
+                                    // REWORK P2-6: отказ консюмит pending-запись (R4)
                                     streamWrapper.RemoveAckPending(sub.InstrumentUid, MarketDataSubType.Trades);
                                     streamWrapper.OnSubscriptionAckFailed(IsFatalSubscriptionStatus(sub.SubscriptionStatus), DateTime.UtcNow);
                                 }
@@ -4696,6 +4742,8 @@ namespace OsEngine.Market.Servers.TInvest
                             {
                                 // успех сбрасывает счётчик ретраев: лимит «3» - это 3 подряд, а не 3 за сессию
                                 _subscribeRetryCounts.TryRemove(sub.InstrumentUid, out int _);
+                                // the repair gate keys on trades facts only
+                                _reconcileEverAcked[(sub.InstrumentUid, MarketDataSubType.Trades)] = 0;
                                 streamWrapper.RemoveAckPending(sub.InstrumentUid, MarketDataSubType.Trades);
                             }
                         }
@@ -4704,32 +4752,41 @@ namespace OsEngine.Market.Servers.TInvest
                     {
                         foreach (OrderBookSubscription sub in marketData.SubscribeOrderBookResponse.OrderBookSubscriptions)
                         {
+                            streamWrapper.AccumulateReconcileResponse(sub.InstrumentUid, MarketDataSubType.OrderBook, sub.SubscriptionStatus, DateTime.UtcNow);
+
                             if (sub.SubscriptionStatus != SubscriptionStatus.Success)
                             {
-                                Security security = GetSecurityByIdFast(sub.InstrumentUid);
-                                SendLogMessage($"Failed to subscribe to order book for {security?.Name}. Status: {sub.SubscriptionStatus}", LogMessageType.Error);
-
-                                string uid = sub.InstrumentUid;
-                                Task.Run(() => RetryFailedSubscription(uid, "order book"));
-
-                                // bug-0023 C1: reader only arms pending flag, decision is ConnectionCheckThread's
-                                if (OrderBookSubscriptionFailureIsRetryable(sub.SubscriptionStatus))
-                                {
-                                    _obResubPending[sub.InstrumentUid] = true;
-                                }
-                                // REWORK P2-6: отказ консюмит pending-запись (R4); Unspecified — не отказ
+                                // UNSPECIFIED is the proto3 default - an unverified ack, not a refusal:
+                                // no Error log, no retry, no arms, the shared retry counter stays intact
                                 if (sub.SubscriptionStatus != SubscriptionStatus.Unspecified)
                                 {
+                                    Security security = GetSecurityByIdFast(sub.InstrumentUid);
+                                    SendLogMessage($"Failed to subscribe to order book for {security?.Name}. Status: {sub.SubscriptionStatus}", LogMessageType.Error);
+
+                                    string uid = sub.InstrumentUid;
+                                    Task.Run(() => RetryFailedSubscription(uid, "order book"));
+
+                                    // bug-0023 C1: reader only arms pending flag, decision is ConnectionCheckThread's
+                                    if (OrderBookSubscriptionFailureIsRetryable(sub.SubscriptionStatus))
+                                    {
+                                        _obResubPending[sub.InstrumentUid] = true;
+                                    }
+                                    // REWORK P2-6: отказ консюмит pending-запись (R4)
                                     streamWrapper.RemoveAckPending(sub.InstrumentUid, MarketDataSubType.OrderBook);
                                     streamWrapper.OnSubscriptionAckFailed(IsFatalSubscriptionStatus(sub.SubscriptionStatus), DateTime.UtcNow);
                                 }
                             }
                             else
                             {
-                                _subscribeRetryCounts.TryRemove(sub.InstrumentUid, out int _);
+                                // The monitoring log keys on this fact; the repair gate stays trades-only
+                                _reconcileEverAcked[(sub.InstrumentUid, MarketDataSubType.OrderBook)] = 0;
+                                // Only an attributable success resets the retry counter; spurious acks leave retry state alone
+                                if (streamWrapper.RemoveAckPending(sub.InstrumentUid, MarketDataSubType.OrderBook))
+                                {
+                                    _subscribeRetryCounts.TryRemove(sub.InstrumentUid, out int _);
+                                }
                                 // bug-0115: Success is a fact to age from - seed the staleness clock, else first-book silence never trips
                                 _lastOrderBookTimeUtc[sub.InstrumentUid] = DateTime.UtcNow;
-                                streamWrapper.RemoveAckPending(sub.InstrumentUid, MarketDataSubType.OrderBook);
                             }
                         }
                     }
@@ -4737,24 +4794,33 @@ namespace OsEngine.Market.Servers.TInvest
                     {
                         foreach (LastPriceSubscription sub in marketData.SubscribeLastPriceResponse.LastPriceSubscriptions)
                         {
+                            streamWrapper.AccumulateReconcileResponse(sub.InstrumentUid, MarketDataSubType.LastPrice, sub.SubscriptionStatus, DateTime.UtcNow);
+
                             if (sub.SubscriptionStatus != SubscriptionStatus.Success)
                             {
-                                Security security = GetSecurityByIdFast(sub.InstrumentUid);
-                                SendLogMessage($"Failed to subscribe to last price for {security?.Name}. Status: {sub.SubscriptionStatus}", LogMessageType.Error);
-
-                                string uid = sub.InstrumentUid;
-                                Task.Run(() => RetryFailedSubscription(uid, "last price"));
-                                // REWORK P2-6: отказ консюмит pending-запись (R4); Unspecified — не отказ
+                                // UNSPECIFIED is the proto3 default - an unverified ack, not a refusal:
+                                // no Error log, no retry, no arms, the shared retry counter stays intact
                                 if (sub.SubscriptionStatus != SubscriptionStatus.Unspecified)
                                 {
+                                    Security security = GetSecurityByIdFast(sub.InstrumentUid);
+                                    SendLogMessage($"Failed to subscribe to last price for {security?.Name}. Status: {sub.SubscriptionStatus}", LogMessageType.Error);
+
+                                    string uid = sub.InstrumentUid;
+                                    Task.Run(() => RetryFailedSubscription(uid, "last price"));
+                                    // REWORK P2-6: отказ консюмит pending-запись (R4)
                                     streamWrapper.RemoveAckPending(sub.InstrumentUid, MarketDataSubType.LastPrice);
                                     streamWrapper.OnSubscriptionAckFailed(IsFatalSubscriptionStatus(sub.SubscriptionStatus), DateTime.UtcNow);
                                 }
                             }
                             else
                             {
-                                _subscribeRetryCounts.TryRemove(sub.InstrumentUid, out int _);
-                                streamWrapper.RemoveAckPending(sub.InstrumentUid, MarketDataSubType.LastPrice);
+                                // The monitoring log keys on this fact; the repair gate stays trades-only
+                                _reconcileEverAcked[(sub.InstrumentUid, MarketDataSubType.LastPrice)] = 0;
+                                // Only an attributable success resets the retry counter; spurious acks leave retry state alone
+                                if (streamWrapper.RemoveAckPending(sub.InstrumentUid, MarketDataSubType.LastPrice))
+                                {
+                                    _subscribeRetryCounts.TryRemove(sub.InstrumentUid, out int _);
+                                }
                             }
                         }
                     }
@@ -4762,34 +4828,33 @@ namespace OsEngine.Market.Servers.TInvest
                     {
                         foreach (CandleSubscription sub in marketData.SubscribeCandlesResponse.CandlesSubscriptions)
                         {
+                            streamWrapper.AccumulateReconcileResponse(sub.InstrumentUid, MarketDataSubType.Candles, sub.SubscriptionStatus, DateTime.UtcNow);
+
                             if (sub.SubscriptionStatus != SubscriptionStatus.Success)
                             {
-                                Security security = GetSecurityByIdFast(sub.InstrumentUid);
-                                SendLogMessage($"Failed to subscribe to candles for {security?.Name}. Status: {sub.SubscriptionStatus}", LogMessageType.Error);
-
-                                string uid = sub.InstrumentUid;
-                                Task.Run(() => RetryFailedSubscription(uid, "candles"));
-                                // REWORK P2-6: отказ консюмит pending-запись (R4); Unspecified — не отказ
+                                // UNSPECIFIED is the proto3 default - an unverified ack, not a refusal:
+                                // no Error log, no retry, no arms, the shared retry counter stays intact
                                 if (sub.SubscriptionStatus != SubscriptionStatus.Unspecified)
                                 {
+                                    Security security = GetSecurityByIdFast(sub.InstrumentUid);
+                                    SendLogMessage($"Failed to subscribe to candles for {security?.Name}. Status: {sub.SubscriptionStatus}", LogMessageType.Error);
+
+                                    string uid = sub.InstrumentUid;
+                                    Task.Run(() => RetryFailedSubscription(uid, "candles"));
+                                    // REWORK P2-6: отказ консюмит pending-запись (R4)
                                     streamWrapper.RemoveAckPending(sub.InstrumentUid, MarketDataSubType.Candles);
                                     streamWrapper.OnSubscriptionAckFailed(IsFatalSubscriptionStatus(sub.SubscriptionStatus), DateTime.UtcNow);
                                 }
                             }
                             else
                             {
-                                _subscribeRetryCounts.TryRemove(sub.InstrumentUid, out int _);
-                                streamWrapper.RemoveAckPending(sub.InstrumentUid, MarketDataSubType.Candles);
+                                // Only an attributable success resets the retry counter; spurious acks leave retry state alone
+                                if (streamWrapper.RemoveAckPending(sub.InstrumentUid, MarketDataSubType.Candles))
+                                {
+                                    _subscribeRetryCounts.TryRemove(sub.InstrumentUid, out int _);
+                                }
                             }
                         }
-                    }
-
-                    // реконсиляция: ответ на наш GetMySubscriptions - сверяем списки
-                    if (streamWrapper != null
-                        && streamWrapper.ReconcileRequestTime != DateTime.MinValue)
-                    {
-                        streamWrapper.ReconcileRequestTime = DateTime.MinValue;
-                        ReconcileSubscriptions(streamWrapper, marketData);
                     }
                 }
             }
@@ -4823,10 +4888,30 @@ namespace OsEngine.Market.Servers.TInvest
 
         private ConcurrentDictionary<string, int> _subscribeRetryCounts = new ConcurrentDictionary<string, int>();
 
+        // "Success-acked earlier in the session" - the only fact that makes a reconcile miss attributable
+        private readonly ConcurrentDictionary<(string Uid, MarketDataSubType Type), byte> _reconcileEverAcked =
+            new ConcurrentDictionary<(string Uid, MarketDataSubType Type), byte>();
+        // reconcile repair debounce, per instrument: one repair attempt per _reconcileResubDebounce
+        private readonly ConcurrentDictionary<string, DateTime> _reconcileResubLastTryUtc = new ConcurrentDictionary<string, DateTime>();
+        // MD pings feed LastMessageTime every 5 s: 30 s means six missed intervals
+        private static readonly TimeSpan _reconcileStreamStaleness = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan _reconcileResubDebounce = TimeSpan.FromMinutes(15);
+        // repair budget per stream per reconcile cycle, repairs ride the shared per-instrument cap of 3
+        private const int _reconcileRepairBudgetPerCycle = 2;
+
         // удаление всех записей бумаги из списка подписок стрима.
         // Запрос без инструментов выкидываем целиком. Звать только под _marketDataStreamLocker
         private void RemoveSubscriptionUnsafe(MarketDataStreamWrapper streamWrapper, string instrumentUid)
         {
+            // dropping a recorded subscription drops its confirm fact; the next Success ack re-arms it
+            foreach ((string Uid, MarketDataSubType Type) factKey in _reconcileEverAcked.Keys)
+            {
+                if (factKey.Uid == instrumentUid)
+                {
+                    _reconcileEverAcked.TryRemove(factKey, out _);
+                }
+            }
+
             List<MarketDataRequest> subscriptions = streamWrapper.Subscriptions;
 
             for (int j = subscriptions.Count - 1; j >= 0; j--)
@@ -4950,54 +5035,56 @@ namespace OsEngine.Market.Servers.TInvest
             }
         }
 
-        // сверка наших подписок стрима с ответом на GetMySubscriptions.
-        // ТОЛЬКО мониторинг, без авто-переподписок: ответ на GetMySubscriptions нельзя надёжно отличить
-        // от обычных подтверждений подписок (по протоколу приходит по сообщению на тип), и в шторм
-        // сверка с частичным ответом давала массовые ложные ретраи - бумаги выжигали лимит попыток
-        // и оставались без данных. Реальные отказы ловит прямой путь: failure-статус в ответе на подписку
-        private void ReconcileSubscriptions(MarketDataStreamWrapper streamWrapper, MarketDataResponse response)
+        // Verdict on one closed reconcile window, called from the ConnectionCheckThread tick only.
+        // A cycle is repairable only when attributable: no pending ack in the window, union non-empty, stream alive,
+        // trading day known, and the missing (uid, type) Success-acked earlier. Unattributable cycles stay silent:
+        // that is the startup pattern whose first Subscribe*Response produced the false "not confirmed" errors.
+        // Only trades are repaired; order book staleness is treated by the bug-0023 F2 watchdog, and equities
+        // have no streaming last price (LastPricesPoller REST).
+        private void EvaluateReconcileWindow(MarketDataStreamWrapper streamWrapper, DateTime nowUtc)
         {
             try
             {
-                HashSet<string> tradesOk = new HashSet<string>();
-                HashSet<string> orderBookOk = new HashSet<string>();
-                HashSet<string> lastPriceOk = new HashSet<string>();
-
-                if (response.SubscribeTradesResponse != null)
+                if (streamWrapper == null)
                 {
-                    foreach (TradeSubscription sub in response.SubscribeTradesResponse.TradeSubscriptions)
-                    {
-                        if (sub.SubscriptionStatus == SubscriptionStatus.Success)
-                        {
-                            tradesOk.Add(sub.InstrumentUid);
-                        }
-                    }
+                    return;
                 }
 
-                if (response.SubscribeOrderBookResponse != null)
+                HashSet<(string Uid, MarketDataSubType Type)> confirmed;
+                bool sawPendingAck;
+                if (streamWrapper.CloseReconcileWindow(nowUtc, out confirmed, out sawPendingAck) == false)
                 {
-                    foreach (OrderBookSubscription sub in response.SubscribeOrderBookResponse.OrderBookSubscriptions)
-                    {
-                        if (sub.SubscriptionStatus == SubscriptionStatus.Success)
-                        {
-                            orderBookOk.Add(sub.InstrumentUid);
-                        }
-                    }
+                    return;
                 }
 
-                if (response.SubscribeLastPriceResponse != null)
+                if (sawPendingAck
+                    || confirmed.Count == 0
+                    || streamWrapper.IsConnected == false
+                    || streamWrapper.LastMessageTime < nowUtc - _reconcileStreamStaleness)
                 {
-                    foreach (LastPriceSubscription sub in response.SubscribeLastPriceResponse.LastPriceSubscriptions)
+                    return;
+                }
+
+                int tradesConfirmed = 0;
+                int orderBookConfirmed = 0;
+                int lastPriceConfirmed = 0;
+                foreach ((string Uid, MarketDataSubType Type) entry in confirmed)
+                {
+                    if (entry.Type == MarketDataSubType.Trades)
                     {
-                        if (sub.SubscriptionStatus == SubscriptionStatus.Success)
-                        {
-                            lastPriceOk.Add(sub.InstrumentUid);
-                        }
+                        tradesConfirmed++;
+                    }
+                    else if (entry.Type == MarketDataSubType.OrderBook)
+                    {
+                        orderBookConfirmed++;
+                    }
+                    else if (entry.Type == MarketDataSubType.LastPrice)
+                    {
+                        lastPriceConfirmed++;
                     }
                 }
 
                 List<MarketDataRequest> subs;
-
                 lock (_marketDataStreamLocker)
                 {
                     subs = new List<MarketDataRequest>(streamWrapper.Subscriptions);
@@ -5006,54 +5093,109 @@ namespace OsEngine.Market.Servers.TInvest
                 int tradesMissing = 0;
                 int orderBookMissing = 0;
                 int lastPriceMissing = 0;
+                string probeUid = null;
+                List<string> tradesRepair = new List<string>();
 
                 for (int i = 0; i < subs.Count; i++)
                 {
                     MarketDataRequest request = subs[i];
 
-                    if (request.SubscribeTradesRequest != null
-                        && response.SubscribeTradesResponse != null)
+                    if (request.SubscribeTradesRequest != null)
                     {
                         foreach (TradeInstrument instrument in request.SubscribeTradesRequest.Instruments)
                         {
-                            if (tradesOk.Contains(instrument.InstrumentId) == false)
+                            if (confirmed.Contains((instrument.InstrumentId, MarketDataSubType.Trades)))
                             {
-                                tradesMissing++;
+                                continue;
+                            }
+                            if (_reconcileEverAcked.ContainsKey((instrument.InstrumentId, MarketDataSubType.Trades)) == false)
+                            {
+                                continue;
+                            }
+                            tradesMissing++;
+                            tradesRepair.Add(instrument.InstrumentId);
+                            if (probeUid == null)
+                            {
+                                probeUid = instrument.InstrumentId;
                             }
                         }
                     }
-                    else if (request.SubscribeOrderBookRequest != null
-                        && response.SubscribeOrderBookResponse != null)
+                    else if (request.SubscribeOrderBookRequest != null)
                     {
                         foreach (OrderBookInstrument instrument in request.SubscribeOrderBookRequest.Instruments)
                         {
-                            if (orderBookOk.Contains(instrument.InstrumentId) == false)
+                            if (confirmed.Contains((instrument.InstrumentId, MarketDataSubType.OrderBook)))
                             {
-                                orderBookMissing++;
+                                continue;
+                            }
+                            if (_reconcileEverAcked.ContainsKey((instrument.InstrumentId, MarketDataSubType.OrderBook)) == false)
+                            {
+                                continue;
+                            }
+                            orderBookMissing++;
+                            if (probeUid == null)
+                            {
+                                probeUid = instrument.InstrumentId;
                             }
                         }
                     }
-                    else if (request.SubscribeLastPriceRequest != null
-                        && response.SubscribeLastPriceResponse != null)
+                    else if (request.SubscribeLastPriceRequest != null)
                     {
                         foreach (LastPriceInstrument instrument in request.SubscribeLastPriceRequest.Instruments)
                         {
-                            if (lastPriceOk.Contains(instrument.InstrumentId) == false)
+                            if (confirmed.Contains((instrument.InstrumentId, MarketDataSubType.LastPrice)))
                             {
-                                lastPriceMissing++;
+                                continue;
+                            }
+                            if (_reconcileEverAcked.ContainsKey((instrument.InstrumentId, MarketDataSubType.LastPrice)) == false)
+                            {
+                                continue;
+                            }
+                            lastPriceMissing++;
+                            if (probeUid == null)
+                            {
+                                probeUid = instrument.InstrumentId;
                             }
                         }
                     }
                 }
 
-                if (tradesMissing + orderBookMissing + lastPriceMissing > 0)
+                if (tradesMissing + orderBookMissing + lastPriceMissing == 0)
                 {
-                    SendLogMessage($"Subscriptions reconcile on {streamWrapper.Name}: not confirmed by server - trades {tradesMissing}, order book {orderBookMissing}, last price {lastPriceMissing}", LogMessageType.System);
+                    return;
+                }
+
+                TradingDay day = GetTradingDayForOrderBookProbe(probeUid);
+                if (day == null
+                    || InReconcileSessionUtc(day, nowUtc) == false)
+                {
+                    return;
+                }
+
+                SendLogMessage($"Subscriptions reconcile on {streamWrapper.Name}: not confirmed by server - trades {tradesMissing}, order book {orderBookMissing}, last price {lastPriceMissing}"
+                    + $" (window confirmed trades {tradesConfirmed}, order book {orderBookConfirmed}, last price {lastPriceConfirmed}, pending acks {streamWrapper.PendingAckCount})", LogMessageType.System);
+
+                int repairBudget = _reconcileRepairBudgetPerCycle;
+                for (int i = 0; i < tradesRepair.Count && repairBudget > 0; i++)
+                {
+                    string uid = tradesRepair[i];
+
+                    if (_reconcileResubLastTryUtc.TryGetValue(uid, out DateTime lastTry)
+                        && nowUtc - lastTry < _reconcileResubDebounce)
+                    {
+                        continue;
+                    }
+
+                    _reconcileResubLastTryUtc[uid] = nowUtc;
+                    repairBudget--;
+
+                    string reason = "trades (reconcile)";
+                    Task.Run(() => RetryFailedSubscription(uid, reason));
                 }
             }
             catch (Exception ex)
             {
-                SendLogMessage("Error reconciling subscriptions: " + ex.ToString(), LogMessageType.Error);
+                SendLogMessage("Error evaluating reconcile window: " + ex.ToString(), LogMessageType.Error);
             }
         }
 
@@ -5093,6 +5235,7 @@ namespace OsEngine.Market.Servers.TInvest
                     lock (_marketDataStreamLocker)
                     {
                         stream.ReconcileRequestTime = DateTime.UtcNow;
+                        stream.OpenReconcileWindow(DateTime.UtcNow);
 
                         Task writeTask = stream.StreamClient.RequestStream.WriteAsync(request);
                         if (writeTask.Wait(_streamWaitTimeout) == false)

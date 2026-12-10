@@ -422,6 +422,8 @@ static class V2Units
         SetNew("_obResubAttempts");
         SetNew("_obResubPending");
         SetNew("_obSchedules");
+        SetNew("_reconcileEverAcked");             // UO: initializers do not run, Connect/Dispose Clear() these
+        SetNew("_reconcileResubLastTryUtc");
         Set("_stopOrdersLocker", "_stopOrdersLocker");
         Set("_maxMarketDataStreams", 0);            // подписка идёт в poll-ветку без сети (тот же приём, что фан-аут тест)
         Set("_marketDataStreamLocker", "_marketDataStreamLocker");   // UO: lok-поля-строки (=new) не инициализированы
