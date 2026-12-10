@@ -502,6 +502,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
             lock (_sessionLocker)
             {
+                _sessionClosing = true;
                 _generation++;
                 root = _rootCancellation;
                 _rootCancellation = null;
@@ -680,6 +681,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
         private readonly ManualResetEvent _workersStopped = new ManualResetEvent(false);
 
         private long _generation;
+
+        private volatile bool _sessionClosing;
 
         private CancellationTokenSource _rootCancellation;
 
@@ -2241,8 +2244,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
                 return candles.Count == 0 ? null : candles;
             }
-            // Exits from an already closed generation are fallout of our own Disconnect, not a live failure.
-            catch (Exception) when (generation != 0 && generation != _generation)
+            // Fallout iff this call holds a foreign generation or a session close is in flight.
+            catch (Exception) when (IsSessionCloseFallout(generation))
             {
                 SendLogMessage("Finam candles request stopped by session close.", LogMessageType.System);
                 return null;
@@ -2252,6 +2255,11 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 SendLogMessage(error.ToString(), LogMessageType.Error);
                 return null;
             }
+        }
+
+        private bool IsSessionCloseFallout(long generation)
+        {
+            return (generation != 0 && generation != _generation) || _sessionClosing;
         }
 
         private int CompareCandles(Candle first, Candle second)
@@ -2276,7 +2284,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
             {
                 WaitRateGate("Bars");
 
-                // клиент обнуляется в CloseSession при реконнекте — захватываем и проверяем
+                // CloseSession never nulls the client; the session-close filter absorbs the disposed-channel fallout.
                 MarketDataService.MarketDataServiceClient client = _marketDataClient;
 
                 if (client == null)
@@ -2443,6 +2451,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
             _marketDataClient = new MarketDataService.MarketDataServiceClient(_channel);
             _rootCancellation = new CancellationTokenSource();
             _generation++;
+            _sessionClosing = false;
         }
 
         private void AuthenticateInitial()
