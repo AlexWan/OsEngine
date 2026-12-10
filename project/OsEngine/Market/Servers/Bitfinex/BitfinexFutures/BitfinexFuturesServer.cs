@@ -1023,7 +1023,14 @@ namespace OsEngine.Market.Servers.Bitfinex.BitfinexFutures
                     FIFOListWebSocketPublicMarketDepthsMessage = new ConcurrentQueue<string>();
                 }
 
-                _webSocketPublicMarketDepths.Add(CreateNewPublicMarketDepthsSocket());
+                WebSocket webSocketPublicMarketDepthsNew = CreateNewPublicMarketDepthsSocket();
+
+                if (webSocketPublicMarketDepthsNew == null)
+                {
+                    return;
+                }
+
+                _webSocketPublicMarketDepths.Add(webSocketPublicMarketDepthsNew);
             }
             catch (Exception ex)
             {
@@ -1062,7 +1069,14 @@ namespace OsEngine.Market.Servers.Bitfinex.BitfinexFutures
                     FIFOListWebSocketPublicTradesMessage = new ConcurrentQueue<string>();
                 }
 
-                _webSocketPublicTrades.Add(CreateNewPublicTradesSocket());
+                WebSocket webSocketPublicTradesNew = CreateNewPublicTradesSocket();
+
+                if (webSocketPublicTradesNew == null)
+                {
+                    return;
+                }
+
+                _webSocketPublicTrades.Add(webSocketPublicTradesNew);
             }
             catch (Exception ex)
             {
@@ -1127,6 +1141,11 @@ namespace OsEngine.Market.Servers.Bitfinex.BitfinexFutures
                     {
                         WebSocket webSocketPublicMarketDepthsNew = _webSocketPublicMarketDepths[i];
 
+                        if (webSocketPublicMarketDepthsNew == null)
+                        {
+                            continue;
+                        }
+
                         webSocketPublicMarketDepthsNew.OnOpen -= WebSocketPublicMarketDepthsNew_OnOpen;
                         webSocketPublicMarketDepthsNew.OnClose -= WebSocketPublicMarketDepthsNew_OnClose;
                         webSocketPublicMarketDepthsNew.OnMessage -= WebSocketPublicMarketDepthsNew_OnMessage;
@@ -1154,6 +1173,11 @@ namespace OsEngine.Market.Servers.Bitfinex.BitfinexFutures
                     for (int i = 0; i < _webSocketPublicTrades.Count; i++)
                     {
                         WebSocket webSocketPublicTradesNew = _webSocketPublicTrades[i];
+
+                        if (webSocketPublicTradesNew == null)
+                        {
+                            continue;
+                        }
 
                         webSocketPublicTradesNew.OnOpen -= WebSocketPublicTradesNew_OnOpen;
                         webSocketPublicTradesNew.OnClose -= WebSocketPublicTradesNew_OnClose;
@@ -1684,13 +1708,15 @@ namespace OsEngine.Market.Servers.Bitfinex.BitfinexFutures
                     }
                 }
 
-                _subscribedSecurities.Add(security.Name);
-
                 if (_webSocketPublicMarketDepths.Count == 0
-                    || _webSocketPublicTrades.Count == 0)
+                    || _webSocketPublicTrades.Count == 0
+                    || _webSocketPublicMarketDepths[_webSocketPublicMarketDepths.Count - 1] == null
+                    || _webSocketPublicTrades[_webSocketPublicTrades.Count - 1] == null)
                 {
                     return;
                 }
+
+                _subscribedSecurities.Add(security.Name);
 
                 WebSocket webSocketPublicMarketDepths = _webSocketPublicMarketDepths[_webSocketPublicMarketDepths.Count - 1];
                 WebSocket webSocketPublicTrades = _webSocketPublicTrades[_webSocketPublicTrades.Count - 1];
@@ -1704,38 +1730,44 @@ namespace OsEngine.Market.Servers.Bitfinex.BitfinexFutures
                     WebSocket newSocketMarketDepths = CreateNewPublicMarketDepthsSocket();
                     WebSocket newSocketTrades = CreateNewPublicTradesSocket();
 
-                    DateTime timeEndMarketDepths = DateTime.Now.AddSeconds(10);
-                    while (newSocketMarketDepths.ReadyState != WebSocketState.Open)
+                    if (newSocketMarketDepths != null)
                     {
-                        Thread.Sleep(500);
-
-                        if (timeEndMarketDepths < DateTime.Now)
+                        DateTime timeEndMarketDepths = DateTime.Now.AddSeconds(10);
+                        while (newSocketMarketDepths.ReadyState != WebSocketState.Open)
                         {
-                            break;
+                            Thread.Sleep(500);
+
+                            if (timeEndMarketDepths < DateTime.Now)
+                            {
+                                break;
+                            }
+                        }
+
+                        if (newSocketMarketDepths.ReadyState == WebSocketState.Open)
+                        {
+                            _webSocketPublicMarketDepths.Add(newSocketMarketDepths);
+                            webSocketPublicMarketDepths = newSocketMarketDepths;
                         }
                     }
 
-                    if (newSocketMarketDepths.ReadyState == WebSocketState.Open)
+                    if (newSocketTrades != null)
                     {
-                        _webSocketPublicMarketDepths.Add(newSocketMarketDepths);
-                        webSocketPublicMarketDepths = newSocketMarketDepths;
-                    }
-
-                    DateTime timeEndTrades = DateTime.Now.AddSeconds(10);
-                    while (newSocketTrades.ReadyState != WebSocketState.Open)
-                    {
-                        Thread.Sleep(500);
-
-                        if (timeEndTrades < DateTime.Now)
+                        DateTime timeEndTrades = DateTime.Now.AddSeconds(10);
+                        while (newSocketTrades.ReadyState != WebSocketState.Open)
                         {
-                            break;
-                        }
-                    }
+                            Thread.Sleep(500);
 
-                    if (newSocketTrades.ReadyState == WebSocketState.Open)
-                    {
-                        _webSocketPublicTrades.Add(newSocketTrades);
-                        webSocketPublicTrades = newSocketTrades;
+                            if (timeEndTrades < DateTime.Now)
+                            {
+                                break;
+                            }
+                        }
+
+                        if (newSocketTrades.ReadyState == WebSocketState.Open)
+                        {
+                            _webSocketPublicTrades.Add(newSocketTrades);
+                            webSocketPublicTrades = newSocketTrades;
+                        }
                     }
                 }
 
