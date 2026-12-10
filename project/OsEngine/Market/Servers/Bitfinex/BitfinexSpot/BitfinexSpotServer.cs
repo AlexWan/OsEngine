@@ -1167,7 +1167,15 @@ namespace OsEngine.Market.Servers.Bitfinex
                     FIFOListWebSocketPublicMarketDepthsMessage = new ConcurrentQueue<string>();
                 }
 
-                _webSocketPublicMarketDepths.Add(CreateNewPublicMarketDepthsSocket());
+                WebSocket webSocketNew = CreateNewPublicMarketDepthsSocket();
+
+                if (webSocketNew == null)
+                {
+                    SendLogMessage("CreatePublicWebSocketMarketDepthsConnect: public socket factory failed, connection incomplete", LogMessageType.Warning);
+                    return;
+                }
+
+                _webSocketPublicMarketDepths.Add(webSocketNew);
             }
             catch (Exception ex)
             {
@@ -1209,7 +1217,15 @@ namespace OsEngine.Market.Servers.Bitfinex
                     FIFOListWebSocketPublicTradesMessage = new ConcurrentQueue<string>();
                 }
 
-                _webSocketPublicTrades.Add(CreateNewPublicTradesSocket());
+                WebSocket webSocketNew = CreateNewPublicTradesSocket();
+
+                if (webSocketNew == null)
+                {
+                    SendLogMessage("CreatePublicWebSocketTradesConnect: public socket factory failed, connection incomplete", LogMessageType.Warning);
+                    return;
+                }
+
+                _webSocketPublicTrades.Add(webSocketNew);
             }
             catch (Exception ex)
             {
@@ -1280,6 +1296,12 @@ namespace OsEngine.Market.Servers.Bitfinex
                     {
                         WebSocket webSocketPublicMarketDepthsNew = _webSocketPublicMarketDepths[i];
 
+                        if (webSocketPublicMarketDepthsNew == null)
+                        {
+                            SendLogMessage("teardown MarketDepths skipped null socket at index " + i, LogMessageType.System);
+                            continue;
+                        }
+
                         webSocketPublicMarketDepthsNew.OnOpen -= WebSocketPublicMarketDepthsNew_OnOpen;
                         webSocketPublicMarketDepthsNew.OnClose -= WebSocketPublicMarketDepthsNew_OnClose;
                         webSocketPublicMarketDepthsNew.OnMessage -= WebSocketPublicMarketDepthsNew_OnMessage;
@@ -1292,9 +1314,9 @@ namespace OsEngine.Market.Servers.Bitfinex
                         webSocketPublicMarketDepthsNew = null;
                     }
                 }
-                catch
+                catch (Exception error)
                 {
-                    // ignore
+                    SendLogMessage(error.ToString(), LogMessageType.Error);
                 }
 
                 _webSocketPublicMarketDepths.Clear();
@@ -1308,6 +1330,12 @@ namespace OsEngine.Market.Servers.Bitfinex
                     {
                         WebSocket webSocketPublicTradesNew = _webSocketPublicTrades[i];
 
+                        if (webSocketPublicTradesNew == null)
+                        {
+                            SendLogMessage("teardown Trades skipped null socket at index " + i, LogMessageType.System);
+                            continue;
+                        }
+
                         webSocketPublicTradesNew.OnOpen -= WebSocketPublicTradesNew_OnOpen;
                         webSocketPublicTradesNew.OnClose -= WebSocketPublicTradesNew_OnClose;
                         webSocketPublicTradesNew.OnMessage -= WebSocketPublicTradesNew_OnMessage;
@@ -1320,9 +1348,9 @@ namespace OsEngine.Market.Servers.Bitfinex
                         webSocketPublicTradesNew = null;
                     }
                 }
-                catch
+                catch (Exception error)
                 {
-                    // ignore
+                    SendLogMessage(error.ToString(), LogMessageType.Error);
                 }
 
                 _webSocketPublicTrades.Clear();
@@ -1880,8 +1908,6 @@ namespace OsEngine.Market.Servers.Bitfinex
                     }
                 }
 
-                _subscribedSecurities.Add(security.Name);
-
                 if (_webSocketPublicMarketDepths.Count == 0
                     || _webSocketPublicTrades.Count == 0)
                 {
@@ -1891,47 +1917,67 @@ namespace OsEngine.Market.Servers.Bitfinex
                 WebSocket webSocketPublicMarketDepths = _webSocketPublicMarketDepths[_webSocketPublicMarketDepths.Count - 1];
                 WebSocket webSocketPublicTrades = _webSocketPublicTrades[_webSocketPublicTrades.Count - 1];
 
+                if (webSocketPublicMarketDepths == null
+                    || webSocketPublicTrades == null)
+                {
+                    SendLogMessage("CreateSubscribeMessageWebSocket: public socket missing. subscribe skipped, no public socket", LogMessageType.Warning);
+                    return;
+                }
+
+                // The dedup gate never retries a recorded name, so record it only when both public sockets are present.
+                _subscribedSecurities.Add(security.Name);
+
+                bool rotateNow = _subscribedSecurities.Count != 0
+                    && _subscribedSecurities.Count % 15 == 0;
+
                 if (webSocketPublicMarketDepths.ReadyState == WebSocketState.Open
                     && webSocketPublicTrades.ReadyState == WebSocketState.Open
-                    && _subscribedSecurities.Count != 0
-                    && _subscribedSecurities.Count % 15 == 0)
+                    && rotateNow)
                 {
                     // creating a new socket
                     WebSocket newSocketMarketDepths = CreateNewPublicMarketDepthsSocket();
                     WebSocket newSocketTrades = CreateNewPublicTradesSocket();
 
-                    DateTime timeEndMarketDepths = DateTime.Now.AddSeconds(10);
-                    while (newSocketMarketDepths.ReadyState != WebSocketState.Open)
+                    if (newSocketMarketDepths == null
+                        || newSocketTrades == null)
                     {
-                        Thread.Sleep(500);
-
-                        if (timeEndMarketDepths < DateTime.Now)
+                        SendLogMessage("CreateSubscribeMessageWebSocket: socket rotation skipped, new public socket is null. Sending continues on current sockets", LogMessageType.Warning);
+                    }
+                    else
+                    {
+                        DateTime timeEndMarketDepths = DateTime.Now.AddSeconds(10);
+                        while (newSocketMarketDepths.ReadyState != WebSocketState.Open)
                         {
-                            break;
+                            Thread.Sleep(500);
+
+                            if (timeEndMarketDepths < DateTime.Now)
+                            {
+                                break;
+                            }
                         }
-                    }
 
-                    if (newSocketMarketDepths.ReadyState == WebSocketState.Open)
-                    {
-                        _webSocketPublicMarketDepths.Add(newSocketMarketDepths);
-                        webSocketPublicMarketDepths = newSocketMarketDepths;
-                    }
-
-                    DateTime timeEndTrades = DateTime.Now.AddSeconds(10);
-                    while (newSocketTrades.ReadyState != WebSocketState.Open)
-                    {
-                        Thread.Sleep(500);
-
-                        if (timeEndTrades < DateTime.Now)
+                        if (newSocketMarketDepths.ReadyState == WebSocketState.Open)
                         {
-                            break;
+                            _webSocketPublicMarketDepths.Add(newSocketMarketDepths);
+                            webSocketPublicMarketDepths = newSocketMarketDepths;
                         }
-                    }
 
-                    if (newSocketTrades.ReadyState == WebSocketState.Open)
-                    {
-                        _webSocketPublicTrades.Add(newSocketTrades);
-                        webSocketPublicTrades = newSocketTrades;
+                        DateTime timeEndTrades = DateTime.Now.AddSeconds(10);
+                        while (newSocketTrades.ReadyState != WebSocketState.Open)
+                        {
+                            Thread.Sleep(500);
+
+                            if (timeEndTrades < DateTime.Now)
+                            {
+                                break;
+                            }
+                        }
+
+                        if (newSocketTrades.ReadyState == WebSocketState.Open)
+                        {
+                            _webSocketPublicTrades.Add(newSocketTrades);
+                            webSocketPublicTrades = newSocketTrades;
+                        }
                     }
                 }
 
