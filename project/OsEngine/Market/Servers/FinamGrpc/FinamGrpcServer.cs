@@ -4658,7 +4658,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
                 if (response == null)
                 {
-                    ReconcileAmbiguousSubmission(order, accountId, clientOrderId, generation);
+                    ReconcileAmbiguousSubmission(order, accountId, clientOrderId, generation, false);
                     return;
                 }
 
@@ -4676,7 +4676,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 else
                 {
                     string accountId = ResolveOrderAccount(order.PortfolioNumber);
-                    ReconcileAmbiguousSubmission(order, accountId, clientOrderId ?? GetClientOrderId(order.NumberUser), generation);
+                    ReconcileAmbiguousSubmission(order, accountId, clientOrderId ?? GetClientOrderId(order.NumberUser), generation, error.StatusCode == StatusCode.AlreadyExists);
                 }
             }
             catch (Exception error)
@@ -4691,7 +4691,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 else
                 {
                     string accountId = ResolveOrderAccount(order.PortfolioNumber);
-                    ReconcileAmbiguousSubmission(order, accountId, clientOrderId, generation);
+                    ReconcileAmbiguousSubmission(order, accountId, clientOrderId, generation, false);
                 }
             }
         }
@@ -4880,9 +4880,50 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 || error.StatusCode == StatusCode.OutOfRange;
         }
 
-        private void ReconcileAmbiguousSubmission(Order original, string accountId, string clientOrderId, long generation)
+        private bool IsSubmissionMatch(OrderState found, Order original)
+        {
+            if (found == null || found.Order == null || original == null)
+            {
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(found.Order.AccountId) && found.Order.AccountId != original.PortfolioNumber)
+            {
+                return false;
+            }
+
+            Security security = ResolveSecurity(original.SecurityNameCode);
+
+            if (security == null || found.Order.Symbol != security.NameId)
+            {
+                return false;
+            }
+
+            if (found.Order.Side != ConvertSide(original.Side))
+            {
+                return false;
+            }
+
+            OrderType expectedType = original.TypeOrder == OrderPriceType.Limit ? OrderType.Limit : OrderType.Market;
+
+            if (found.Order.Type != expectedType)
+            {
+                return false;
+            }
+
+            // NumberMarket is an accountId|orderId composite; only the raw exchange id can equal a record id.
+            if (!string.IsNullOrEmpty(original.NumberMarket) && GetExchangeOrderId(original.NumberMarket) != found.OrderId)
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        private void ReconcileAmbiguousSubmission(Order original, string accountId, string clientOrderId, long generation, bool requestRejected)
         {
             OrderState found = null;
+            bool verifiedMatch = false;
 
             try
             {
@@ -4900,6 +4941,13 @@ namespace OsEngine.Market.Servers.FinamGrpc
                         if (states[i].Order != null && states[i].Order.ClientOrderId == clientOrderId)
                         {
                             found = states[i];
+                            verifiedMatch = IsSubmissionMatch(found, original);
+
+                            if (verifiedMatch == false)
+                            {
+                                SendLogMessage("Finam order with this client ID belongs to a different submission. Client ID: " + clientOrderId + ". Found Symbol: " + found.Order.Symbol + ", Order ID: " + found.OrderId + ", Status: " + found.Status + ".", LogMessageType.Error);
+                            }
+
                             break;
                         }
                     }
@@ -4910,9 +4958,18 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 SendLogMessage(error.ToString(), LogMessageType.Error);
             }
 
-            if (found != null)
+            if (found != null && verifiedMatch)
             {
                 EmitOrder(found, generation);
+                return;
+            }
+
+            if (requestRejected)
+            {
+                SendLogMessage("Finam submission was rejected as duplicate and no identical record was found. Order failed and was not resubmitted. Client ID: " + clientOrderId, LogMessageType.Error);
+                original.PortfolioNumber = accountId;
+                original.State = OrderStateType.Fail;
+                EmitOrder(original, generation);
                 return;
             }
 
