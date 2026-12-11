@@ -18,6 +18,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using TradeResponse = OsEngine.Market.Servers.Binance.Spot.BinanceSpotEntity.TradeResponse;
@@ -83,6 +84,13 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
             ApiKey = ((ServerParameterString)ServerParameters[0]).Value;
             SecretKey = ((ServerParameterPassword)ServerParameters[1]).Value;
+
+            // Broken Ed25519 key material is a config error. Fail before any exchange traffic
+            if (DetectSecretKind(SecretKey) == 2 && !TryImportEd25519Secret(SecretKey))
+            {
+                SendLogMessage("Can`t run Binance Spot connector. Ed25519 key cannot be imported. Paste the secret exactly as Binance issues it (base64 PKCS#8 or PEM)", LogMessageType.Error);
+                return;
+            }
 
             if (string.IsNullOrEmpty(ApiKey) ||
                 string.IsNullOrEmpty(SecretKey))
@@ -1415,6 +1423,13 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
         private void CreateAuthMessageWebSocektSpot()
         {
+            // session.logon is Ed25519-only. HMAC signs each subscribe.signature frame instead (web-socket-api.md)
+            if (DetectSecretKind(SecretKey) == 1)
+            {
+                SendHmacUserDataSubscribe();
+                return;
+            }
+
             _rateGateCreateDisposeSockets.WaitToProceed();
 
             try
@@ -1433,6 +1448,30 @@ namespace OsEngine.Market.Servers.Binance.Spot
                 string signature = SignEd25519(payload);
 
                 _spotSocketClient.SendAsync($"{{\"id\": \"1\",\"method\": \"session.logon\",\"params\": {{\"apiKey\": \"{ApiKey}\",\"signature\": \"{signature}\",\"timestamp\": {timestamp}}}}}");
+            }
+            catch (Exception ex)
+            {
+                SendLogMessage(ex.Message, LogMessageType.Error);
+            }
+        }
+
+        private void SendHmacUserDataSubscribe()
+        {
+            try
+            {
+                string timestamp;
+                lock (_queryHttpLocker)
+                {
+                    timestamp = GetNonce();
+                }
+
+                if (_spotSocketClient == null)
+                {
+                    SendLogMessage("Binance Spot: user data subscribe skipped, private socket is not open", LogMessageType.Connect);
+                    return;
+                }
+
+                _spotSocketClient.SendAsync(BuildHmacUserDataSubscribeFrame(ApiKey, timestamp, SecretKey, null));
             }
             catch (Exception ex)
             {
@@ -3373,20 +3412,26 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
                     if (auth)
                     {
-                        string message = "";
-
                         string timeStamp = GetNonce();
 
-                        message += "timestamp=" + timeStamp;
-
-                        if (fullUrl == "")
+                        if (DetectSecretKind(SecretKey) == 1)
                         {
-                            fullUrl = "?timestamp=" + timeStamp + "&signature=" + SignEd25519(message);
+                            string signed = BuildHmacSignedQuery(fullUrl, timeStamp, SecretKey, ApiKey);
+                            fullUrl = (fullUrl == "" ? "?" : "") + signed;
                         }
                         else
                         {
-                            message = fullUrl + "&timestamp=" + timeStamp;
-                            fullUrl += "&timestamp=" + timeStamp + "&signature=" + SignEd25519(message.Trim('?'));
+                            string message = "timestamp=" + timeStamp;
+
+                            if (fullUrl == "")
+                            {
+                                fullUrl = "?timestamp=" + timeStamp + "&signature=" + SignEd25519(message);
+                            }
+                            else
+                            {
+                                message = fullUrl + "&timestamp=" + timeStamp;
+                                fullUrl += "&timestamp=" + timeStamp + "&signature=" + SignEd25519(message.Trim('?'));
+                            }
                         }
                     }
 
@@ -3525,6 +3570,161 @@ namespace OsEngine.Market.Servers.Binance.Spot
             }
 
             return false;
+        }
+
+        private static readonly byte[] _ed25519Pkcs8Prefix = new byte[]
+        {
+            0x30, 0x2E, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20
+        };
+
+        // Binance fixes the algorithm to the key material. The connector must not assume it
+        internal static int DetectSecretKind(string secretKey)
+        {
+            if (string.IsNullOrWhiteSpace(secretKey))
+            {
+                return 0;
+            }
+
+            if (secretKey.IndexOf("-----BEGIN ", StringComparison.Ordinal) >= 0)
+            {
+                return 2;
+            }
+
+            byte[] decoded = new byte[secretKey.Length];
+
+            if (Convert.TryFromBase64String(secretKey, decoded, out int written) && written >= _ed25519Pkcs8Prefix.Length + 32)
+            {
+                bool prefix = true;
+
+                for (int i = 0; i < _ed25519Pkcs8Prefix.Length; i++)
+                {
+                    if (decoded[i] != _ed25519Pkcs8Prefix[i])
+                    {
+                        prefix = false;
+                        break;
+                    }
+                }
+
+                if (prefix)
+                {
+                    return 2;
+                }
+            }
+
+            return 1;
+        }
+
+        internal static bool TryImportEd25519Secret(string secretKey)
+        {
+            try
+            {
+                byte[] der = new byte[secretKey.Length];
+
+                if (!Convert.TryFromBase64String(StripPemPrivateKeyArmor(secretKey), der, out int written) || written != 48)
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < _ed25519Pkcs8Prefix.Length; i++)
+                {
+                    if (der[i] != _ed25519Pkcs8Prefix[i])
+                    {
+                        return false;
+                    }
+                }
+
+                using (Key key = Key.Import(SignatureAlgorithm.Ed25519, ExtractRawPrivateKeyFromPKCS8(der), KeyBlobFormat.RawPrivateKey))
+                {
+                    return true;
+                }
+            }
+            catch (Exception)
+            {
+                return false; // contract to callers: malformed key is false, not an exception
+            }
+        }
+
+        private static string StripPemPrivateKeyArmor(string secretKey)
+        {
+            if (string.IsNullOrEmpty(secretKey))
+            {
+                return secretKey;
+            }
+
+            int begin = secretKey.IndexOf("-----BEGIN", StringComparison.Ordinal);
+            int end = secretKey.IndexOf("-----END", StringComparison.Ordinal);
+
+            if (begin < 0 || end < 0 || end <= begin)
+            {
+                return secretKey;
+            }
+
+            string body = secretKey.Substring(begin, end - begin);
+            int newline = body.IndexOf('\n');
+
+            if (newline >= 0)
+            {
+                body = body.Substring(newline + 1);
+            }
+
+            return body.Replace("\r", "").Replace("\n", "").Replace(" ", "");
+        }
+
+        internal static string SignHmacSha256(string payload, string secretKey)
+        {
+            using (HMACSHA256 hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secretKey)))
+            {
+                byte[] signature = hmac.ComputeHash(Encoding.UTF8.GetBytes(payload));
+                return Convert.ToHexString(signature).ToLowerInvariant();
+            }
+        }
+
+        internal static string SignPayloadWithSecret(string payload, string secretKey)
+        {
+            int kind = DetectSecretKind(secretKey);
+
+            if (kind == 0)
+            {
+                throw new ArgumentException("Signing secret is empty", nameof(secretKey));
+            }
+
+            if (kind == 1)
+            {
+                return SignHmacSha256(payload, secretKey);
+            }
+
+            return SignEd25519WithSecret(payload, secretKey);
+        }
+
+        private static string SignEd25519WithSecret(string payload, string secretKey)
+        {
+            byte[] der = Convert.FromBase64String(StripPemPrivateKeyArmor(secretKey));
+            byte[] rawKey = ExtractRawPrivateKeyFromPKCS8(der);
+            SignatureAlgorithm algorithm = SignatureAlgorithm.Ed25519;
+
+            using (Key key = Key.Import(algorithm, rawKey, KeyBlobFormat.RawPrivateKey))
+            {
+                byte[] signature = algorithm.Sign(key, Encoding.ASCII.GetBytes(payload));
+                return Convert.ToBase64String(signature);
+            }
+        }
+
+        // Signed message drops the leading '?' per CreateQuery caller. Signature is lower-case hex (rest-api.md)
+        internal static string BuildHmacSignedQuery(string query, string timestamp, string secretKey, string apiKey)
+        {
+            string signedQuery = (query ?? "").TrimStart('?');
+            string signature = SignHmacSha256(signedQuery + "&timestamp=" + timestamp, secretKey);
+            return (query ?? "") + "&timestamp=" + timestamp + "&signature=" + signature;
+        }
+
+        // SIGNED WS params are signed ad hoc over an alphabetical key=value payload (web-socket-api.md)
+        internal static string BuildHmacUserDataSubscribeFrame(string apiKey, string timestamp, string secretKey, string filter)
+        {
+            string signedPayload = "apiKey=" + apiKey + (string.IsNullOrEmpty(filter) ? "" : "&filter=" + filter) + "&timestamp=" + timestamp;
+            string signature = SignHmacSha256(signedPayload, secretKey);
+            string filterParam = string.IsNullOrEmpty(filter) ? "" : "\"filter\": \"" + filter + "\", ";
+            // Id 4 avoids logon, margin and subscribe ids 1-3
+            return "{\"id\": \"4\", \"method\": \"userDataStream.subscribe.signature\", \"params\": {\"apiKey\": \"" + apiKey + "\", " + filterParam + "\"timestamp\": " + timestamp + ", \"signature\": \"" + signature + "\"}}";
         }
 
         public string SignEd25519(string payload)
