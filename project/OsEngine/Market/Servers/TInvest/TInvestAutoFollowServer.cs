@@ -498,7 +498,7 @@ namespace OsEngine.Market.Servers.TInvest
                         return;
                     }
 
-                    _securities.Clear();
+                    _securitiesWorking.Clear();
                     _securitiesDictionary.Clear();
 
                     for (int i = 0; i < instruments.Count; i++)
@@ -510,18 +510,18 @@ namespace OsEngine.Market.Servers.TInvest
                             continue;
                         }
 
-                        if (_securities.Find(s => s.NameId == newSecurity.NameId) == null)
+                        if (_securitiesWorking.Find(s => s.NameId == newSecurity.NameId) == null)
                         {
-                            _securities.Add(newSecurity);
+                            _securitiesWorking.Add(newSecurity);
                         }
 
-                        if (_securitiesDictionary.ContainsKey(newSecurity.NameId) == false)
-                        {
-                            _securitiesDictionary.Add(newSecurity.NameId, newSecurity);
-                        }
+                        _securitiesDictionary.TryAdd(newSecurity.NameId, newSecurity);
                     }
 
                     EnrichSecuritiesFromGrpc();
+
+                    // List readers see each cycle whole. Dictionary entries may appear before enrichment.
+                    _securities = new List<Security>(_securitiesWorking);
                 }
 
                 if (_securities.Count > 0)
@@ -590,9 +590,9 @@ namespace OsEngine.Market.Servers.TInvest
                     }
                 }
 
-                for (int i = 0; i < _securities.Count; i++)
+                for (int i = 0; i < _securitiesWorking.Count; i++)
                 {
-                    Security security = _securities[i];
+                    Security security = _securitiesWorking[i];
 
                     if (security.SecurityType != SecurityType.Futures)
                     {
@@ -763,9 +763,14 @@ namespace OsEngine.Market.Servers.TInvest
             return str.TrimEnd('0').Length - separatorIndex - 1;
         }
 
-        private List<Security> _securities = new List<Security>();
+        // _securities holds the published snapshot, frozen after the volatile write; readers never see a half-rebuilt list.
+        private volatile List<Security> _securities = new List<Security>();
 
-        private Dictionary<string, Security> _securitiesDictionary = new Dictionary<string, Security>();
+        // Mutated under _getSecuritiesLocker only; a fresh snapshot is published at the end of each reload cycle.
+        private List<Security> _securitiesWorking = new List<Security>();
+
+        // ConcurrentDictionary keeps lock-free TryGetValue readers safe while reload mutates it in place.
+        private ConcurrentDictionary<string, Security> _securitiesDictionary = new ConcurrentDictionary<string, Security>();
 
         private Security GetSecurityByIdFast(string instrumentId)
         {
