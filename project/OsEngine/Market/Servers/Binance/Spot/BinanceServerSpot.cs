@@ -3712,9 +3712,10 @@ namespace OsEngine.Market.Servers.Binance.Spot
         // Signed message drops the leading '?' per CreateQuery caller. Signature is lower-case hex (rest-api.md)
         internal static string BuildHmacSignedQuery(string query, string timestamp, string secretKey, string apiKey)
         {
-            string signedQuery = (query ?? "").TrimStart('?');
-            string signature = SignHmacSha256(signedQuery + "&timestamp=" + timestamp, secretKey);
-            return (query ?? "") + "&timestamp=" + timestamp + "&signature=" + signature;
+            string trimmed = (query ?? "").TrimStart('?');
+            string separator = trimmed.Length == 0 ? "" : "&";
+            string signature = SignHmacSha256(trimmed + separator + "timestamp=" + timestamp, secretKey);
+            return (query ?? "") + separator + "timestamp=" + timestamp + "&signature=" + signature;
         }
 
         // SIGNED WS params are signed ad hoc over an alphabetical key=value payload (web-socket-api.md)
