@@ -356,9 +356,25 @@ namespace OsEngine.Market.Servers.TInvest
                         {
                             _isReconnectByOrdersData = true;
 
+                            // Early death is counted here once per episode, before a successful attempt hides it
+                            lock (_ordersStreamReconnectLocker)
+                            {
+                                if (_ordersReconnectedUtc != DateTime.MinValue
+                                    && DateTime.UtcNow - _ordersReconnectedUtc < TimeSpan.FromSeconds(60)
+                                    && _ordersReconnectLossCounted == false)
+                                {
+                                    _ordersStreamReconnectFails++;
+                                    _ordersReconnectLossCounted = true;
+                                }
+                            }
+
                             if (TryReconnectOrdersStream() == true)
                             {
                                 _lastMyOrderStateDataTime = DateTime.UtcNow;
+                                lock (_ordersStreamReconnectLocker)
+                                {
+                                    _ordersReconnectLossCounted = false;
+                                }
                                 SendLogMessage(OsLocalization.Market.Label295 + "\nOrders data. ConnectionCheckThread()", LogMessageType.System);
 
                                 ForceCheckOrdersAfterReconnectEvent?.Invoke();
@@ -367,6 +383,23 @@ namespace OsEngine.Market.Servers.TInvest
                                 continue;
 
                             }
+
+                            int ordersFails;
+                            lock (_ordersStreamReconnectLocker)
+                            {
+                                ordersFails = _ordersStreamReconnectFails;
+                            }
+
+                            // Below the third recorded death keep the connector alive; the cooldown paces the attempts
+                            if (ordersFails < 3)
+                            {
+                                Thread.Sleep(2000);
+                                _isReconnectByOrdersData = false;
+                                continue;
+                            }
+
+                            SendLogMessage("Orders stream reconnect failed. Recorded stream deaths: " + ordersFails
+                                + ". Full reconnect", LogMessageType.System);
                         }
                         else if (lostStreamName == "Portfolio data stream")
                         {
@@ -487,10 +520,24 @@ namespace OsEngine.Market.Servers.TInvest
                             && GetFreeMdStreamSlots() > 0)
                         {
                             _useStreamForMarketData = true;
+
+                            int polledCount;
+                            lock (_pollLocker)
+                            {
+                                polledCount = _pollSubscribedSecurities.Count;
+                            }
+
                             if (DateTime.UtcNow - _lastFix472NoticeUtc > TimeSpan.FromSeconds(60))
                             {
                                 _lastFix472NoticeUtc = DateTime.UtcNow;
-                                SendLogMessage("FIX-0472: market data stream budget is free. New subscriptions go to streams", LogMessageType.System);
+                                SendLogMessage("FIX-0472: market data stream budget is free. New subscriptions go to streams. Polled: " + polledCount, LogMessageType.System);
+                            }
+
+                            // already-polled subscriptions never re-enter the selector; drain them from a pool thread
+                            if (polledCount > 0
+                                && Interlocked.CompareExchange(ref _promoteBatchRunning, 1, 0) == 0)
+                            {
+                                Task.Run(() => PromotePolledBatch());
                             }
                         }
 
@@ -806,6 +853,9 @@ namespace OsEngine.Market.Servers.TInvest
         private int _tariffMdStreamOpen = 0;
         private int _tariffStreamLimitAll = -1;
         private int _tariffStreamOpenAll = 0;
+        // OrderStateStream row of StreamLimits, read under _tariffSnapshotLock; used by orders reconnect attempt log
+        private int _tariffOrdersStreamLimit = -1;
+        private int _tariffOrdersStreamOpen = 0;
         private DateTime _tariffMdStreamTime = DateTime.MinValue;
 
         // FIX-0472 (R7.2): монотонный суффикс имён обёрток: (Count+1) переиспользует имена после
@@ -2684,6 +2734,8 @@ namespace OsEngine.Market.Servers.TInvest
             int openAll = 0;
             int mdLimit = -1;
             int mdOpen = 0;
+            int ordersLimit = -1;
+            int ordersOpen = 0;
             int maxStreams = 0;
             for (int i = 0; i < response.StreamLimits.Count; i++)
             {
@@ -2706,6 +2758,11 @@ namespace OsEngine.Market.Servers.TInvest
                         mdLimit = sl.Limit;
                         mdOpen = sl.Open;
                     }
+                    else if (sl.Streams[j].Contains("OrdersStreamService/OrderStateStream"))
+                    {
+                        ordersLimit = sl.Limit;
+                        ordersOpen = sl.Open;
+                    }
                 }
             }
 
@@ -2716,6 +2773,8 @@ namespace OsEngine.Market.Servers.TInvest
                 _tariffMdStreamOpen = mdOpen;
                 _tariffStreamLimitAll = limitAll;
                 _tariffStreamOpenAll = openAll;
+                _tariffOrdersStreamLimit = ordersLimit;
+                _tariffOrdersStreamOpen = ordersOpen;
                 if (maxStreams > 0)
                     _maxMarketDataStreams = maxStreams;
             }
@@ -2763,6 +2822,29 @@ namespace OsEngine.Market.Servers.TInvest
             // брокер считает по OTHER строкам StreamLimits и в MD-линию не входят, резерв чисто страховочный.
             // Open может быть накопительным (поле 26.11: ночные Open>Limit) — перелёт покрывает R5-детектор 80001.
             int serverFree = Math.Max(0, limitMd - 1 - Math.Max(openMd, localCount + 3));
+
+            // Open>Limit is a contradictory snapshot: allow capped revival while no wrapper is R5-blocked
+            if (openMd > limitMd && localFree > 0)
+            {
+                bool anyR5Blocked = false;
+
+                if (streamsForCount != null)
+                {
+                    foreach (MarketDataStreamWrapper wrapper in streamsForCount)
+                    {
+                        if (DateTime.UtcNow < wrapper.StreamBlockedUntilUtc)
+                        {
+                            anyR5Blocked = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (anyR5Blocked == false)
+                {
+                    serverFree = Math.Max(serverFree, Math.Min(2, localFree));
+                }
+            }
 
             return Math.Min(serverFree, localFree);
         }
@@ -3132,19 +3214,33 @@ namespace OsEngine.Market.Servers.TInvest
 
         private object _ordersStreamReconnectLocker = new object();
 
+        // Death accounting shared by reader and watchdog; state only under _ordersStreamReconnectLocker
+        private int _ordersStreamReconnectFails = 0;
+        // set only after a successful OrderStateStream (re)creation; a throw leaves the previous value
+        private DateTime _ordersReconnectedUtc = DateTime.MinValue;
+        // dedup flag: the loss of the current stream generation is already in one of the counting buckets
+        private bool _ordersReconnectLossCounted = false;
+
         private bool TryReconnectOrdersStream()
         {
             try
             {
                 lock (_ordersStreamReconnectLocker)
                 {
+                    // growing back-off from the last attempt: 30/60/120/240 s on recorded deaths
+                    int pauseSeconds = 30 * (1 << Math.Min(_ordersStreamReconnectFails, 3));
+
                     if (_lastTryReconnectOrdersStream != DateTime.MinValue
-                        && _lastTryReconnectOrdersStream.AddSeconds(30) > DateTime.Now)
+                        && _lastTryReconnectOrdersStream.AddSeconds(pauseSeconds) > DateTime.Now)
                     {
                         return false;
                     }
 
                     _lastTryReconnectOrdersStream = DateTime.Now;
+
+                    SendLogMessage("Orders stream reconnect attempt=" + _ordersStreamReconnectFails
+                        + " pause=" + pauseSeconds + "s OrderState Open/Limit="
+                        + _tariffOrdersStreamOpen + "/" + _tariffOrdersStreamLimit, LogMessageType.System);
 
                     if (_myOrderStateDataStream != null)
                     {
@@ -3169,6 +3265,8 @@ namespace OsEngine.Market.Servers.TInvest
                         Accounts = { accountsList },
                         PingDelayMillis = 5000
                     }, headers: _gRpcMetadata, cancellationToken: _cancellationTokenSource.Token);
+
+                    _ordersReconnectedUtc = DateTime.UtcNow;
                 }
             }
             catch
@@ -3418,6 +3516,8 @@ namespace OsEngine.Market.Servers.TInvest
         // Отдельный от _marketDataStreamLocker замок: под ним только списочные операции, без I/O и чужих локов
         private readonly object _pollLocker = new object();
         private bool _useStreamForMarketData = true;
+        // single-flight latch of the promotion batch on the thread pool: 0 idle, 1 running
+        private int _promoteBatchRunning = 0;
 
         private DateTime _lastMarketDataTime = DateTime.MinValue;
 
@@ -3878,6 +3978,131 @@ namespace OsEngine.Market.Servers.TInvest
             }
         }
 
+        // Drains the poll list after the budget is confirmed. Pool thread, single-flight via the latch
+        private void PromotePolledBatch()
+        {
+            try
+            {
+                int emptyRounds = 0;
+
+                while (ServerStatus != ServerConnectStatus.Disconnect
+                    && _useStreamForMarketData == true
+                    && _isDisposedNow == false)
+                {
+                    List<Security> batch = null;
+
+                    lock (_pollLocker)
+                    {
+                        if (_pollSubscribedSecurities.Count > 0)
+                        {
+                            batch = new List<Security>();
+                            int take = Math.Min(8, _pollSubscribedSecurities.Count);
+                            for (int i = 0; i < take; i++)
+                            {
+                                batch.Add(_pollSubscribedSecurities[0]);
+                                _pollSubscribedSecurities.RemoveAt(0);
+                            }
+                        }
+                    }
+
+                    if (batch == null)
+                    {
+                        return;
+                    }
+
+                    int promoted = 0;
+
+                    foreach (Security security in batch)
+                    {
+                        try
+                        {
+                            // tryCount 3: single attempt; the internal fallback re-adds the security to the poll list
+                            SubscribeLoop(3, security);
+                        }
+                        catch (Exception error)
+                        {
+                            SendLogMessage("Promote attempt threw for " + security.Name + ". " + error, LogMessageType.System);
+                        }
+
+                        bool inStream = _securityStreamMap.ContainsKey(security.NameId);
+                        bool backInPoll;
+                        lock (_pollLocker)
+                        {
+                            backInPoll = _pollSubscribedSecurities.Any(s => s.Name == security.Name);
+                        }
+
+                        if (inStream)
+                        {
+                            promoted++;
+                        }
+                        else if (backInPoll == false)
+                        {
+                            // Never lose a failed subscription: re-add when SubscribeLoop returned before its fallback
+                            TryAddToPollSubscribed(security);
+                        }
+                    }
+
+                    int polledLeft;
+                    lock (_pollLocker)
+                    {
+                        polledLeft = _pollSubscribedSecurities.Count;
+                    }
+
+                    SendLogMessage("Promote round done. Promoted " + promoted + " of " + batch.Count
+                        + ". Polled left: " + polledLeft, LogMessageType.System);
+
+                    if (promoted == 0)
+                    {
+                        emptyRounds++;
+                        if (emptyRounds >= 3)
+                        {
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        emptyRounds = 0;
+                    }
+
+                    Thread.Sleep(2000);
+                }
+            }
+            catch (Exception error)
+            {
+                SendLogMessage("Promoter failed. " + error, LogMessageType.System);
+            }
+            finally
+            {
+                _promoteBatchRunning = 0;
+            }
+        }
+
+        // Reuse a disconnected wrapper with live subscriptions: no new stream, no new budget slot
+        private MarketDataStreamWrapper TryReuseDisconnectedWrapper(string streamSuffix)
+        {
+            List<MarketDataStreamWrapper> snapshot = _marketDataStreams;
+            if (snapshot == null)
+            {
+                return null;
+            }
+
+            foreach (MarketDataStreamWrapper wrapper in snapshot)
+            {
+                if (wrapper.IsConnected == false
+                    && wrapper.Subscriptions.Count > 0
+                    && wrapper.Subscriptions.Count < 99
+                    && wrapper.Name.EndsWith(streamSuffix)
+                    && DateTime.UtcNow >= wrapper.StreamBlockedUntilUtc
+                    && TryReconnectDataStream(wrapper) == true)
+                {
+                    SendLogMessage("Revived disconnected stream on demand: " + wrapper.Name, LogMessageType.System);
+                    return wrapper;
+                }
+            }
+
+            return null;
+        }
+
         private void SubscribeLoop(int tryCount, Security security)
         {
             // запросы, добавленные на этом вызове - для полного отката при ошибке
@@ -3913,6 +4138,11 @@ namespace OsEngine.Market.Servers.TInvest
                              mdStreamsSnapshot.FirstOrDefault(s => s.Subscriptions.Count < 99 // 99 topics per stream. 
                              && s.IsConnected == true
                              && s.Name.EndsWith("Common"));
+
+                if (streamWrapperCommon == null)
+                {
+                    streamWrapperCommon = TryReuseDisconnectedWrapper("Common");
+                }
 
                 if (streamWrapperCommon == null)
                 {
@@ -3955,6 +4185,11 @@ namespace OsEngine.Market.Servers.TInvest
                   mdStreamsSnapshot.FirstOrDefault(s => s.Subscriptions.Count < 99 // 99 topics per stream. 
                   && s.IsConnected == true
                   && s.Name.EndsWith("MarketDepth"));
+
+                if (streamWrapperMarketDepth == null)
+                {
+                    streamWrapperMarketDepth = TryReuseDisconnectedWrapper("MarketDepth");
+                }
 
                 if (streamWrapperMarketDepth == null)
                 {
@@ -5585,8 +5820,6 @@ namespace OsEngine.Market.Servers.TInvest
 
         private int _positionsReconnectFails = 0;
 
-        private int _ordersReconnectFails = 0;
-
         // проверка живости канала дешёвым unary-вызовом:
         // стрим мёртв != канал мёртв
         private bool IsChannelAlive()
@@ -5841,6 +6074,16 @@ namespace OsEngine.Market.Servers.TInvest
 
                     _lastMyOrderStateDataTime = DateTime.UtcNow;
 
+                    // Only live traffic proves stream health: reset the death counter and the episode flag
+                    if (_ordersStreamReconnectFails != 0 || _ordersReconnectLossCounted == true)
+                    {
+                        lock (_ordersStreamReconnectLocker)
+                        {
+                            _ordersStreamReconnectFails = 0;
+                            _ordersReconnectLossCounted = false;
+                        }
+                    }
+
                     if (orderStateResponse.Ping != null)
                     {
                         Thread.Sleep(1);
@@ -6079,11 +6322,36 @@ namespace OsEngine.Market.Servers.TInvest
 
                     if (message.Contains("limit") == false)
                     {
+                        // Our Cancelled/ObjectDisposed means planned Dispose during reconnect, not stream death
+                        bool plannedTeardown =
+                            exception is OperationCanceledException
+                            || exception is ObjectDisposedException
+                            || (exception is RpcException rpcExOrders && rpcExOrders.StatusCode == StatusCode.Cancelled);
+
+                        // Late death (stale checkpoint) is counted in this bucket; the watchdog bucket takes early deaths
+                        if (plannedTeardown == false)
+                        {
+                            lock (_ordersStreamReconnectLocker)
+                            {
+                                if (_ordersReconnectedUtc == DateTime.MinValue
+                                    || DateTime.UtcNow - _ordersReconnectedUtc > TimeSpan.FromSeconds(30))
+                                {
+                                    _ordersStreamReconnectFails++;
+                                    _ordersReconnectLossCounted = true;
+                                }
+                            }
+                        }
+
                         // пробуем восстановить поток без перезапуска коннектора
 
                         if (TryReconnectOrdersStream() == true)
                         {
-                            _ordersReconnectFails = 0;
+                            // Mirror the watchdog success site: a stale timestamp would fake a new loss on the next pass
+                            _lastMyOrderStateDataTime = DateTime.UtcNow;
+                            lock (_ordersStreamReconnectLocker)
+                            {
+                                _ordersReconnectLossCounted = false;
+                            }
                             SendLogMessage(OsLocalization.Market.Label295 + "\nOrders", LogMessageType.System);
 
                             ForceCheckOrdersAfterReconnectEvent?.Invoke();
@@ -6092,26 +6360,9 @@ namespace OsEngine.Market.Servers.TInvest
                             continue;
                         }
 
-                        _ordersReconnectFails++;
-
-                        if (_ordersReconnectFails >= 3)
-                        {
-                            // мягкий реконнект не выходит - проверяем, жив ли сам канал
-                            _ordersReconnectFails = 0;
-
-                            if (IsChannelAlive() == true)
-                            {
-                                // канал жив, мёртв только стрим - ждём и пробуем снова
-                                SendLogMessage("Stream reconnect deferred. Orders stream", LogMessageType.System);
-                                Thread.Sleep(10000);
-                                continue;
-                            }
-                        }
-                        else
-                        {
-                            Thread.Sleep(10000);
-                            continue;
-                        }
+                        // Escalation to full disconnect belongs to the watchdog; the reader keeps its own retry rhythm
+                        Thread.Sleep(10000);
+                        continue;
                     }
 
                     // need to reconnect everything
