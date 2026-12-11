@@ -2074,8 +2074,8 @@ namespace OsEngine.Language
             "Ru:Игнорировать сделки утреннего аукциона_");
 
         public string IgnoreMorningAuctionTradesDescription => OsLocalization.ConvertToLocString(
-            "Eng:When enabled, ignores trades before 7.00 MSK, the morning opening auction prints. They often gap from the previous close and create false signals in candles built from the trade feed._" +
-            "Ru:Если включено, игнорируются сделки до 7.00 МСК, принты утреннего аукциона открытия. Они часто идут с гэпом относительно закрытия и дают ложные сигналы в свечах, построенных по ленте сделок._");
+            "Eng:When enabled, the connector discards morning auction trades arriving before the main session start. This protects from false signals on the gap from the previous close, but candles built from the trade feed will not match the broker terminal. Disabled by default._" +
+            "Ru:Если включено, коннектор отбрасывает утренние аукционные сделки до начала основной торговой сессии. Это защищает от ложных сигналов на гэпе от предыдущего закрытия, но свечи по ленте сделок не совпадут с терминалом брокера. По умолчанию выключено._");
 
         public string FilterOutDealerData => OsLocalization.ConvertToLocString(
             "Eng:Filter out T-Invest dealer (OTC) data_" +
