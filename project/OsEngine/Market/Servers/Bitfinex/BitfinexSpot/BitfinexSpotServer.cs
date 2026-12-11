@@ -256,6 +256,12 @@ namespace OsEngine.Market.Servers.Bitfinex
                             continue;
                         }
 
+                        if (string.IsNullOrEmpty(symbol) || string.IsNullOrEmpty(price) || string.IsNullOrEmpty(volume))
+                        {
+                            SendLogMessage($"GetSecurities> Skip ticker without price or volume. Symbol:{symbol}", LogMessageType.Error);
+                            continue;
+                        }
+
                         Security newSecurity = new Security();
 
                         newSecurity.Exchange = ServerType.BitfinexSpot.ToString();
