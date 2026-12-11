@@ -1423,7 +1423,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
         private void CreateAuthMessageWebSocektSpot()
         {
-            // session.logon is Ed25519-only. HMAC signs each subscribe.signature frame instead (web-socket-api.md)
+            // session.logon is Ed25519-only. HMAC signs each subscribe.signature frame (web-socket-api.md)
             if (DetectSecretKind(SecretKey) == 1)
             {
                 SendHmacUserDataSubscribe();
@@ -3709,7 +3709,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
             }
         }
 
-        // Signed message drops the leading '?' per CreateQuery caller. Signature is lower-case hex (rest-api.md)
+        // Signed message drops the leading '?'. Signature is lower-case hex (rest-api.md)
         internal static string BuildHmacSignedQuery(string query, string timestamp, string secretKey, string apiKey)
         {
             string trimmed = (query ?? "").TrimStart('?');
