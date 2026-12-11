@@ -2754,9 +2754,9 @@ namespace OsEngine.Market.Servers.Bitfinex
                 {
                     updateOrder.NumberUser = Convert.ToInt32(orderDataList[2]);
                 }
-                catch
+                catch (Exception error)
                 {
-                    // ignore
+                    SendLogMessage(error.ToString(), LogMessageType.Error);
                 }
 
                 updateOrder.NumberMarket = (orderDataList[0]).ToString();
@@ -3135,9 +3135,9 @@ namespace OsEngine.Market.Servers.Bitfinex
                         {
                             activeOrder.NumberUser = Convert.ToInt32(orderData[2]);
                         }
-                        catch
+                        catch (Exception error)
                         {
-                            // ignore
+                            SendLogMessage(error.ToString(), LogMessageType.Error);
                         }
 
                         activeOrder.NumberMarket = orderData[0].ToString();
@@ -3263,9 +3263,9 @@ namespace OsEngine.Market.Servers.Bitfinex
                             {
                                 userNumber = Convert.ToInt32(tradeData[11]);
                             }
-                            catch
+                            catch (Exception error)
                             {
-                                // ignore
+                                SendLogMessage(error.ToString(), LogMessageType.Error);
                             }
 
                             if (numberUser == userNumber)
