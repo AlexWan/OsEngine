@@ -115,6 +115,11 @@ namespace OsEngine.Market.Servers.BCS
             {
                 _myProxy = proxy;
 
+                lock (_gtcWarningLocker)
+                {
+                    _gtcWarningSent = false;
+                }
+
                 SendLogMessage("Start Bcs Connection", LogMessageType.System);
 
                 _apiTokenRefresh = ((ServerParameterPassword)ServerParameters[0]).Value;
@@ -4682,6 +4687,30 @@ namespace OsEngine.Market.Servers.BCS
         {
             _rateGateOrdersOperations.WaitToProceed();
 
+            // Коннектор не отправляет срок жизни заявки брокеру (продуктовое решение).
+            // Явные Day и GTC пользователя теряют смысл в wire, поэтому такие заявки
+            // отказываются здесь, до формирования запроса и учёта дневного лимита.
+            // Заявки модулей ComparePositions и CopyTrader несут постоянный GTC и
+            // идут как прежде; их происхождение определяет форма заявки, не StartProgram.
+            bool internalTimeLimitOrigin = IsInternalTimeLimitProducer(order);
+
+            try
+            {
+                ConvertBcsTimeInForce(order.OrderTypeTime, internalTimeLimitOrigin);
+            }
+            catch (NotSupportedException unsupportedLifeTime)
+            {
+                RaiseGtcWarningOnce("Order warning. BCS does not send order life time. Orders with explicitly selected Day or GTC life time are rejected and not sent to the broker.");
+                CreateOrderFail(order);
+                SendLogMessage("Order fail. " + unsupportedLifeTime.Message, LogMessageType.Error);
+                return;
+            }
+
+            if (internalTimeLimitOrigin)
+            {
+                RaiseGtcWarningOnce("Order warning. BCS does not send order life time. Internal GTC orders go with the broker default time limit.");
+            }
+
             if (CheckDailyOrdersLimit() == false)
             {
                 CreateOrderFail(order);
@@ -4693,11 +4722,7 @@ namespace OsEngine.Market.Servers.BCS
             {
                 string endPoint = "/trade-api-bff-operations/api/v1/orders";
 
-                Dictionary<string, dynamic> jsonContent = new Dictionary<string, dynamic>();
-
                 Guid orderId = Guid.NewGuid();
-                string side = order.Side == Side.Buy ? "1" : "2";
-                string type = order.TypeOrder == OrderPriceType.Market ? "1" : "2";
 
                 decimal quantity = 0;
                 Security security = GetSecurityForOrder(order.SecurityNameCode, order.SecurityClassCode);
@@ -4717,17 +4742,7 @@ namespace OsEngine.Market.Servers.BCS
                     return;
                 }
 
-                jsonContent.Add("clientOrderId", orderId.ToString());
-                jsonContent.Add("side", side);
-                jsonContent.Add("orderType", type);
-                jsonContent.Add("orderQuantity", quantity);
-                jsonContent.Add("ticker", order.SecurityNameCode);
-                jsonContent.Add("classCode", GetClassCodeByNameClass(order.SecurityClassCode));
-
-                if (order.TypeOrder == OrderPriceType.Limit)
-                {
-                    jsonContent.Add("price", order.Price);
-                }
+                Dictionary<string, dynamic> jsonContent = BuildSendOrderJsonContent(order, quantity, GetClassCodeByNameClass(order.SecurityClassCode), orderId);
 
                 AddOrderIds(order.NumberUser, orderId);
 
@@ -4776,6 +4791,85 @@ namespace OsEngine.Market.Servers.BCS
             order.State = OrderStateType.Fail;
 
             MyOrderEvent?.Invoke(order);
+        }
+
+        // Warning о сроке жизни — однократный на подключение: первая заявка с
+        // значимым сроком даёт строку, дальние заявки молчат. Сброс в Connect.
+        private readonly object _gtcWarningLocker = new object();
+
+        private bool _gtcWarningSent;
+
+        private void RaiseGtcWarningOnce(string message)
+        {
+            lock (_gtcWarningLocker)
+            {
+                if (_gtcWarningSent)
+                {
+                    return;
+                }
+
+                _gtcWarningSent = true;
+            }
+
+            SendLogMessage(message, LogMessageType.Warning);
+        }
+
+        // Продуктовое решение: коннектор не передаёт брокеру срок жизни заявки,
+        // wire не несёт timeInForce ни при каком значении. Day, неизвестные значения
+        // и пользовательский GTC не имеют поддерживаемого смысла и отказываются до
+        // формирования запроса; GTC внутренних модулей идёт как прежде с однократным
+        // Warning. Значение не возвращается ни в одной ветке — int? оставляет место
+        // контракту, если брокер откроет поле для регулярных заявок.
+        private static int? ConvertBcsTimeInForce(OrderTypeTime orderTypeTime, bool internalOrigin)
+        {
+            if (orderTypeTime == OrderTypeTime.GTC && internalOrigin)
+            {
+                return null;
+            }
+
+            if (orderTypeTime == OrderTypeTime.Specified)
+            {
+                return null;
+            }
+
+            throw new NotSupportedException($"BCS does not support OrderLifeTime {orderTypeTime}. The connector does not send order life time to the broker. Orders with explicitly selected Day or GTC are rejected. Use Specified or update the bot setting.");
+        }
+
+        // Разрешённая форма внутренних модулей: ComparePositionsModule синхронизация
+        // и CopyTrader открытие и защита выставывают ровно GTC + Market + нулевую
+        // цену + 60 секунд без maker-only. Пользовательские заявки идут через ручную
+        // форму с ценой и сроком по умолчанию 50 секунд и эту форму не принимают.
+        private static bool IsInternalTimeLimitProducer(Order order)
+        {
+            return order.OrderTypeTime == OrderTypeTime.GTC
+                && order.TypeOrder == OrderPriceType.Market
+                && order.Price == 0
+                && order.LifeTime == TimeSpan.FromSeconds(60)
+                && order.LimitsMakerOnly == false;
+        }
+
+        // Тело wire побайтово как в master: тот же набор, порядок и значения ключей.
+        // timeInForce и expireDate не добавляются ни на одном пути.
+        private static Dictionary<string, dynamic> BuildSendOrderJsonContent(Order order, decimal quantity, string classCode, Guid orderId)
+        {
+            Dictionary<string, dynamic> jsonContent = new Dictionary<string, dynamic>();
+
+            string side = order.Side == Side.Buy ? "1" : "2";
+            string type = order.TypeOrder == OrderPriceType.Market ? "1" : "2";
+
+            jsonContent.Add("clientOrderId", orderId.ToString());
+            jsonContent.Add("side", side);
+            jsonContent.Add("orderType", type);
+            jsonContent.Add("orderQuantity", quantity);
+            jsonContent.Add("ticker", order.SecurityNameCode);
+            jsonContent.Add("classCode", classCode);
+
+            if (order.TypeOrder == OrderPriceType.Limit)
+            {
+                jsonContent.Add("price", order.Price);
+            }
+
+            return jsonContent;
         }
 
         public void ChangeOrderPrice(Order order, decimal newPrice)
