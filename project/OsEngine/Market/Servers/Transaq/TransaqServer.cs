@@ -555,6 +555,93 @@ namespace OsEngine.Market.Servers.Transaq
 
         private List<SecurityInfoUpd> _secsSpecification = new List<SecurityInfoUpd>();
 
+        private static readonly string[] _transaqDateFormats = new string[]
+        {
+            "dd.MM.yyyy",
+            "dd.MM.yyyy HH:mm:ss",
+            "yyyy-MM-dd",
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-ddTHH:mm:ss",
+            "yyyyMMdd"
+        };
+
+        private readonly HashSet<string> _badExpirationValuesLogged = new HashSet<string>();
+
+        private const int BadExpirationLogCap = 100;
+
+        /// <summary>
+        /// Разбор дат из sec_info. Сервер может прислать мусор вместо даты (например ".000"),
+        /// Convert.ToDateTime на таком значении бросал FormatException и останавливал
+        /// ThreadUpdateAndSubscribeSecurity, а инструмент навсегда оставался без спецификации.
+        /// </summary>
+        private bool TryParseTransaqDate(string value, out DateTime date)
+        {
+            date = DateTime.MinValue;
+
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return false;
+            }
+
+            string trimmed = value.Trim();
+
+            if (DateTime.TryParseExact(trimmed, _transaqDateFormats, CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out date))
+            {
+                return true;
+            }
+
+            if (DateTime.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
+            {
+                return true;
+            }
+
+            date = DateTime.MinValue;
+
+            return false;
+        }
+
+        private void LogBadExpirationValue(SecurityInfo info, string value)
+        {
+            try
+            {
+                string secId = info != null ? info.SecId : null;
+                string secCode = info != null ? info.SecCode : null;
+                string secName = info != null ? info.SecName : null;
+                string market = info != null ? info.Market : null;
+
+                string key = secId + "|" + value;
+
+                lock (_badExpirationValuesLogged)
+                {
+                    if (_badExpirationValuesLogged.Count > BadExpirationLogCap)
+                    {
+                        return;
+                    }
+
+                    if (!_badExpirationValuesLogged.Add(key))
+                    {
+                        return;
+                    }
+
+                    if (_badExpirationValuesLogged.Count == BadExpirationLogCap)
+                    {
+                        SendLogMessage("sec_info. Слишком много неизвестных форматов mat_date ("
+                            + BadExpirationLogCap + "). Дальше такие сообщения не логируются.",
+                            LogMessageType.Warning);
+                    }
+                }
+
+                SendLogMessage("sec_info. mat_date в неизвестном формате: '" + value + "'. Бумага: secid "
+                    + secId + ", seccode " + secCode + ", " + secName + ", market " + market
+                    + ". Дата экспирации не установлена.", LogMessageType.Warning);
+            }
+            catch (Exception error)
+            {
+                SendLogMessage(error.ToString(), LogMessageType.Error);
+            }
+        }
+
         private void ThreadUpdateAndSubscribeSecurity()
         {
             while (true)
@@ -627,18 +714,31 @@ namespace OsEngine.Market.Servers.Transaq
 
                         if (_securityInfoQueue.TryDequeue(out data))
                         {
-                            for (int i = 0; i < _securitiesUpdateExpiration.Count; i++)
-                            {
-                                SecurityInfo transaqSecurities = _deserializer.Deserialize<SecurityInfo>(new RestResponse() { Content = data });
+                            SecurityInfo transaqSecurities = _deserializer.Deserialize<SecurityInfo>(new RestResponse() { Content = data });
 
-                                if (_securitiesUpdateExpiration[i].NameId == transaqSecurities.SecId)
+                            if (transaqSecurities != null
+                                && !string.IsNullOrEmpty(transaqSecurities.SecId))
+                            {
+                                for (int i = 0; i < _securitiesUpdateExpiration.Count; i++)
                                 {
-                                    if (transaqSecurities.MatDate != null)
+                                    if (_securitiesUpdateExpiration[i].NameId != transaqSecurities.SecId)
                                     {
-                                        _securitiesUpdateExpiration[i].Expiration = Convert.ToDateTime(transaqSecurities.MatDate);
+                                        continue;
                                     }
 
+                                    if (TryParseTransaqDate(transaqSecurities.MatDate, out DateTime expiration))
+                                    {
+                                        _securitiesUpdateExpiration[i].Expiration = expiration;
+                                    }
+                                    else if (!string.IsNullOrEmpty(transaqSecurities.MatDate))
+                                    {
+                                        LogBadExpirationValue(transaqSecurities, transaqSecurities.MatDate);
+                                    }
+
+                                    // инструмент вынимаем из очереди ожидания в любом случае,
+                                    // иначе одного кривого mat_date хватит, чтобы список никогда не опустел
                                     _securitiesUpdateExpiration.RemoveAt(i);
+
                                     break;
                                 }
                             }
@@ -1155,27 +1255,210 @@ namespace OsEngine.Market.Servers.Transaq
 
         private List<Client> _clients;
 
+        /// <summary>
+        /// Соответствие борд -> market id. Заполняется из сообщения &lt;boards&gt;, которое сервер
+        /// присылает при подключении. Нужен для выбора конкретного торгового счёта под заявку.
+        /// </summary>
+        private readonly Dictionary<string, string> _boardMarket = new Dictionary<string, string>();
+
+        private readonly object _boardMarketLocker = new object();
+
+        private readonly object _clientsLocker = new object();
+
+        private void ParseBoards(string data)
+        {
+            try
+            {
+                Boards boards = Deserialize<Boards>(data);
+
+                if (boards == null || boards.List == null)
+                {
+                    return;
+                }
+
+                lock (_boardMarketLocker)
+                {
+                    for (int i = 0; i < boards.List.Count; i++)
+                    {
+                        BoardInfo board = boards.List[i];
+
+                        if (board == null
+                            || string.IsNullOrEmpty(board.Id)
+                            || string.IsNullOrEmpty(board.Market))
+                        {
+                            continue;
+                        }
+
+                        _boardMarket[board.Id] = board.Market;
+                    }
+                }
+            }
+            catch (Exception error)
+            {
+                SendLogMessage("ParseBoards error: " + error, LogMessageType.Error);
+            }
+        }
+
+        /// <summary>
+        /// Ищет id торгового счёта (client), который обслуживает указанный борд в рамках объединённого счёта (union).
+        /// Возвращает null, если однозначно выбрать счёт нельзя.
+        /// clientsLoaded = false означает, что сервер ещё не присылал список счетов (данные не готовы),
+        /// diagnostic — текст причины для лога заявки.
+        /// </summary>
+        private string ResolveClientForBoard(string union, string board, out bool clientsLoaded, out string diagnostic)
+        {
+            clientsLoaded = false;
+            diagnostic = null;
+
+            try
+            {
+                if (string.IsNullOrEmpty(union))
+                {
+                    diagnostic = "пустой union в имени портфеля";
+                    return null;
+                }
+
+                string market = null;
+
+                lock (_boardMarketLocker)
+                {
+                    if (!string.IsNullOrEmpty(board))
+                    {
+                        _boardMarket.TryGetValue(board, out market);
+                    }
+                }
+
+                lock (_clientsLocker)
+                {
+                    if (_clients == null || _clients.Count == 0)
+                    {
+                        diagnostic = "список торговых счетов ещё не загружен";
+                        return null;
+                    }
+
+                    clientsLoaded = true;
+
+                    List<Client> candidates = _clients.FindAll(
+                        c => c != null
+                        && !string.IsNullOrEmpty(c.Id)
+                        && string.Equals(c.Union, union, StringComparison.OrdinalIgnoreCase));
+
+                    if (candidates.Count == 0)
+                    {
+                        diagnostic = "в union " + union + " нет ни одного торгового счёта";
+                        return null;
+                    }
+
+                    if (!string.IsNullOrEmpty(market))
+                    {
+                        List<Client> byMarket = candidates.FindAll(c => c.Market == market);
+
+                        if (byMarket.Count == 1)
+                        {
+                            return byMarket[0].Id;
+                        }
+
+                        if (byMarket.Count > 1)
+                        {
+                            // валюта счёта — второй признак после рынка
+                            Client rub = byMarket.Find(c => c.Currency == "RUB");
+                            Client usd = byMarket.Find(c => c.Currency == "USD");
+
+                            if (rub != null && usd == null)
+                            {
+                                return rub.Id;
+                            }
+
+                            if (usd != null && rub == null)
+                            {
+                                return usd.Id;
+                            }
+
+                            diagnostic = "для борда " + board + " (market " + market + ") в union "
+                                + union + " несколько счетов: " + FormatClients(byMarket);
+
+                            return null;
+                        }
+                    }
+
+                    if (candidates.Count == 1)
+                    {
+                        return candidates[0].Id;
+                    }
+
+                    string marketText = string.IsNullOrEmpty(market) ? "неизвестен" : market;
+
+                    diagnostic = "для борда " + board + " (market " + marketText + ") в union " + union
+                        + " подходящий счёт не найден. Есть счета: " + FormatClients(candidates);
+
+                    return null;
+                }
+            }
+            catch (Exception error)
+            {
+                diagnostic = "ошибка подбора торгового счёта: " + error.Message;
+
+                SendLogMessage("ResolveClientForBoard error: " + error, LogMessageType.Error);
+
+                return null;
+            }
+        }
+
+        private static string FormatClients(List<Client> clients)
+        {
+            string result = string.Empty;
+
+            for (int i = 0; i < clients.Count; i++)
+            {
+                result += clients[i].Id + "(market " + clients[i].Market + ", " + clients[i].Currency
+                    + ", " + clients[i].Type + ") ";
+            }
+
+            return result;
+        }
+
         private void ClientsInfoUpdate(Client clientInfo)
         {
             try
             {
-                if (_clients == null)
+                if (clientInfo == null || string.IsNullOrEmpty(clientInfo.Id))
                 {
-                    _clients = new List<Client>();
+                    return;
                 }
 
-                if (!string.IsNullOrEmpty(clientInfo.Union))
+                lock (_clientsLocker)
                 {
-                    Client needClient = _clients.Find(c => string.IsNullOrEmpty(clientInfo.Union));
+                    if (_clients == null)
+                    {
+                        _clients = new List<Client>();
+                    }
+
+                    // дедупликация по id: сервер повторяет <client> на каждый RELOAD CLN,
+                    // раньше счёт находился по константному предикату и список разрастался копиями
+                    Client needClient = _clients.Find(c => c != null && c.Id == clientInfo.Id);
+
+                    if (clientInfo.Remove == "true")
+                    {
+                        if (needClient != null)
+                        {
+                            _clients.Remove(needClient);
+                        }
+
+                        return;
+                    }
 
                     if (needClient == null)
                     {
                         _clients.Add(clientInfo);
                     }
-                }
-                else
-                {
-                    _clients.Add(clientInfo);
+                    else
+                    {
+                        needClient.Market = clientInfo.Market;
+                        needClient.Currency = clientInfo.Currency;
+                        needClient.Type = clientInfo.Type;
+                        needClient.Union = clientInfo.Union;
+                        needClient.Forts_acc = clientInfo.Forts_acc;
+                    }
                 }
             }
             catch (Exception error)
@@ -2219,8 +2502,42 @@ namespace OsEngine.Market.Servers.Transaq
 
                 if (order.PortfolioNumber.StartsWith("United_"))
                 {
-                    string union = order.PortfolioNumber.Split('_')[1];
-                    cmd += "<union>" + union + "</union>";
+                    string union = order.PortfolioNumber.Substring("United_".Length);
+
+                    // Заявка по <union> на объединённом счёте Финама отвергается сервером
+                    // ответом "Нет подходящего торгового счёта", если в union несколько счетов.
+                    // Поэтому явно указываем счёт (client), подходящий борду заявки.
+                    string resolveError;
+                    bool clientsLoaded;
+
+                    string clientId = ResolveClientForBoard(union, board, out clientsLoaded, out resolveError);
+
+                    if (!string.IsNullOrEmpty(clientId))
+                    {
+                        cmd += "<client>" + clientId + "</client>";
+
+                        SendLogMessage("SendOrder. Portfolio " + order.PortfolioNumber + " -> client "
+                            + clientId + ", board " + board, LogMessageType.System);
+                    }
+                    else if (!clientsLoaded)
+                    {
+                        // счета ещё не пришли от сервера — шлём как раньше, по union
+                        SendLogMessage("SendOrder. " + resolveError + ". Заявка будет отправлена по union "
+                            + union + ".", LogMessageType.Warning);
+
+                        cmd += "<union>" + union + "</union>";
+                    }
+                    else
+                    {
+                        // неоднозначность нельзя решать догадкой: сервер отклонит заявку без объяснения
+                        SendLogMessage("SendOrderFall. Заявка не отправлена. " + resolveError, LogMessageType.Error);
+
+                        order.State = OrderStateType.Fail;
+
+                        MyOrderEvent?.Invoke(order);
+
+                        return;
+                    }
                 }
                 else
                 {
@@ -2336,6 +2653,53 @@ namespace OsEngine.Market.Servers.Transaq
 
         private const int OrderKeysCap = 500;
 
+        /// <summary>
+        /// Биржевой номер заявки (orderno) -> локальный номер (NumberUser).
+        /// Нужен после переподключения: в истории заявок сервер уже не присылает brokerref,
+        /// а transactionid выдаёт новый, поэтому пару приходится восстанавливать по orderno.
+        /// Живёт в памяти, переживает реконнект внутри процесса (капу сбрасываем целиком).
+        /// </summary>
+        private readonly Dictionary<string, int> _numberUserByOrderno = new Dictionary<string, int>();
+
+        private readonly object _ordernoKeysLocker = new object();
+
+        private const int OrdernoKeysCap = 1000;
+
+        private void RegisterOrdernoKey(string orderno, int numberUser)
+        {
+            if (string.IsNullOrEmpty(orderno)
+                || orderno == "0"
+                || numberUser == 0)
+            {
+                return;
+            }
+
+            lock (_ordernoKeysLocker)
+            {
+                if (_numberUserByOrderno.Count > OrdernoKeysCap)
+                {
+                    _numberUserByOrderno.Clear();
+                }
+
+                _numberUserByOrderno[orderno] = numberUser;
+            }
+        }
+
+        private bool TryGetNumberUserByOrderno(string orderno, out int numberUser)
+        {
+            numberUser = 0;
+
+            if (string.IsNullOrEmpty(orderno))
+            {
+                return false;
+            }
+
+            lock (_ordernoKeysLocker)
+            {
+                return _numberUserByOrderno.TryGetValue(orderno, out numberUser);
+            }
+        }
+
         private void RegisterOrderKey(int transactionId, Order order)
         {
             lock (_orderKeysLocker)
@@ -2420,6 +2784,8 @@ namespace OsEngine.Market.Servers.Transaq
                 && int.TryParse(order.Brokerref, out int brokerref)
                 && brokerref != 0)
             {
+                RegisterOrdernoKey(order.Orderno, brokerref);
+
                 return brokerref;
             }
 
@@ -2429,16 +2795,57 @@ namespace OsEngine.Market.Servers.Transaq
                 {
                     if (_tidToKey.TryGetValue(msgTid, out var key))
                     {
+                        RegisterOrdernoKey(order.Orderno, key.NumberUser);
+
                         return key.NumberUser;
                     }
                 }
+            }
 
-                SendLogMessage($"Локальный номер ордера не восстановлен. Status {order.Status}, Transactionid {order.Transactionid}, Orderno {order.Orderno}", LogMessageType.Error);
+            // заявка пришла из истории сервера (после переподключения brokerref не присылается,
+            // а transactionid новый) — узнаём свою заявку по биржевому номеру
+            if (TryGetNumberUserByOrderno(order.Orderno, out int byOrderno))
+            {
+                return byOrderno;
+            }
+
+            if (int.TryParse(order.Transactionid, out msgTid))
+            {
+                // сюда попадают только заявки, выставленные до старта этого процесса: их локальный номер
+                // действительно неизвестен, это штатная ситуация, а не ошибка коннектора
+                LogRestoredOrderWithoutNumber(order, msgTid);
 
                 return msgTid;
             }
 
             return 0;
+        }
+
+        private readonly HashSet<string> _restoredOrderLogged = new HashSet<string>();
+
+        private void LogRestoredOrderWithoutNumber(TransaqEntity.Order order, int transactionId)
+        {
+            try
+            {
+                string key = string.IsNullOrEmpty(order.Orderno) ? order.Transactionid : order.Orderno;
+
+                lock (_restoredOrderLogged)
+                {
+                    if (_restoredOrderLogged.Count > 200
+                        || !_restoredOrderLogged.Add(key))
+                    {
+                        return;
+                    }
+                }
+
+                SendLogMessage("Заявка из истории сервера без brokerref: локальный номер неизвестен, "
+                    + $"используем transactionid. Status {order.Status}, Orderno {order.Orderno}, Transactionid {transactionId}",
+                    LogMessageType.Warning);
+            }
+            catch (Exception error)
+            {
+                SendLogMessage(error.ToString(), LogMessageType.Error);
+            }
         }
 
         public bool CancelOrder(Order order)
@@ -2789,8 +3196,11 @@ namespace OsEngine.Market.Servers.Transaq
                                     _newsBodyQueue.Enqueue(data);
                                 }
                             }
+                            else if (data.StartsWith("<boards>"))
+                            {
+                                ParseBoards(data);
+                            }
                             else if (data.StartsWith("<markets>")
-                                || data.StartsWith("<boards>")
                                 || data.StartsWith("<portfolio_mct client")
                                 || data.StartsWith("<overnight status=")
                                  || data.StartsWith("<union id=")

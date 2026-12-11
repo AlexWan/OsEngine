@@ -23,6 +23,30 @@ namespace OsEngine.Market.Servers.Transaq.TransaqEntity
         public string Remove { get; set; }
     }
 
+    /// <summary>
+    /// Справочник бордов. Приходит один раз при подключении:
+    /// &lt;boards&gt;&lt;board id="TQBR"&gt;&lt;name&gt;...&lt;/name&gt;&lt;market&gt;1&lt;/market&gt;&lt;type&gt;1&lt;/type&gt;&lt;/board&gt;...&lt;/boards&gt;
+    /// </summary>
+    [XmlRoot(ElementName = "boards")]
+    public class Boards
+    {
+        [XmlElement(ElementName = "board")]
+        public List<BoardInfo> List { get; set; }
+    }
+
+    [XmlRoot(ElementName = "board")]
+    public class BoardInfo
+    {
+        [XmlElement(ElementName = "name")]
+        public string Name { get; set; }
+        [XmlElement(ElementName = "market")]
+        public string Market { get; set; }
+        [XmlElement(ElementName = "type")]
+        public string Type { get; set; }
+        [XmlAttribute(AttributeName = "id")]
+        public string Id { get; set; }
+    }
+
     [XmlRoot(ElementName = "server_status")]
     public class ServerStatus
     {
