@@ -5565,7 +5565,7 @@ namespace OsEngine.Market.Servers.BCS
             }
         }
 
-        // Replacing an order rebinds both maps as one pair. No queue entry: eviction entries belong to placement, a duplicate entry would drop the live pair.
+        // No queue entry: the queue tracks placement, a duplicate entry would evict the live pair.
         private void UpdateOrderIdsAfterReplace(int userNumber, Guid clientOrderId)
         {
             lock (_orderNumbersLocker)
