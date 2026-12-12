@@ -4904,9 +4904,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 return false;
             }
 
-            OrderType expectedType = original.TypeOrder == OrderPriceType.Limit ? OrderType.Limit : OrderType.Market;
-
-            if (found.Order.Type != expectedType)
+            if (ResolveOrderType(found.Order) != original.TypeOrder)
             {
                 return false;
             }
@@ -4945,7 +4943,9 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
                             if (verifiedMatch == false)
                             {
-                                SendLogMessage("Finam order with this client ID belongs to a different submission. Client ID: " + clientOrderId + ". Found Symbol: " + found.Order.Symbol + ", Order ID: " + found.OrderId + ", Status: " + found.Status + ".", LogMessageType.Error);
+                                SendLogMessage("Finam order with this client ID belongs to a different submission. Client ID: " + clientOrderId
+                                    + ". Found Symbol: " + found.Order.Symbol + ", Order ID: " + found.OrderId + ", Status: " + found.Status
+                                    + ", Side: " + found.Order.Side + ", Type: " + found.Order.Type + ".", LogMessageType.Error);
                             }
 
                             break;
