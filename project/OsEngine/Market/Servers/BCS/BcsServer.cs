@@ -4156,6 +4156,7 @@ namespace OsEngine.Market.Servers.BCS
                 bool isMyOrder = false;
                 int orderUserNumber = 0;
                 Guid matchedGuid = Guid.Empty;
+                bool replacedEditTerminal = false;
 
                 lock (_orderNumbersLocker)
                 {
@@ -4174,13 +4175,13 @@ namespace OsEngine.Market.Servers.BCS
                         matchedGuid = currentId;
                     }
 
-                    // Cancel of a price-edited order arrives under the replaced id and must not finish the live order
-                    bool replacedEditCancel = stateType == OrderStateType.Cancel
+                    // Any terminal event under a replaced id is the edit's own cancel, not the live order's end
+                    replacedEditTerminal = (stateType == OrderStateType.Done || stateType == OrderStateType.Cancel || stateType == OrderStateType.Fail)
                         && matchedGuid != Guid.Empty
                         && _replacedOrderGuids != null
                         && _replacedOrderGuids.Contains(matchedGuid);
 
-                    if (isMyOrder && !replacedEditCancel
+                    if (isMyOrder && !replacedEditTerminal
                         && (stateType == OrderStateType.Done || stateType == OrderStateType.Cancel || stateType == OrderStateType.Fail))
                     {
                         MarkOrderFinished(orderUserNumber);
@@ -4240,7 +4241,11 @@ namespace OsEngine.Market.Servers.BCS
                 {
                     newOrder.NumberUser = orderUserNumber;
 
-                    AddOrderIdAndUserNum(orderEvent.data.orderId, orderUserNumber, matchedGuid);
+                    // Seeding a gated edit event binds the live order to the replaced id
+                    if (!replacedEditTerminal)
+                    {
+                        AddOrderIdAndUserNum(orderEvent.data.orderId, orderUserNumber, matchedGuid);
+                    }
                 }
 
                 newOrder.NumberMarket = orderEvent.data.orderNumber;
@@ -4915,6 +4920,8 @@ namespace OsEngine.Market.Servers.BCS
                 return;
             }
 
+            Guid seededEditGuid = Guid.Empty;
+
             try
             {
                 string endPoint = "trade-api-bff-operations/api/v1/orders/edit";
@@ -4954,6 +4961,19 @@ namespace OsEngine.Market.Servers.BCS
 
                 orderId = guid.ToString();
 
+                // Seeding before the request: the edit's own terminal WS event can arrive before the REST response
+                lock (_orderNumbersLocker)
+                {
+                    _replacedOrderGuids ??= [];
+                    _replacedOrderGuids.Add(guid);
+                    while (_replacedOrderGuids.Count > 1000)
+                    {
+                        _replacedOrderGuids.RemoveAt(0);
+                    }
+                }
+
+                seededEditGuid = guid;
+
                 jsonContent.Add("orderIdType", 1);
                 jsonContent.Add("orderId", orderId);
                 jsonContent.Add("clientOrderId", clientOrderId.ToString());
@@ -4977,40 +4997,47 @@ namespace OsEngine.Market.Servers.BCS
 
                     if (response.status == "OK")
                     {
-                        // The edit cancels the order under this id; keep it to filter the edit's own Cancel event
-                        lock (_orderNumbersLocker)
-                        {
-                            _replacedOrderGuids ??= [];
-                            _replacedOrderGuids.Add(guid);
-                            while (_replacedOrderGuids.Count > 1000)
-                            {
-                                _replacedOrderGuids.RemoveAt(0);
-                            }
-                        }
-
                         UpdateOrderIdsAfterReplace(order.NumberUser, clientOrderId);
                         order.Price = newPrice;
                         MyOrderEvent?.Invoke(order);
                     }
                     else
                     {
+                        RollbackReplacedEditSeed(guid);
                         SendLogMessage($"Order Id: {response.clientOrderId} change price error. Status: {response.status}", LogMessageType.Error);
                     }
                 }
                 else if (changeOrderResponse.StatusCode == HttpStatusCode.Forbidden)
                 {
+                    RollbackReplacedEditSeed(guid);
                     string responseMsg = changeOrderResponse.Content.ReadAsStringAsync().Result;
                     SendLogMessage($"Change price order forbidden. Status: {changeOrderResponse.StatusCode} || msg:{responseMsg}", LogMessageType.Error);
                 }
                 else
                 {
+                    RollbackReplacedEditSeed(guid);
                     string responseMsg = changeOrderResponse.Content.ReadAsStringAsync().Result;
                     SendLogMessage($"Change price order error. Body: {jsonRequest}\n Status: {changeOrderResponse.StatusCode} || msg:{responseMsg}", LogMessageType.Error);
                 }
             }
             catch (Exception exception)
             {
+                RollbackReplacedEditSeed(seededEditGuid);
                 SendLogMessage("Change price order request error: " + exception.ToString(), LogMessageType.Error);
+            }
+        }
+
+        // Drops a pre-request edit seed when the exchange did not accept the edit
+        private void RollbackReplacedEditSeed(Guid guid)
+        {
+            if (guid == Guid.Empty)
+            {
+                return;
+            }
+
+            lock (_orderNumbersLocker)
+            {
+                _replacedOrderGuids?.Remove(guid);
             }
         }
 
