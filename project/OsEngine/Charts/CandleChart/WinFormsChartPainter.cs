@@ -6228,6 +6228,12 @@ ContextMenuStrip menu)
                 return;
             }
 
+            // Interval above the axis span is an invalid scale; the tail position then leaves the decimal range
+            if (area.AxisY2.Interval > area.AxisY2.Maximum - area.AxisY2.Minimum)
+            {
+                return;
+            }
+
             ChartAreaSizes size = _areaSizes.Find(areaSize => areaSize.Name == areaName);
 
             if (size == null)
