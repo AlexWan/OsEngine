@@ -261,9 +261,6 @@ namespace OsEngine.Market.Servers.BCS
 
         private void ForceDisconnect()
         {
-            // a dead session cannot answer directory retries: in-flight backoff must not outlive it
-            _directoryLoadStopRequested = true;
-
             if (ServerStatus != ServerConnectStatus.Disconnect)
             {
                 ServerStatus = ServerConnectStatus.Disconnect;
@@ -1312,7 +1309,8 @@ namespace OsEngine.Market.Servers.BCS
 
                 SendLogMessage($"BCS securities directory summary: {deadlineNote}loaded {_securities.Count} securities, {_directoryFailedCalls} of {_directoryStartedCalls} started calls failed.", LogMessageType.Error);
 
-                if (_securities.Count == 0)
+                // a deliberate stop is not a directory failure: mirror of the per-call gate
+                if (_securities.Count == 0 && !SecuritiesDirectoryStopRequested)
                 {
                     SignalDirectoryNotLoaded($"{_directoryFailedCalls} of {_directoryStartedCalls} started calls failed.");
                 }
@@ -1536,6 +1534,7 @@ namespace OsEngine.Market.Servers.BCS
         private const int SecuritiesErrorBodyCap = 2000;
 
         // an explicit stop (StopServer/Dispose/ForceDisconnect) ends directory pauses: retrying a dead session can only fail again
+        // dead session only: Dispose, StopServer, token refresh refusal, NOT-loaded signal; never socket rotation
         private volatile bool _directoryLoadStopRequested;
         private bool _directoryDeadlineActive;
         private bool _directoryDeadlineHit;
@@ -5432,6 +5431,7 @@ namespace OsEngine.Market.Servers.BCS
 
                                 if (refreshed == false)
                                 {
+                                    _directoryLoadStopRequested = true;
                                     SendLogMessage("BCS: 401 и перевыпуск токена не удался. Переподключение коннектора.", LogMessageType.Error);
                                     ForceDisconnect();
                                     return null;
