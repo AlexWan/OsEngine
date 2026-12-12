@@ -3732,7 +3732,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
         {
             try
             {
-                byte[] privateKeyBytes = Convert.FromBase64String(SecretKey);
+                byte[] privateKeyBytes = Convert.FromBase64String(StripPemPrivateKeyArmor(SecretKey));
                 byte[] payloadBytes = Encoding.ASCII.GetBytes(payload);
                 var algorithm = SignatureAlgorithm.Ed25519;
 
