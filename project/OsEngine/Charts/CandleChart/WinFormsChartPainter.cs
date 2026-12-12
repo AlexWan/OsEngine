@@ -5969,7 +5969,7 @@ ContextMenuStrip menu)
 
             for (int i = 0; i < _chart.ChartAreas.Count; i++)
             {
-                if ( !double.IsNaN(_chart.ChartAreas[i].CursorY.Position))
+                if (double.IsFinite(_chart.ChartAreas[i].CursorY.Position))
                 {
                     area = _chart.ChartAreas[i];
                     break;
@@ -6035,9 +6035,24 @@ ContextMenuStrip menu)
                 return;
             }
 
-            double min = Convert.ToDouble(positionOnY);
+            double interval = area.AxisY2.Interval;
+            if (!double.IsFinite(interval) || Math.Abs(interval) > AxisBoundsGuard.DecimalSafeBound)
+            {
+                return;
+            }
 
-            double max = Convert.ToDouble(positionOnY + Convert.ToDecimal(area.AxisY2.Interval) / 20);
+            double min = Convert.ToDouble(positionOnY);
+            // Vendor sums FromPosition+ToPosition in decimal; keep the position below half the safe bound
+            if (!double.IsFinite(min) || Math.Abs(min) > AxisBoundsGuard.DecimalSafeBound / 2)
+            {
+                return;
+            }
+
+            double max = min + interval / 20;
+            if (!double.IsFinite(max) || Math.Abs(max) > AxisBoundsGuard.DecimalSafeBound)
+            {
+                return;
+            }
 
             try
             {
@@ -6203,7 +6218,12 @@ ContextMenuStrip menu)
                 return;
             }
 
-            if(area.AxisY2.Interval == 0)
+            if (!double.IsFinite(area.AxisY2.Interval) || area.AxisY2.Interval <= 0)
+            {
+                return;
+            }
+
+            if (!AxisBoundsGuard.TryFiniteBounds(area.AxisY2.Minimum, area.AxisY2.Maximum, out _, out _))
             {
                 return;
             }
@@ -6439,15 +6459,25 @@ ContextMenuStrip menu)
 
                         if (series.Name == "SeriesCandle")
                         {
+                            double lastClose = series.Points[realIndex].YValues[3];
+                            if (!double.IsFinite(lastClose) || Math.Abs(lastClose) > AxisBoundsGuard.DecimalSafeBound)
+                            {
+                                continue;
+                            }
+
                             PaintLabelOnY2(series.Name + "Label", series.ChartArea,
-                                (Math.Round(series.Points[realIndex].YValues[3], rounder)).ToString(_culture),
-                                (decimal)series.Points[realIndex].YValues[3], series.Points[realIndex].Color, true);
+                                (Math.Round(lastClose, rounder)).ToString(_culture),
+                                (decimal)lastClose, series.Points[realIndex].Color, true);
                         }
                         // RightLabel  Метки для Candle - High, Low, Close [справа] рисуем в цвете
                         else if (series.ChartTypeName == "Candlestick")
                         {
                             double[] yVals = series.Points[realIndex].YValues;
                             double selectedValue = yVals.FirstOrDefault(val => val != 0);
+                            if (!double.IsFinite(selectedValue) || Math.Abs(selectedValue) > AxisBoundsGuard.DecimalSafeBound)
+                            {
+                                continue;
+                            }
 
                             decimal closeVal = Convert.ToDecimal(selectedValue);
 
@@ -6457,7 +6487,13 @@ ContextMenuStrip menu)
                         }
                         else
                         {
-                            decimal value = Convert.ToDecimal(series.Points[realIndex].YValues[0]);
+                            double lastValue = series.Points[realIndex].YValues[0];
+                            if (!double.IsFinite(lastValue) || Math.Abs(lastValue) > AxisBoundsGuard.DecimalSafeBound)
+                            {
+                                continue;
+                            }
+
+                            decimal value = Convert.ToDecimal(lastValue);
 
                             value = (Math.Round(value, rounder));
 
