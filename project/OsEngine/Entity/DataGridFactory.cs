@@ -98,6 +98,30 @@ namespace OsEngine.Entity
         class DoubleBufferedDataGridView : DataGridView
         {
             protected override bool DoubleBuffered { get => true; }
+
+            // WinForms throws when handle-creation header autosize reenters the fill-column layout.
+            protected override void OnHandleCreated(EventArgs e)
+            {
+                bool headerAutoSize =
+                    ColumnHeadersHeightSizeMode == DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+                if (headerAutoSize)
+                {
+                    // The throw gate checks mode == AutoSize; demote closes it for the base call.
+                    ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.EnableResizing;
+                }
+                try
+                {
+                    base.OnHandleCreated(e);
+                }
+                finally
+                {
+                    // The setter recomputes the height with invalid=false and cannot reenter the fill pass.
+                    if (headerAutoSize)
+                    {
+                        ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+                    }
+                }
+            }
         }
 
         /// <summary>
@@ -326,7 +350,6 @@ namespace OsEngine.Entity
             DataGridView newGrid = GetDataGridView(DataGridViewSelectionMode.FullRowSelect,
     DataGridViewAutoSizeRowsMode.AllCells);
 
-            newGrid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
             DataGridViewCellStyle style = newGrid.DefaultCellStyle;
 
             DataGridViewTextBoxCell cell0 = new DataGridViewTextBoxCell();
@@ -432,7 +455,6 @@ positionOpener.LifeTimeType
             DataGridView newGrid = GetDataGridView(DataGridViewSelectionMode.FullRowSelect,
                 DataGridViewAutoSizeRowsMode.AllCells);
 
-            newGrid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
             DataGridViewCellStyle style = newGrid.DefaultCellStyle;
 
             DataGridViewTextBoxCell cell0 = new DataGridViewTextBoxCell();
@@ -613,7 +635,6 @@ positionOpener.LifeTimeType
             DataGridView newGrid = GetDataGridView(DataGridViewSelectionMode.FullRowSelect,
                 DataGridViewAutoSizeRowsMode.AllCells);
 
-            newGrid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
             DataGridViewTextBoxCell cell0 = new DataGridViewTextBoxCell();
             cell0.Style = newGrid.DefaultCellStyle;
 
@@ -767,7 +788,6 @@ positionOpener.LifeTimeType
             DataGridView newGrid = GetDataGridView(DataGridViewSelectionMode.FullRowSelect,
                 DataGridViewAutoSizeRowsMode.AllCells);
             newGrid.ScrollBars = ScrollBars.Vertical;
-            newGrid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
             DataGridViewTextBoxCell cell0 = new DataGridViewTextBoxCell();
             cell0.Style = newGrid.DefaultCellStyle;
 
