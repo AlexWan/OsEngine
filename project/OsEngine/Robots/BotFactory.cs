@@ -116,7 +116,7 @@ namespace OsEngine.Robots
         {
             Assembly assembly = typeof(BotPanel).Assembly;
             Dictionary<string, Type> bots = new Dictionary<string, Type>();
-            foreach (Type type in assembly.GetTypes())
+            foreach (Type type in AssemblyTypesScanner.GetTypesSafe(assembly, "BotFactory"))
             {
                 if (type.IsPublic && !type.IsAbstract && typeof(BotPanel).IsAssignableFrom(type))
                 {

@@ -32,7 +32,7 @@ namespace OsEngine.IndicatorMarketDepth
             Assembly assembly = typeof(AMarketDepth).Assembly;
             Dictionary<string, Type> indicators = new Dictionary<string, Type>();
 
-            foreach (Type type in assembly.GetTypes())
+            foreach (Type type in AssemblyTypesScanner.GetTypesSafe(assembly, "MarketDepthIndicatorsFactory"))
             {
                 if (type.IsPublic && !type.IsAbstract && typeof(AMarketDepth).IsAssignableFrom(type))
                 {
