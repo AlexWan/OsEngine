@@ -1290,7 +1290,15 @@ namespace OsEngine.Market
                             {
                                 notice = "ServerMaster auto-connection log error: " + logError.GetType().Name + " | original: " + error.GetType().Name + " | notice build failed: " + noticeError.GetType().Name;
                             }
-                            System.Diagnostics.Trace.WriteLine(notice);
+                            try
+                            {
+                                System.Diagnostics.Trace.WriteLine(notice);
+                            }
+                            catch (Exception)
+                            {
+                                // A throwing notice channel must not spend the per-type one-shot entry.
+                                _autoConnectionLogErrorsReported.Remove(failingType);
+                            }
                         }
                     }
                     finally
@@ -2235,7 +2243,14 @@ namespace OsEngine.Market
                 }
                 else
                 {
-                    System.Diagnostics.Debug.WriteLine("ServerMaster log error: " + type + " " + message);
+                    try
+                    {
+                        System.Diagnostics.Debug.WriteLine("ServerMaster log error: " + type + " " + message);
+                    }
+                    catch (Exception)
+                    {
+                        // Terminal fallback: in .NET Core Debug and Trace share listeners, the last resort write has no second channel.
+                    }
                 }
             }
         }
@@ -2260,7 +2275,14 @@ namespace OsEngine.Market
             {
                 // A throwing notice channel must not spend the one-shot flag or escape the hub catch.
                 System.Threading.Interlocked.Exchange(ref _subscriberFailureNoticed, 0);
-                System.Diagnostics.Debug.WriteLine("ServerMaster log notice channel error: " + channelError.GetType().Name);
+                try
+                {
+                    System.Diagnostics.Debug.WriteLine("ServerMaster log notice channel error: " + channelError.GetType().Name);
+                }
+                catch (Exception)
+                {
+                    // Terminal fallback: in .NET Core Debug and Trace share listeners, the last resort write has no second channel.
+                }
             }
         }
 
