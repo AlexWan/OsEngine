@@ -136,7 +136,8 @@ namespace OsEngine.Market.Servers.Entity
         {
             string[] values = value.Split('^');
             _name = values[1];
-            _value = Convert.ToDecimal(values[2], CultureInfo.InvariantCulture);
+            // strict Float style: Convert.ToDecimal adds AllowThousands and silently eats group separators of hand-edited comma rows
+            _value = decimal.Parse(values[2], NumberStyles.Float, CultureInfo.InvariantCulture);
         }
 
         public ServerParameterType Type
