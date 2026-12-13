@@ -191,23 +191,22 @@ namespace OsEngine.Entity.WebSocketOsEngine
             string connectHost = direct ? _targetHost : proxyUri.Host;
             int connectPort = direct ? targetPort : (proxyUri.Port > 0 ? proxyUri.Port : 80);
 
-            TcpClient tcp = new TcpClient();
-            tcp.SendTimeout = _writeTimeoutMs;
+            TcpClient previousTcp = _tcp;
 
             try
             {
-                Task connectTask = tcp.ConnectAsync(connectHost, connectPort);
-                _ = connectTask.ContinueWith(ObserveAbandonedTask, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-                await connectTask.WaitAsync(token);
+                Stream stream;
 
-                Stream stream = tcp.GetStream();
-
-                if (direct == false)
+                if (direct)
                 {
-                    stream = await OpenProxyTunnelAsync(proxyUri, uri, targetPort, stream, token);
+                    TcpClient tcp = await ConnectTcpAsync(connectHost, connectPort, token);
+                    _tcp = tcp;
+                    stream = tcp.GetStream();
                 }
-
-                _tcp = tcp;
+                else
+                {
+                    stream = await OpenProxyTunnelAsync(proxyUri, targetPort, connectHost, connectPort, token);
+                }
 
                 // Валидация сертификата стандартная: цепочка и имя по _targetHost, кастомных callbacks нет
                 SslStream ssl = new SslStream(stream, false);
@@ -225,25 +224,87 @@ namespace OsEngine.Entity.WebSocketOsEngine
             }
             catch
             {
-                DisposeQuietly(tcp);
+                // Close only the client this attempt owns; an older connection must stay untouched
+                if (_tcp != null && _tcp != previousTcp)
+                {
+                    DisposeQuietly(_tcp);
+                }
+
                 throw;
             }
         }
 
         /// <summary>
-        /// Туннель HTTP CONNECT поверх уже открытого сокета до прокси.
+        /// HTTP CONNECT tunnel through the proxy. A 407 is retried exactly once, on a new TCP connection:
+        /// the 407 body stays in the old stream and would corrupt the parse of the next response (RFC 9110 15.5.8).
         /// </summary>
-        private async Task<Stream> OpenProxyTunnelAsync(Uri proxyUri, Uri uri, int targetPort, Stream stream, CancellationToken token)
+        private async Task<Stream> OpenProxyTunnelAsync(Uri proxyUri, int targetPort, string connectHost, int connectPort, CancellationToken token)
+        {
+            TcpClient tcp = await ConnectTcpAsync(connectHost, connectPort, token);
+            _tcp = tcp;
+
+            NetworkCredential directCredential = _proxy.Credentials as NetworkCredential;
+            string preemptiveAuthorization = null;
+
+            if (directCredential != null && string.IsNullOrEmpty(directCredential.UserName) == false)
+            {
+                preemptiveAuthorization = BuildBasicAuthorization(directCredential);
+            }
+
+            string head = await SendConnectAsync(tcp.GetStream(), targetPort, preemptiveAuthorization, token);
+            int status = ParseHeadStatus(head);
+
+            if (status == 407)
+            {
+                string authorization = BuildProxyAuthorizationFromChallenge(proxyUri, head, targetPort);
+
+                DisposeQuietly(tcp);
+                tcp = await ConnectTcpAsync(connectHost, connectPort, token);
+                _tcp = tcp;
+
+                head = await SendConnectAsync(tcp.GetStream(), targetPort, authorization, token);
+                status = ParseHeadStatus(head);
+            }
+
+            if (status < 200 || status > 299)
+            {
+                throw new IOException($"XT WebSocket: proxy {proxyUri.Host} refused CONNECT, status {status}, response head: {TrimHead(head)}");
+            }
+
+            ThrowIfBytesAfterConnectHead(proxyUri, head);
+
+            return tcp.GetStream();
+        }
+
+        private static async Task<TcpClient> ConnectTcpAsync(string host, int port, CancellationToken token)
+        {
+            TcpClient tcp = new TcpClient();
+            tcp.SendTimeout = _writeTimeoutMs;
+
+            try
+            {
+                Task connectTask = tcp.ConnectAsync(host, port);
+                _ = connectTask.ContinueWith(ObserveAbandonedTask, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                await connectTask.WaitAsync(token);
+
+                return tcp;
+            }
+            catch
+            {
+                DisposeQuietly(tcp);
+                throw;
+            }
+        }
+
+        private async Task<string> SendConnectAsync(Stream stream, int targetPort, string authorization, CancellationToken token)
         {
             StringBuilder request = new StringBuilder();
             request.Append($"CONNECT {_targetHost}:{targetPort} HTTP/1.1\r\n");
             request.Append($"Host: {_targetHost}:{targetPort}\r\n");
 
-            NetworkCredential credential = GetProxyCredential(uri);
-
-            if (credential != null && string.IsNullOrEmpty(credential.UserName) == false)
+            if (authorization != null)
             {
-                request.Append($"Proxy-Authorization: Basic {Convert.ToBase64String(Encoding.UTF8.GetBytes(credential.UserName + ":" + credential.Password))}\r\n");
+                request.Append($"Proxy-Authorization: {authorization}\r\n");
             }
 
             request.Append("\r\n");
@@ -252,23 +313,286 @@ namespace OsEngine.Entity.WebSocketOsEngine
             await stream.WriteAsync(requestBytes, 0, requestBytes.Length, token);
             await stream.FlushAsync(token);
 
-            // после ответа на CONNECT до нашего ClientHello данных быть не может, поэтому лишнее чтение здесь безопасно
-            string status = await ReadHandshakeHeadAsync(stream, token);
+            // everything past the head is decided by the caller: a 407 retries on a new socket, on success leftovers are an error
+            return await ReadHandshakeHeadAsync(stream, token);
+        }
 
-            if (status.StartsWith("HTTP/1.1 200", StringComparison.OrdinalIgnoreCase) == false
-                && status.StartsWith("HTTP/1.0 200", StringComparison.OrdinalIgnoreCase) == false)
+        private static int ParseHeadStatus(string head)
+        {
+            int lineEnd = head.IndexOf("\r\n", StringComparison.Ordinal);
+
+            return ParseStatusCode(lineEnd < 0 ? head : head.Substring(0, lineEnd));
+        }
+
+        // no target traffic can precede our ClientHello after the CONNECT head; leftovers mean a broken proxy or middlebox
+        // and swallowing them is silent data loss, so fail closed as with data after the 101 response
+        private static void ThrowIfBytesAfterConnectHead(Uri proxyUri, string head)
+        {
+            int headEnd = head.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+            string trailing = headEnd < 0 ? "" : head.Substring(headEnd + 4);
+
+            if (trailing.Length > 0)
             {
-                throw new IOException($"XT WebSocket: proxy {proxyUri.Host} refused CONNECT, response head: {TrimHead(status)}");
+                throw new IOException($"XT WebSocket: proxy {proxyUri.Host} sent {Encoding.UTF8.GetByteCount(trailing)} bytes after CONNECT response head: {TrimHead(trailing)}");
+            }
+        }
+
+        private string BuildProxyAuthorizationFromChallenge(Uri proxyUri, string head, int targetPort)
+        {
+            string[] lines = head.Split(new[] { "\r\n" }, StringSplitOptions.None);
+            string firstChallenge = null;
+            string selectedChallenge = null;
+            int selectedRank = int.MaxValue;
+
+            for (int i = 1; i < lines.Length; i++)
+            {
+                int separator = lines[i].IndexOf(':');
+
+                if (separator <= 0
+                    || string.Equals(lines[i].Substring(0, separator).Trim(), "Proxy-Authenticate", StringComparison.OrdinalIgnoreCase) == false)
+                {
+                    continue;
+                }
+
+                string challenge = lines[i].Substring(separator + 1).Trim();
+
+                if (challenge.Length == 0)
+                {
+                    continue;
+                }
+
+                if (firstChallenge == null)
+                {
+                    firstChallenge = challenge;
+                }
+
+                int rank = ProxyAuthSchemeRank(ChallengeScheme(challenge));
+
+                if (rank >= 0 && rank < selectedRank)
+                {
+                    selectedRank = rank;
+                    selectedChallenge = challenge;
+                }
             }
 
-            return stream;
+            if (firstChallenge == null)
+            {
+                throw new IOException($"XT WebSocket: proxy {proxyUri.Host} refused CONNECT with 407 without Proxy-Authenticate challenge. Head: {TrimHead(head)}");
+            }
+
+            if (selectedChallenge == null)
+            {
+                throw new IOException($"XT WebSocket: proxy {proxyUri.Host} refused CONNECT with 407, unsupported proxy authentication scheme {ChallengeScheme(firstChallenge)}");
+            }
+
+            string scheme = ChallengeScheme(selectedChallenge);
+            NetworkCredential credential = GetProxyCredential(proxyUri);
+
+            if (credential == null || string.IsNullOrEmpty(credential.UserName))
+            {
+                throw new IOException($"XT WebSocket: proxy {proxyUri.Host} refused CONNECT with 407, credentials not configured, challenge: {scheme}");
+            }
+
+            if (string.Equals(scheme, "Digest", StringComparison.OrdinalIgnoreCase))
+            {
+                return BuildDigestAuthorization(selectedChallenge.Substring(scheme.Length).Trim(' ', ','), credential, targetPort);
+            }
+
+            if (string.Equals(scheme, "Bearer", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Bearer " + credential.Password;
+            }
+
+            return BuildBasicAuthorization(credential);
+        }
+
+        // RFC 9110 11.4: the client picks the most secure understood scheme; only these three we can send
+        private static int ProxyAuthSchemeRank(string scheme)
+        {
+            if (string.Equals(scheme, "Digest", StringComparison.OrdinalIgnoreCase))
+            {
+                return 0;
+            }
+
+            if (string.Equals(scheme, "Bearer", StringComparison.OrdinalIgnoreCase))
+            {
+                return 1;
+            }
+
+            if (string.Equals(scheme, "Basic", StringComparison.OrdinalIgnoreCase))
+            {
+                return 2;
+            }
+
+            return -1;
+        }
+
+        private static string ChallengeScheme(string challenge)
+        {
+            int end = challenge.IndexOf(' ');
+            int comma = challenge.IndexOf(',');
+
+            if (comma >= 0 && (comma < end || end < 0))
+            {
+                end = comma;
+            }
+
+            return end > 0 ? challenge.Substring(0, end).Trim() : challenge.Trim();
+        }
+
+        private static string BuildBasicAuthorization(NetworkCredential credential)
+        {
+            return "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(credential.UserName + ":" + credential.Password));
+        }
+
+        private string BuildDigestAuthorization(string parameters, NetworkCredential credential, int targetPort)
+        {
+            string qop = FindAuthParam(parameters, "qop");
+
+            // a Digest response without qop is RFC 2069 shape with known replay weaknesses, nothing to guess here
+            if (string.IsNullOrEmpty(qop))
+            {
+                throw new IOException("XT WebSocket: Digest proxy challenge without qop is not supported");
+            }
+
+            if (QopOffersAuth(qop) == false)
+            {
+                throw new IOException($"XT WebSocket: Digest proxy challenge with qop '{qop}' is not supported, only qop=auth");
+            }
+
+            string algorithmName = FindAuthParam(parameters, "algorithm");
+
+            if (string.IsNullOrEmpty(algorithmName))
+            {
+                algorithmName = "MD5";
+            }
+
+            HashAlgorithmName algorithm;
+
+            if (string.Equals(algorithmName, "MD5", StringComparison.OrdinalIgnoreCase))
+            {
+                algorithm = HashAlgorithmName.MD5;
+            }
+            else if (string.Equals(algorithmName, "SHA-256", StringComparison.OrdinalIgnoreCase))
+            {
+                algorithm = HashAlgorithmName.SHA256;
+            }
+            else
+            {
+                throw new IOException($"XT WebSocket: Digest proxy challenge with algorithm '{algorithmName}' is not supported, only MD5 and SHA-256");
+            }
+
+            string realm = FindAuthParam(parameters, "realm") ?? "";
+            string nonce = FindAuthParam(parameters, "nonce") ?? "";
+            string digestUri = _targetHost + ":" + targetPort;
+            string nc = "00000001";
+            string cnonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+
+            string ha1 = HashHex(algorithm, credential.UserName + ":" + realm + ":" + credential.Password);
+            string ha2 = HashHex(algorithm, "CONNECT:" + digestUri);
+            string response = HashHex(algorithm, ha1 + ":" + nonce + ":" + nc + ":" + cnonce + ":auth:" + ha2);
+
+            // RFC 7616: uri is the request-target of CONNECT, i.e. the authority of the destination
+            StringBuilder header = new StringBuilder("Digest ");
+            header.Append($"username=\"{credential.UserName}\", realm=\"{realm}\", nonce=\"{nonce}\", uri=\"{digestUri}\"");
+            header.Append($", qop=auth, nc={nc}, cnonce=\"{cnonce}\", response=\"{response}\"");
+            header.Append($", algorithm={algorithmName}");
+
+            return header.ToString();
+        }
+
+        private static bool QopOffersAuth(string qop)
+        {
+            foreach (string token in qop.Split(','))
+            {
+                if (string.Equals(token.Trim().Trim('"'), "auth", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // auth-params scan with quote awareness (RFC 7235): a comma inside a quoted value must not split the parameter
+        private static string FindAuthParam(string parameters, string name)
+        {
+            int pos = 0;
+
+            while (pos < parameters.Length)
+            {
+                while (pos < parameters.Length && (parameters[pos] == ',' || parameters[pos] == ' ' || parameters[pos] == '\t'))
+                {
+                    pos++;
+                }
+
+                int equals = parameters.IndexOf('=', pos);
+
+                if (equals <= 0)
+                {
+                    break;
+                }
+
+                string key = parameters.Substring(pos, equals - pos).Trim();
+                int valueStart = equals + 1;
+                string value;
+
+                if (valueStart < parameters.Length && parameters[valueStart] == '"')
+                {
+                    int quoteEnd = parameters.IndexOf('"', valueStart + 1);
+
+                    if (quoteEnd < 0)
+                    {
+                        value = parameters.Substring(valueStart + 1);
+                        pos = parameters.Length;
+                    }
+                    else
+                    {
+                        value = parameters.Substring(valueStart + 1, quoteEnd - valueStart - 1);
+                        pos = quoteEnd + 1;
+                    }
+                }
+                else
+                {
+                    int comma = parameters.IndexOf(',', valueStart);
+
+                    if (comma < 0)
+                    {
+                        value = parameters.Substring(valueStart).Trim();
+                        pos = parameters.Length;
+                    }
+                    else
+                    {
+                        value = parameters.Substring(valueStart, comma - valueStart).Trim();
+                        pos = comma + 1;
+                    }
+                }
+
+                if (string.Equals(key, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return value;
+                }
+            }
+
+            return null;
+        }
+
+        private static string HashHex(HashAlgorithmName algorithm, string input)
+        {
+            using (IncrementalHash hash = IncrementalHash.CreateHash(algorithm))
+            {
+                hash.AppendData(Encoding.UTF8.GetBytes(input));
+
+                return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+            }
         }
 
         /// <summary>
-        /// Учётные данные прокси для Proxy-Authorization. IWebProxyCredentials отдаёт их только
-        /// через GetCredential по схеме, поэтому пробуем настроенные нами же схемы и прямой NetworkCredential.
+        /// Proxy credentials for Proxy-Authorization. CredentialCache matches by URI prefix, so the
+        /// lookup goes by the proxy address, not the target uri. Schemes are probed in list order,
+        /// the first non-empty wins; there are no other fallbacks.
         /// </summary>
-        private NetworkCredential GetProxyCredential(Uri uri)
+        private NetworkCredential GetProxyCredential(Uri proxyUri)
         {
             ICredentials credentials = _proxy.Credentials;
 
@@ -282,7 +606,19 @@ namespace OsEngine.Entity.WebSocketOsEngine
                 return direct;
             }
 
-            return credentials.GetCredential(uri, "PreAuthenticate") ?? credentials.GetCredential(uri, "Basic");
+            string[] schemes = { "Basic", "Digest", "NTLM", "Negotiate", "Bearer", "PreAuthenticate" };
+
+            foreach (string scheme in schemes)
+            {
+                NetworkCredential credential = credentials.GetCredential(proxyUri, scheme);
+
+                if (credential != null && string.IsNullOrEmpty(credential.UserName) == false)
+                {
+                    return credential;
+                }
+            }
+
+            return null;
         }
 
         #endregion
