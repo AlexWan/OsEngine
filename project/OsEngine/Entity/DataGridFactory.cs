@@ -122,7 +122,7 @@ namespace OsEngine.Entity
                         }
                         catch (InvalidOperationException)
                         {
-                            // The field holds AutoSize already; this throw is the same fill gate.
+                            // The revert runs outside the fill gate, so this catch is precautionary only.
                         }
                     }
                 }
@@ -134,13 +134,13 @@ namespace OsEngine.Entity
                 {
                     if (demoted)
                     {
-                        // A throw here would mask the base outcome, so it is swallowed like the revert above.
                         try
                         {
                             ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
                         }
                         catch (InvalidOperationException)
                         {
+                            // Swallowed by contract: a throw in finally would mask the original exception from base.
                         }
                     }
                 }
