@@ -7,11 +7,13 @@ using Newtonsoft.Json.Linq;
 using OsEngine.Entity;
 using OsEngine.Logging;
 using OsEngine.Market.Servers.Entity;
-using RestSharp;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography.X509Certificates;
 using System.Windows;
 
 namespace OsEngine.Market.Servers.MOEX
@@ -1349,26 +1351,75 @@ namespace OsEngine.Market.Servers.MOEX
 
         #region 4 Queries
 
+        private static readonly Lazy<HttpClient> _moexHttpClient = new Lazy<HttpClient>(CreateMoexHttpClient);
+
+        private static X509Certificate2[] LoadMoexCertificates()
+        {
+            System.Reflection.Assembly assembly = typeof(MoexDataServerRealization).Assembly;
+
+            string[] resourceNames = new[]
+            {
+                "OsEngine.Market.Servers.TInvest.Certificates.russian_trusted_root_ca.cer",
+                "OsEngine.Market.Servers.TInvest.Certificates.russian_trusted_sub_ca.cer"
+            };
+
+            List<X509Certificate2> certificates = new List<X509Certificate2>(resourceNames.Length);
+
+            foreach (string resourceName in resourceNames)
+            {
+                using (Stream stream = assembly.GetManifestResourceStream(resourceName))
+                {
+                    if (stream == null)
+                    {
+                        throw new InvalidOperationException($"MOEX certificate resource not found: {resourceName}");
+                    }
+
+                    byte[] data = new byte[stream.Length];
+                    stream.ReadExactly(data, 0, data.Length);
+                    certificates.Add(X509CertificateLoader.LoadCertificate(data));
+                }
+            }
+
+            return certificates.ToArray();
+        }
+
+        private static HttpClient CreateMoexHttpClient()
+        {
+            // ISS MOEX предъявляет цепочку НУЦ Минцифры. Доверяем только встроенным корням,
+            // не обращаясь к системному хранилищу Windows.
+            SocketsHttpHandler handler = new SocketsHttpHandler
+            {
+                SslOptions = new System.Net.Security.SslClientAuthenticationOptions
+                {
+                    EnabledSslProtocols = System.Security.Authentication.SslProtocols.Tls12
+                                        | System.Security.Authentication.SslProtocols.Tls13,
+                    CertificateChainPolicy = new X509ChainPolicy
+                    {
+                        RevocationMode = X509RevocationMode.NoCheck,
+                        TrustMode = X509ChainTrustMode.CustomRootTrust
+                    }
+                }
+            };
+
+            X509Certificate2[] certificates = LoadMoexCertificates();
+
+            foreach (X509Certificate2 certificate in certificates)
+            {
+                handler.SslOptions.CertificateChainPolicy.CustomTrustStore.Add(certificate);
+            }
+
+            return new HttpClient(handler);
+        }
+
         // bug-0596: шов для юнит-стенда (Artifacts/Tests/bug-0596) — моки ISS-ответов без сети
         protected virtual string GetRequest(string url)
         {
             try
             {
-                RestRequest requestRest = new RestRequest(Method.GET);
-                RestClient client = new RestClient(url);
-
-                IRestResponse response = client.Execute(requestRest);
-
-                // bug-0662: RestSharp не бросает сетевые/TLS-ошибки, они в ответе; без этой ветки отказ молча проглатывается
-                if (response.ResponseStatus != ResponseStatus.Completed || response.ErrorException != null)
+                using (HttpResponseMessage response = _moexHttpClient.Value.GetAsync(url).GetAwaiter().GetResult())
                 {
-                    SendLogMessage("GetRequest error. Url: " + url + ". ResponseStatus: "
-                        + response.ResponseStatus + ". StatusCode: " + response.StatusCode + ". Error: "
-                        + (response.ErrorException != null ? response.ErrorException.ToString() : response.ErrorMessage),
-                        LogMessageType.Error);
+                    return response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 }
-
-                return response.Content;
             }
             catch (Exception error)
             {
