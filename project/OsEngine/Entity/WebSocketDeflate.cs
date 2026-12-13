@@ -782,7 +782,31 @@ namespace OsEngine.Entity.WebSocketOsEngine
         /// </summary>
         private static byte[] Inflate(byte[] payload, int length)
         {
-            using (MemoryStream compressed = new MemoryStream(payload, 0, length, false))
+            if (length == 0)
+            {
+                return new byte[0];
+            }
+
+            // RFC 7692 7.2.1: compressed messages end with sync flush, so the tail is 00 00 FF FF
+            if (length < 4
+                || payload[length - 4] != 0x00
+                || payload[length - 3] != 0x00
+                || payload[length - 2] != 0xFF
+                || payload[length - 1] != 0xFF)
+            {
+                throw new WebSocketException("XT WebSocket: permessage-deflate payload does not end with sync flush. Length: " + length);
+            }
+
+            // Sync-flush carries no final block; the appended final block makes stream end prove completeness
+            byte[] terminated = new byte[length + 5];
+            Buffer.BlockCopy(payload, 0, terminated, 0, length);
+            terminated[length] = 0x01;
+            terminated[length + 1] = 0x00;
+            terminated[length + 2] = 0x00;
+            terminated[length + 3] = 0xFF;
+            terminated[length + 4] = 0xFF;
+
+            using (MemoryStream compressed = new MemoryStream(terminated, 0, terminated.Length, false))
             using (DeflateStream deflate = new DeflateStream(compressed, CompressionMode.Decompress))
             using (MemoryStream result = new MemoryStream())
             {
@@ -796,10 +820,9 @@ namespace OsEngine.Entity.WebSocketOsEngine
                     {
                         read = deflate.Read(buffer, 0, buffer.Length);
                     }
-                    catch (InvalidDataException)
+                    catch (InvalidDataException ex)
                     {
-                        // поток обрывается на sync-flush без финального блока DEFLATE — это конец сообщения
-                        break;
+                        throw new WebSocketException("XT WebSocket: permessage-deflate inflate failed. " + ex.Message, ex);
                     }
 
                     if (read <= 0)
