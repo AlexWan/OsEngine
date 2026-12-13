@@ -2138,7 +2138,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
                                 }
                                 default:
                                 {
-                                    // BUG-0422: unknown frames (subscribe ack id=2/3/5, control pings) drop
+                                    // BUG-0422: unknown frames (subscribe ack id=2/3/4/5, control pings) drop
                                     // silently, as before: routing them to Error would log 12-24 false
                                     // errors per hour of normal re-logon life (review-20261115-018 p.6)
                                     break;
