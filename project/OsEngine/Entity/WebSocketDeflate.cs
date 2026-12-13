@@ -114,7 +114,13 @@ namespace OsEngine.Entity.WebSocketOsEngine
 
                 lock (_stateLocker)
                 {
+                    // Only transport close wakes a reader parked in a blocking read. Cancellation alone does not.
+                    // Dispose under _stateLocker can stall up to _writeTimeoutMs when a writer is blocked in SendFrame.
                     CancelCtsLocked();
+                    CloseTransportLocked();
+                    _receiveTask = null;
+                    _keepAliveTask = null;
+                    ReadyState = WebSocketState.Closed;
                     _cts = new CancellationTokenSource();
                 }
 
@@ -164,7 +170,8 @@ namespace OsEngine.Entity.WebSocketOsEngine
 #pragma warning restore CS4014 // Because this call is not awaited, execution of the current method continues before the call is completed
         }
 
-        private async Task<Stream> OpenTransportAsync(Uri uri, CancellationToken token)
+        /// <summary>Opens the raw transport. Protected so a test subclass can inject a scripted stream without real TLS.</summary>
+        protected virtual async Task<Stream> OpenTransportAsync(Uri uri, CancellationToken token)
         {
             int targetPort = uri.Port > 0 ? uri.Port : 443;
 
@@ -509,6 +516,12 @@ namespace OsEngine.Entity.WebSocketOsEngine
                 {
                     ReceivedFrame frame = await ReadFrameAsync(stream, token);
 
+                    // A cancelled generation stays mute: no state update, no pong, no delivery
+                    if (token.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
                     Interlocked.Exchange(ref _lastIncomingTicks, DateTime.UtcNow.Ticks);
 
                     if (frame.Opcode == _opcodePing)
@@ -525,6 +538,11 @@ namespace OsEngine.Entity.WebSocketOsEngine
 
                     if (frame.Opcode == _opcodeClose)
                     {
+                        if (token.IsCancellationRequested)
+                        {
+                            return;
+                        }
+
                         int code = frame.Payload.Length >= 2 ? (frame.Payload[0] << 8) | frame.Payload[1] : 0;
                         string reason = frame.Payload.Length > 2 ? Encoding.UTF8.GetString(frame.Payload, 2, frame.Payload.Length - 2) : "";
 
@@ -610,12 +628,18 @@ namespace OsEngine.Entity.WebSocketOsEngine
             }
             catch (Exception ex)
             {
-                ReadyState = WebSocketState.Closed;
-                RaiseError(ex);
+                if (token.IsCancellationRequested == false)
+                {
+                    ReadyState = WebSocketState.Closed;
+                    RaiseError(ex);
+                }
             }
             finally
             {
-                ReadyState = WebSocketState.Closed;
+                if (token.IsCancellationRequested == false)
+                {
+                    ReadyState = WebSocketState.Closed;
+                }
 
                 if (message != null)
                 {
@@ -858,6 +882,12 @@ namespace OsEngine.Entity.WebSocketOsEngine
             }
             catch (Exception ex)
             {
+                // A cancelled generation must not close the newer transport or raise events
+                if (token.IsCancellationRequested)
+                {
+                    return;
+                }
+
                 // Мёртвый пир извне невидим: только закрытие транспорта разбудит читателя в ReceiveLoopAsync
                 ReadyState = WebSocketState.Closed;
                 CloseTransport();
@@ -1028,6 +1058,14 @@ namespace OsEngine.Entity.WebSocketOsEngine
         }
 
         private void CloseTransport()
+        {
+            lock (_stateLocker)
+            {
+                CloseTransportLocked();
+            }
+        }
+
+        private void CloseTransportLocked()
         {
             Stream stream = _stream;
             _stream = null;
