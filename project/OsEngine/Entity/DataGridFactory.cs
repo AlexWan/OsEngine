@@ -104,10 +104,27 @@ namespace OsEngine.Entity
             {
                 bool headerAutoSize =
                     ColumnHeadersHeightSizeMode == DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+                bool demoted = false;
                 if (headerAutoSize)
                 {
                     // The throw gate checks mode == AutoSize; demote closes it for the base call.
-                    ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.EnableResizing;
+                    try
+                    {
+                        ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.EnableResizing;
+                        demoted = true;
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // The mode field flips before layout runs; reverting keeps proven-clean base behavior.
+                        try
+                        {
+                            ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+                        }
+                        catch (InvalidOperationException)
+                        {
+                            // The field holds AutoSize already; this throw is the same fill gate.
+                        }
+                    }
                 }
                 try
                 {
@@ -115,10 +132,16 @@ namespace OsEngine.Entity
                 }
                 finally
                 {
-                    // The setter recomputes the height with invalid=false and cannot reenter the fill pass.
-                    if (headerAutoSize)
+                    if (demoted)
                     {
-                        ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+                        // A throw here would mask the base outcome, so it is swallowed like the revert above.
+                        try
+                        {
+                            ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+                        }
+                        catch (InvalidOperationException)
+                        {
+                        }
                     }
                 }
             }
