@@ -787,7 +787,7 @@ namespace OsEngine.Entity.WebSocketOsEngine
                 return new byte[0];
             }
 
-            // RFC 7692 7.2.1: compressed messages end with sync flush, so the tail is 00 00 FF FF
+            // XT wire carries the sync-flush marker (live-verified); RFC 7692 7.2.1 step 3 strips it, so canonical stripped payloads are rejected fail-closed
             if (length < 4
                 || payload[length - 4] != 0x00
                 || payload[length - 3] != 0x00
