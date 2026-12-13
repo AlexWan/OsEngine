@@ -189,7 +189,9 @@ namespace OsEngine.Entity.WebSocketOsEngine
 
             try
             {
-                await tcp.ConnectAsync(connectHost, connectPort).WaitAsync(token);
+                Task connectTask = tcp.ConnectAsync(connectHost, connectPort);
+                _ = connectTask.ContinueWith(ObserveAbandonedTask, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                await connectTask.WaitAsync(token);
 
                 Stream stream = tcp.GetStream();
 
@@ -208,7 +210,9 @@ namespace OsEngine.Entity.WebSocketOsEngine
                 options.TargetHost = _targetHost;
                 options.EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13;
 
-                await ssl.AuthenticateAsClientAsync(options).WaitAsync(token);
+                Task authTask = ssl.AuthenticateAsClientAsync(options);
+                _ = authTask.ContinueWith(ObserveAbandonedTask, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                await authTask.WaitAsync(token);
 
                 return ssl;
             }
@@ -1095,6 +1099,12 @@ namespace OsEngine.Entity.WebSocketOsEngine
             {
                 OnError(this, eventArgs);
             }
+        }
+
+        // A late handshake fault after WaitAsync cancellation stays unobserved without this continuation.
+        private static void ObserveAbandonedTask(Task abandoned)
+        {
+            abandoned.Exception?.GetType();
         }
 
         public event Action<object, EventArgs> OnOpen;
