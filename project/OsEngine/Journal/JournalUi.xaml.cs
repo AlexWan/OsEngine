@@ -951,8 +951,7 @@ namespace OsEngine.Journal
             try
             {
                 _chartEquity = new Chart();
-                HostEquity.Child = _chartEquity;
-                HostEquity.Child.Show();
+                ChartHostSafety.Attach(HostEquity, _chartEquity);
 
                 _chartEquity.Series.Clear();
                 _chartEquity.ChartAreas.Clear();
@@ -1691,8 +1690,7 @@ namespace OsEngine.Journal
             try
             {
                 _chartVolume = new Chart();
-                HostVolume.Child = _chartVolume;
-                HostVolume.Child.Show();
+                ChartHostSafety.Attach(HostVolume, _chartVolume);
 
                 _chartVolume.BackColor = Themes.ThemeManager.GetColorWinForms("JournalChartBackColor");
                 _chartVolume.Click += _chartVolume_Click;
@@ -2175,8 +2173,7 @@ namespace OsEngine.Journal
             try
             {
                 _chartDd = new Chart();
-                HostDrawdown.Child = _chartDd;
-                HostDrawdown.Child.Show();
+                ChartHostSafety.Attach(HostDrawdown, _chartDd);
 
                 _chartDd.Series.Clear();
                 _chartDd.ChartAreas.Clear();

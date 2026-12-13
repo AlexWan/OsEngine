@@ -983,8 +983,7 @@ namespace OsEngine.Market.Servers.Tester
             }
 
             _chartReport = new Chart();
-            HostPortfolio.Child = _chartReport;
-            HostPortfolio.Child.Show();
+            ChartHostSafety.Attach(HostPortfolio, _chartReport);
 
             _chartReport.Series.Clear();
             _chartReport.ChartAreas.Clear();

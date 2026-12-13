@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using OsEngine.Charts;
 using OsEngine.Entity;
 using OsEngine.Journal.Internal;
 using OsEngine.Language;
@@ -126,7 +127,7 @@ namespace OsEngine.OsCapitalAllocation
         {
             _chartEquity = new Chart();
             _chartEquity.Click += _chartEquity_Click;
-            HostEquity.Child = _chartEquity;
+            ChartHostSafety.Attach(HostEquity, _chartEquity);
         }
 
         private void PaintEquity()

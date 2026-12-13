@@ -4333,9 +4333,7 @@ namespace OsEngine.OsOptimizer
             _chartSeriesResult.Series.Clear();
             _chartSeriesResult.Series.Add(series);
 
-            WindowsFormsHostResultsChart.Child = _chartSeriesResult;
-
-            _chartSeriesResult.SuppressExceptions = true;
+            ChartHostSafety.Attach(WindowsFormsHostResultsChart, _chartSeriesResult);
             _chartSeriesResult.Click += _chartSeriesResult_Click;
         }
 
