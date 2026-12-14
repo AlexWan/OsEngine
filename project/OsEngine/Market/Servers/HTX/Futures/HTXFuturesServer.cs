@@ -137,7 +137,7 @@ namespace OsEngine.Market.Servers.HTX.Futures
             try
             {
                 UnsubscribeFromAllWebSockets();
-                DeleteWebscoektConnection();
+                DeleteWebSocketConnection();
             }
             catch (Exception exception)
             {
@@ -706,6 +706,8 @@ namespace OsEngine.Market.Servers.HTX.Futures
 
         private void CreatePublicWebSocketConnect()
         {
+            WebSocket newSocket = null;
+
             try
             {
                 if (_FIFOListWebSocketPublicMessage == null)
@@ -713,12 +715,20 @@ namespace OsEngine.Market.Servers.HTX.Futures
                     _FIFOListWebSocketPublicMessage = new ConcurrentQueue<string>();
                 }
 
-                _webSocketPublic.Add(CreateNewPublicSocket());
+                newSocket = CreateNewPublicSocket();
             }
             catch (Exception ex)
             {
                 SendLogMessage($"{ex.Message} {ex.StackTrace}", LogMessageType.Error);
             }
+
+            // The local catch swallows factory failure. The throw outside it rejects the session.
+            if (newSocket == null)
+            {
+                throw new InvalidOperationException("HTXFutures public socket creation failed.");
+            }
+
+            _webSocketPublic.Add(newSocket);
         }
 
         private WebSocket CreateNewPublicSocket()
@@ -777,7 +787,7 @@ namespace OsEngine.Market.Servers.HTX.Futures
             }
         }
 
-        private void DeleteWebscoektConnection()
+        private void DeleteWebSocketConnection()
         {
             if (_webSocketPublic != null)
             {
@@ -786,6 +796,12 @@ namespace OsEngine.Market.Servers.HTX.Futures
                     for (int i = 0; i < _webSocketPublic.Count; i++)
                     {
                         WebSocket webSocketPublic = _webSocketPublic[i];
+
+                        // A null must not abort unsubscribe of the remaining sockets.
+                        if (webSocketPublic == null)
+                        {
+                            continue;
+                        }
 
                         webSocketPublic.OnOpen -= webSocketPublic_OnOpen;
                         webSocketPublic.OnClose -= webSocketPublic_OnClose;
@@ -1184,22 +1200,29 @@ namespace OsEngine.Market.Servers.HTX.Futures
                 // creating a new socket
                 WebSocket newSocket = CreateNewPublicSocket();
 
-                DateTime timeEnd = DateTime.Now.AddSeconds(10);
-
-                while (newSocket.ReadyState != WebSocketState.Open)
+                if (newSocket == null)
                 {
-                    Thread.Sleep(1000);
-
-                    if (timeEnd < DateTime.Now)
-                    {
-                        break;
-                    }
+                    SendLogMessage($"{this.GetType().Name} Public socket creation failed during subscription split. Rotation aborted.", LogMessageType.Error);
                 }
-
-                if (newSocket.ReadyState == WebSocketState.Open)
+                else
                 {
-                    _webSocketPublic.Add(newSocket);
-                    webSocketPublic = newSocket;
+                    DateTime timeEnd = DateTime.Now.AddSeconds(10);
+
+                    while (newSocket.ReadyState != WebSocketState.Open)
+                    {
+                        Thread.Sleep(1000);
+
+                        if (timeEnd < DateTime.Now)
+                        {
+                            break;
+                        }
+                    }
+
+                    if (newSocket.ReadyState == WebSocketState.Open)
+                    {
+                        _webSocketPublic.Add(newSocket);
+                        webSocketPublic = newSocket;
+                    }
                 }
             }
 
