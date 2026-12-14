@@ -8,6 +8,10 @@ namespace OsEngine.Market.Servers.XT.XTFutures.Entity
         public string topic { get; set; }
         public string @event { get; set; }
         public T data { get; set; }
+        public string id { get; set; }
+        // code is nullable to tell a real code 0 from an absent field in the ack reply.
+        public int? code { get; set; }
+        public string msg { get; set; }
     }
 
     public class XTFuturesPublicTrade
