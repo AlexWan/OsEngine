@@ -1007,8 +1007,20 @@ namespace OsEngine.Market.Servers.BCS
             }
         }
 
+        // Not an IServerRealization member: hosts and tests stop a running connector through this entry point
+        public void StopServer()
+        {
+            // an explicit stop ends in-flight directory pauses and socket reconnects
+            _directoryLoadStopRequested = true;
+            _privateSocketReconnectAllowed = false;
+            _marketDataReconnectAllowed = false;
+            ForceDisconnect();
+        }
+
         public void Dispose()
         {
+            _directoryLoadStopRequested = true;
+
             // сначала запрещаем бесшовный реконнект: Closed-события закрываемых ниже сокетов
             // не должны запускать пересоздание
             _privateSocketReconnectAllowed = false;
@@ -1179,6 +1191,15 @@ namespace OsEngine.Market.Servers.BCS
             if (_securities.Count > 0)
                 _securities.Clear();
 
+            // one directory load owns its stop state and its time budget
+            _directoryLoadStopRequested = false;
+            _directoryDeadlineHit = false;
+            _directoryFailureSignalled = false;
+            _directoryStartedCalls = 0;
+            _directoryFailedCalls = 0;
+            _directoryDeadlineActive = true;
+            _directoryOverallWatch.Restart();
+
             _useStock = ((ServerParameterBool)ServerParameters[1]).Value;
             _useFutures = ((ServerParameterBool)ServerParameters[2]).Value;
             _useCurrency = ((ServerParameterBool)ServerParameters[3]).Value;
@@ -1187,52 +1208,61 @@ namespace OsEngine.Market.Servers.BCS
             _useOptions = ((ServerParameterBool)ServerParameters[6]).Value;
             _useOther = ((ServerParameterBool)ServerParameters[7]).Value;
 
-            if (_useStock)
+            if (_useStock && !SecuritiesDirectoryHalted)
             {
+                _directoryStartedCalls++;
                 List<BcsSecurity> securities = GetSecuritiesByType("STOCK");
 
                 if (securities != null && securities.Count > 0)
                     UpdateSecuritiesFromServer(securities);
             }
 
-            if (_useCurrency)
+            if (_useCurrency && !SecuritiesDirectoryHalted)
             {
+                _directoryStartedCalls++;
                 List<BcsSecurity> securities = GetSecuritiesByType("CURRENCY");
 
                 if (securities != null && securities.Count > 0)
                     UpdateSecuritiesFromServer(securities);
             }
 
-            if (_useFutures)
+            if (_useFutures && !SecuritiesDirectoryHalted)
             {
+                _directoryStartedCalls++;
                 List<BcsSecurity> securities = GetSecuritiesByType("FUTURES");
 
                 if (securities != null && securities.Count > 0)
                     UpdateSecuritiesFromServer(securities);
             }
 
-            if (_useBonds)
+            if (_useBonds && !SecuritiesDirectoryHalted)
             {
+                _directoryStartedCalls++;
                 List<BcsSecurity> securities = GetSecuritiesByType("BONDS");
 
                 if (securities != null && securities.Count > 0)
                     UpdateSecuritiesFromServer(securities);
             }
 
-            if (_useFunds)
+            if (_useFunds && !SecuritiesDirectoryHalted)
             {
+                _directoryStartedCalls++;
                 List<BcsSecurity> securities = GetSecuritiesByType("MUTUAL_FUNDS");
 
                 if (securities != null && securities.Count > 0)
                     UpdateSecuritiesFromServer(securities);
 
-                securities = GetSecuritiesByType("ETF");
+                if (!SecuritiesDirectoryHalted)
+                {
+                    _directoryStartedCalls++;
+                    securities = GetSecuritiesByType("ETF");
 
-                if (securities != null && securities.Count > 0)
-                    UpdateSecuritiesFromServer(securities);
+                    if (securities != null && securities.Count > 0)
+                        UpdateSecuritiesFromServer(securities);
+                }
             }
 
-            if (_useOptions)
+            if (_useOptions && !SecuritiesDirectoryHalted)
             {
                 string[] baseAssetsForOptions = new string[] {"VTBR", "SBER", "T", "GAZP", "LKOH", "NVTK", "AFLT", "PLZL", "GMKN", "YNDX", "PIKK", "SMLT", "SNGSP",
                     "CHMF", "NLMK", "SVCB", "ROSN", "AFKS", "VKCO", "MTLR", "TATN", "MGNT", "ALRS", "MAGN", "MOEX", "SBERP", "SNGS", "MTSS", "RTKM", "IRAO",
@@ -1240,6 +1270,12 @@ namespace OsEngine.Market.Servers.BCS
 
                 for (int i = 0; i < baseAssetsForOptions.Length; i++)
                 {
+                    if (SecuritiesDirectoryHalted)
+                    {
+                        break;
+                    }
+
+                    _directoryStartedCalls++;
                     List<BcsSecurity> securities = GetSecuritiesByType("OPTIONS", baseAssetsForOptions[i]);
 
                     if (securities != null && securities.Count > 0)
@@ -1247,17 +1283,37 @@ namespace OsEngine.Market.Servers.BCS
                 }
             }
 
-            if (_useOther)
+            if (_useOther && !SecuritiesDirectoryHalted)
             {
+                _directoryStartedCalls++;
                 List<BcsSecurity> securities = GetSecuritiesByType("INDICES");
 
                 if (securities != null && securities.Count > 0)
                     UpdateSecuritiesFromServer(securities);
 
-                securities = GetSecuritiesByType("GOODS");
+                if (!SecuritiesDirectoryHalted)
+                {
+                    _directoryStartedCalls++;
+                    securities = GetSecuritiesByType("GOODS");
 
-                if (securities != null && securities.Count > 0)
-                    UpdateSecuritiesFromServer(securities);
+                    if (securities != null && securities.Count > 0)
+                        UpdateSecuritiesFromServer(securities);
+                }
+            }
+
+            _directoryDeadlineActive = false;
+
+            if (_directoryFailedCalls > 0)
+            {
+                string deadlineNote = _directoryDeadlineHit ? $"overall directory deadline {SecuritiesDirectoryDeadlineSec}s exceeded, " : "";
+
+                SendLogMessage($"BCS securities directory summary: {deadlineNote}loaded {_securities.Count} securities, {_directoryFailedCalls} of {_directoryStartedCalls} started calls failed.", LogMessageType.Error);
+
+                // a deliberate stop is not a directory failure: mirror of the per-call gate
+                if (_securities.Count == 0 && !SecuritiesDirectoryStopRequested)
+                {
+                    SignalDirectoryNotLoaded($"{_directoryFailedCalls} of {_directoryStartedCalls} started calls failed.");
+                }
             }
 
             if (_securities.Count > 0)
@@ -1288,23 +1344,93 @@ namespace OsEngine.Market.Servers.BCS
             // а 5 ошибок обнуляли ВЕСЬ скачанный класс бумаг
             int failCount = 0;
 
-            do
+            int attempt = 0;
+            bool replaced429 = false;
+            bool callFailed = false;
+            string lastFailure = "none";
+            string path = apiEndpoint;
+            System.Diagnostics.Stopwatch callWatch = System.Diagnostics.Stopwatch.StartNew();
+
+            while (true)
             {
+                if (attempt > 0)
+                {
+                    if (SecuritiesDirectoryStopRequested)
+                    {
+                        lastFailure = "directory load stopped during backoff";
+                        callFailed = true;
+                        break;
+                    }
+
+                    if (SecuritiesDirectoryDeadlineExceeded())
+                    {
+                        lastFailure = $"overall directory deadline {SecuritiesDirectoryDeadlineSec}s exceeded";
+                        callFailed = true;
+                        break;
+                    }
+
+                    if (callWatch.Elapsed.TotalSeconds > SecuritiesCallDeadlineSec)
+                    {
+                        lastFailure = $"call deadline {SecuritiesCallDeadlineSec}s exceeded";
+                        callFailed = true;
+
+                        SendLogMessage($"Securities request deadline for {type}: {lastFailure}. Path: {path}. Downloaded: {securitiesResp.Count} securities", LogMessageType.Error);
+                        break;
+                    }
+                }
+
                 page++;
 
-                string path = baseAsset == null ? apiEndpoint + type + "&" + size + "&" + "page=" + page : apiEndpoint + type + "&" + size + "&" + "page=" + page + "&" + "baseAssetTicker=" + baseAsset;
+                path = baseAsset == null ? apiEndpoint + type + "&" + size + "&" + "page=" + page : apiEndpoint + type + "&" + size + "&" + "page=" + page + "&" + "baseAssetTicker=" + baseAsset;
+
+                attempt++;
 
                 _rateGateSecurity.WaitToProceed();
 
                 HttpResponseMessage response = CreateHttpRequestAsync(path, HttpMethod.Get, null).Result;
 
+                if (response == null)
+                {
+                    failCount++;
+                    callFailed = true;
+
+                    // layer 1 already logged the cause: timeout, transport error, or failed 401 refresh followed by ForceDisconnect
+                    lastFailure = "null response from transport layer (timeout or request error)";
+
+                    SendLogMessage($"Securities request error. Status: {lastFailure}. Path: {path}. Try: {failCount} downloading {type}", LogMessageType.Error);
+
+                    if (SecuritiesDirectoryStopRequested)
+                    {
+                        break;
+                    }
+
+                    if (failCount >= 5)
+                    {
+                        break;
+                    }
+
+                    if (!SleepSecuritiesBackoff(NextTransientBackoff(failCount, 0)))
+                    {
+                        break;
+                    }
+
+                    page--;
+
+                    continue;
+                }
+
                 if (response.StatusCode == HttpStatusCode.OK)
                 {
                     failCount = 0;
+                    // page success overwrites prior failures: accounting and signals follow the call outcome
+                    callFailed = false;
+                    replaced429 = false;
+
+                    string responseMsg = "";
 
                     try
                     {
-                        string responseMsg = response.Content.ReadAsStringAsync().Result;
+                        responseMsg = response.Content.ReadAsStringAsync().Result;
                         bcsSec = JsonConvert.DeserializeAnonymousType(responseMsg, new List<BcsSecurity>());
 
                         if (bcsSec != null && bcsSec.Count > 0)
@@ -1313,39 +1439,198 @@ namespace OsEngine.Market.Servers.BCS
                         }
                         else
                         {
-                            return securitiesResp;
+                            break;
                         }
                     }
                     catch (Exception ex)
                     {
-                        SendLogMessage($"Error parsing securities: {ex}", LogMessageType.Error);
-                        return securitiesResp;
+                        // the body is the server reason for a corrupt payload: one line, bounded
+                        callFailed = true;
+                        lastFailure = "response body could not be parsed";
+                        SendLogMessage($"Error parsing securities for {type}. Path: {path}. {ex.Message}. Body: '{OneLineBody(responseMsg, 200)}'", LogMessageType.Error);
+                        break;
                     }
                 }
                 else
                 {
                     failCount++;
+                    callFailed = true;
 
-                    string errorMsg = response.Content.ReadAsStringAsync().Result;
+                    int code = (int)response.StatusCode;
 
-                    SendLogMessage($"Securities request error. Status: {response.StatusCode}-{response.ReasonPhrase}\n" +
-                        $"Msg: {errorMsg}\n" +
-                        $"Try: {failCount} downloading securities {type}", LogMessageType.Error);
+                    string errorBody = OneLineBody(response.Content.ReadAsStringAsync().Result);
+                    double retryAfterSec = RetryAfterSeconds(response);
+
+                    lastFailure = $"HTTP {code} {response.ReasonPhrase}";
+
+                    SendLogMessage($"Securities request error. Status: {code} {response.ReasonPhrase}. Path: {path}. Msg: '{errorBody}'. " +
+                        $"Retry-After: {(retryAfterSec > 0 ? retryAfterSec.ToString("F0") : "none")}. Try: {failCount} downloading {type}", LogMessageType.Error);
+
+                    bool terminal;
+                    TimeSpan backoff;
+
+                    if (code == 429)
+                    {
+                        // directory policy: an escaped 429 gets one page re-place; a header pause wins over the ladder
+                        terminal = replaced429;
+                        replaced429 = true;
+                        backoff = retryAfterSec > 0 ? TimeSpan.FromSeconds(retryAfterSec) : NextTransientBackoff(3, 0.2);
+                    }
+                    else if (code == 408 || code >= 500)
+                    {
+                        terminal = false;
+                        backoff = retryAfterSec > 0 ? TimeSpan.FromSeconds(retryAfterSec) : NextTransientBackoff(failCount, 0.2);
+                    }
+                    else
+                    {
+                        // 400/401/403/404 are request-level outcomes: neither paging nor pauses change them
+                        terminal = true;
+                        backoff = TimeSpan.Zero;
+                    }
+
+                    if (terminal || failCount >= 5)
+                    {
+                        break;
+                    }
+
+                    if (!SleepSecuritiesBackoff(backoff))
+                    {
+                        break;
+                    }
 
                     page--;
 
                     continue;
                 }
 
-            } while ((bcsSec.Count == 100 || failCount > 0) && failCount < 5);
+                if (bcsSec.Count != 100)
+                {
+                    break;
+                }
+            }
 
-            if (failCount >= 5)
+            if (callFailed)
             {
-                // класс не теряем: возвращаем всё, что успели скачать
-                SendLogMessage($"There are too many attempts to download securities {type} type. Возвращаю частичный список: {securitiesResp.Count} бумаг.", LogMessageType.Error);
+                _directoryFailedCalls++;
+
+                if (failCount >= 5)
+                {
+                    // keep what downloaded: a partial class beats losing it all
+                    SendLogMessage($"There are too many attempts to download securities {type} type. Last: {lastFailure}. Возвращаю частичный список: {securitiesResp.Count} бумаг.", LogMessageType.Error);
+                }
+
+                // signal only for a call that failed empty while the directory itself holds nothing
+                if (securitiesResp.Count == 0 && _securities.Count == 0 && !SecuritiesDirectoryStopRequested)
+                {
+                    SignalDirectoryNotLoaded($"Type {type}: {lastFailure}. Failures: {failCount}, downloaded before cut: {securitiesResp.Count} securities.");
+                }
             }
 
             return securitiesResp;
+        }
+
+        private const int SecuritiesCallDeadlineSec = 45;
+        private const int SecuritiesDirectoryDeadlineSec = 300;
+        private const int SecuritiesErrorBodyCap = 2000;
+
+        // an explicit stop (StopServer/Dispose/ForceDisconnect) ends directory pauses: retrying a dead session can only fail again
+        // dead session only: Dispose, StopServer, token refresh refusal, NOT-loaded signal; never socket rotation
+        private volatile bool _directoryLoadStopRequested;
+        private bool _directoryDeadlineActive;
+        private bool _directoryDeadlineHit;
+        private bool _directoryFailureSignalled;
+        private int _directoryStartedCalls;
+        private int _directoryFailedCalls;
+        private readonly System.Diagnostics.Stopwatch _directoryOverallWatch = new System.Diagnostics.Stopwatch();
+
+        private bool SecuritiesDirectoryStopRequested => _directoryLoadStopRequested || IsCompletelyDeleted;
+
+        // after a NOT-loaded signal or the overall deadline no further call may start
+        private bool SecuritiesDirectoryHalted => SecuritiesDirectoryStopRequested || _directoryDeadlineHit || SecuritiesDirectoryDeadlineExceeded();
+
+        private bool SecuritiesDirectoryDeadlineExceeded()
+        {
+            if (_directoryDeadlineActive && _directoryOverallWatch.Elapsed.TotalSeconds > SecuritiesDirectoryDeadlineSec)
+            {
+                _directoryDeadlineHit = true;
+                return true;
+            }
+
+            return false;
+        }
+
+        private static TimeSpan NextTransientBackoff(int failCount, double jitterFraction)
+        {
+            double seconds = Math.Min(Math.Pow(2, failCount - 1), 15) * (1 + Random.Shared.NextDouble() * jitterFraction);
+            return TimeSpan.FromSeconds(seconds);
+        }
+
+        // HTTP-date Retry-After is not honoured: only delta-seconds may extend a pause
+        private static double RetryAfterSeconds(HttpResponseMessage response)
+        {
+            TimeSpan? delta = response.Headers.RetryAfter?.Delta;
+
+            if (delta == null || delta.Value.TotalSeconds <= 0)
+            {
+                return 0;
+            }
+
+            return Math.Min(delta.Value.TotalSeconds, 30);
+        }
+
+        private static string OneLineBody(string body, int cap = SecuritiesErrorBodyCap)
+        {
+            if (string.IsNullOrEmpty(body))
+            {
+                return "";
+            }
+
+            if (body.Length > cap)
+            {
+                body = body.Substring(0, cap);
+            }
+
+            return body.Replace("\r", " ").Replace("\n", " ");
+        }
+
+        // the layer-2 pause is chunked so StopServer/Dispose/ForceDisconnect and the overall deadline cut it short
+        private bool SleepSecuritiesBackoff(TimeSpan backoff)
+        {
+            DateTime until = DateTime.UtcNow.Add(backoff);
+
+            while (true)
+            {
+                if (SecuritiesDirectoryStopRequested || SecuritiesDirectoryDeadlineExceeded())
+                {
+                    return false;
+                }
+
+                TimeSpan remain = until - DateTime.UtcNow;
+
+                if (remain <= TimeSpan.Zero)
+                {
+                    return true;
+                }
+
+                Thread.Sleep(remain.TotalMilliseconds > 500 ? 500 : (int)remain.TotalMilliseconds + 1);
+            }
+        }
+
+        private void SignalDirectoryNotLoaded(string detail)
+        {
+            if (_directoryFailureSignalled)
+            {
+                return;
+            }
+
+            _directoryFailureSignalled = true;
+
+            SendLogMessage($"BCS: securities directory NOT loaded. {detail}", LogMessageType.Error);
+
+            // terminal failure must be visible even when status already sits at Disconnect (e.g. WS watchdog raced ahead)
+            _directoryLoadStopRequested = true;
+            ServerStatus = ServerConnectStatus.Disconnect;
+            DisconnectEvent?.Invoke();
         }
 
         private void UpdateSecuritiesFromServer(List<BcsSecurity> securities)
@@ -5146,6 +5431,7 @@ namespace OsEngine.Market.Servers.BCS
 
                                 if (refreshed == false)
                                 {
+                                    _directoryLoadStopRequested = true;
                                     SendLogMessage("BCS: 401 и перевыпуск токена не удался. Переподключение коннектора.", LogMessageType.Error);
                                     ForceDisconnect();
                                     return null;
@@ -5154,7 +5440,8 @@ namespace OsEngine.Market.Servers.BCS
                                 continue;
                             }
 
-                            if (response.StatusCode == HttpStatusCode.TooManyRequests && i < maxRetries - 1)
+                            // directory 429 + Retry-After belongs to the caller policy; money endpoints keep internal retries
+                            if (response.StatusCode == HttpStatusCode.TooManyRequests && i < maxRetries - 1 && (response.Headers.RetryAfter == null || !path.Contains("/instruments/")))
                             {
                                 int delayMs = 1000 * (1 << i);
 
