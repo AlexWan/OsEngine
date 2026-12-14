@@ -289,7 +289,7 @@ namespace OsEngine.Market.Servers.Alor
             if (_useOptions)
             {
                 Thread.Sleep(SecListPauseMs);
-                apiEndpoint = $"/md/v2/Securities/MOEX?format=Simple&market=SPBX&includeOld=false";
+                apiEndpoint = $"/md/v2/Securities/SPBX?format=Simple&market=SPBX&includeOld=false";
                 UpdateSec(apiEndpoint);
             }
 
