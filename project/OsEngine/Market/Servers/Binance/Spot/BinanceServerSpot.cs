@@ -1789,7 +1789,10 @@ namespace OsEngine.Market.Servers.Binance.Spot
                     {
                         _timeStart = DateTime.Now;
 
-                        CreateAuthMessageWebSocektSpot();
+                        if (!ShouldSkipSpotKeepaliveSubscribe())
+                        {
+                            CreateAuthMessageWebSocektSpot();
+                        }
 
                         if (_notMargineAccount == false)
                         {
@@ -1803,6 +1806,12 @@ namespace OsEngine.Market.Servers.Binance.Spot
                     Thread.Sleep(5000);
                 }
             }
+        }
+
+        private bool ShouldSkipSpotKeepaliveSubscribe()
+        {
+            // Active HMAC re-subscribe is rejected with -2035. OnOpen sends the subscribe on reconnect
+            return DetectSecretKind(SecretKey) == 1;
         }
 
         #endregion
