@@ -80,6 +80,10 @@ namespace OsEngine.Market.Servers.Binance.Spot
         {
             _disposed = false;
 
+            // Migration state is re-evaluated per connection: the first listenToken call or logon outcome decides the path again
+            _marginUdsMigrated = false;
+            _marginMigratedWarned = false;
+
             _myProxy = proxy;
 
             ApiKey = ((ServerParameterString)ServerParameters[0]).Value;
@@ -204,6 +208,11 @@ namespace OsEngine.Market.Servers.Binance.Spot
         private bool _notMargineAccount;
 
         private int _marginListenKeyFailures;
+
+        // Binance -3086 is a permanent account state: REST listenKey never works on a migrated Margin UDS account. The flag routes margin auth to the WS-API logon path until reconnect
+        private volatile bool _marginUdsMigrated;
+
+        private bool _marginMigratedWarned;
 
         private bool _extendedMarketData;
 
@@ -1447,12 +1456,92 @@ namespace OsEngine.Market.Servers.Binance.Spot
                 string payload = $"apiKey={ApiKey}&timestamp={timestamp}";
                 string signature = SignEd25519(payload);
 
-                _spotSocketClient.SendAsync($"{{\"id\": \"1\",\"method\": \"session.logon\",\"params\": {{\"apiKey\": \"{ApiKey}\",\"signature\": \"{signature}\",\"timestamp\": {timestamp}}}}}");
+                _spotSocketClient.SendAsync(BuildSessionLogonFrame("1", ApiKey, timestamp, signature));
             }
             catch (Exception ex)
             {
                 SendLogMessage(ex.Message, LogMessageType.Error);
             }
+        }
+
+        private void CreateAuthMessageWebSocektMarginLogon()
+        {
+            try
+            {
+                string timestamp;
+                lock (_queryHttpLocker)
+                {
+                    timestamp = GetNonce();
+                }
+
+                string payload = $"apiKey={ApiKey}&timestamp={timestamp}";
+                string signature = SignEd25519(payload);
+
+                _marginSocketClient.SendAsync(BuildSessionLogonFrame("6", ApiKey, timestamp, signature));
+            }
+            catch (Exception ex)
+            {
+                SendLogMessage(ex.Message, LogMessageType.Error);
+            }
+        }
+
+        // Migrated Margin UDS: HMAC keys sign each subscribe.signature frame, other key types logon first (web-socket-api.md, mirrors the spot branch)
+        private void SendMarginMigratedSubscription()
+        {
+            int kind = DetectSecretKind(SecretKey);
+
+            if (!_marginMigratedWarned)
+            {
+                _marginMigratedWarned = true;
+
+                if (kind == 1)
+                {
+                    SendLogMessage("Binance: Margin User Data Stream migrated (-3086). Margin socket subscribes via WS-API userDataStream.subscribe.signature", LogMessageType.System);
+                }
+                else
+                {
+                    SendLogMessage("Binance: Margin User Data Stream migrated (-3086). Margin socket authenticates via WS-API session.logon and userDataStream.subscribe", LogMessageType.System);
+                }
+            }
+
+            if (kind == 1)
+            {
+                SendHmacMarginUserDataSubscribe();
+                return;
+            }
+
+            CreateAuthMessageWebSocektMarginLogon();
+        }
+
+        // Margin counterpart of SendHmacUserDataSubscribe: per-request signed subscribe on the margin socket, no session.logon
+        private void SendHmacMarginUserDataSubscribe()
+        {
+            try
+            {
+                string timestamp;
+                lock (_queryHttpLocker)
+                {
+                    timestamp = GetNonce();
+                }
+
+                if (_marginSocketClient == null)
+                {
+                    SendLogMessage("Binance Margin: user data subscribe skipped, margin socket is not open", LogMessageType.Connect);
+                    return;
+                }
+
+                _marginSocketClient.SendAsync(BuildHmacUserDataSubscribeFrame("5", ApiKey, timestamp, SecretKey, null));
+            }
+            catch (Exception ex)
+            {
+                SendLogMessage(ex.Message, LogMessageType.Error);
+            }
+        }
+
+        // Same signed logon frame on both private sockets: only the request id differs; callers compute the server-synced timestamp and signature
+        internal static string BuildSessionLogonFrame(string id, string apiKey, string timestamp, string signature)
+        {
+            return $"{{\"id\": \"{id}\",\"method\": \"session.logon\",\"params\": {{\"apiKey\": \"{apiKey}\",\"signature\": \"{signature}\",\"timestamp\": {timestamp}}}}}";
         }
 
         private void SendHmacUserDataSubscribe()
@@ -1471,7 +1560,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
                     return;
                 }
 
-                _spotSocketClient.SendAsync(BuildHmacUserDataSubscribeFrame(ApiKey, timestamp, SecretKey, null));
+                _spotSocketClient.SendAsync(BuildHmacUserDataSubscribeFrame("4", ApiKey, timestamp, SecretKey, null));
             }
             catch (Exception ex)
             {
@@ -1485,7 +1574,20 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
             try
             {
+                if (_marginUdsMigrated)
+                {
+                    SendMarginMigratedSubscription();
+                    return;
+                }
+
                 var res = CreateQuery(BinanceExchangeType.MarginExchange, Method.POST, "/sapi/v1/userListenToken", null, false);
+
+                if (_marginUdsMigrated)
+                {
+                    // CreateQuery silenced the migrated-account error and set the flag: subscribe over WS-API right away
+                    SendMarginMigratedSubscription();
+                    return;
+                }
 
                 if (string.IsNullOrEmpty(res))
                 {
@@ -1764,6 +1866,12 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
         #region 8 WebSocket check alive
 
+        // Active margin user-data re-subscribe is rejected with -2035; OnOpen re-subscribes after a reconnect
+        internal static bool ShouldSkipMarginKeepalive(bool migrated, int secretKind)
+        {
+            return migrated && secretKind == 1;
+        }
+
         private void KeepaliveUserDataStream()
         {
             DateTime _timeStart = DateTime.Now;
@@ -1794,7 +1902,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
                             CreateAuthMessageWebSocektSpot();
                         }
 
-                        if (_notMargineAccount == false)
+                        if (_notMargineAccount == false && !ShouldSkipMarginKeepalive(_marginUdsMigrated, DetectSecretKind(SecretKey)))
                         {
                             CreateAuthMessageWebSocektMargin();
                         }
@@ -2008,6 +2116,11 @@ namespace OsEngine.Market.Servers.Binance.Spot
                                     SubscribeToTheUserDataStream(mes);
                                     break;
                                 }
+                                case BinanceUserDataFrame.MarginLogonResponse:
+                                {
+                                    SubscribeMarginTheUserDataStream(mes);
+                                    break;
+                                }
                                 case BinanceUserDataFrame.Error:
                                 {
                                     SendLogMessage($"ConverterUserData Error. {FormatWsApiError(mes)}", LogMessageType.Error);
@@ -2034,7 +2147,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
                                 }
                                 default:
                                 {
-                                    // BUG-0422: unknown frames (subscribe ack id=2/3, control pings) drop
+                                    // BUG-0422: unknown frames (subscribe ack id=2/3/4/5, control pings) drop
                                     // silently, as before: routing them to Error would log 12-24 false
                                     // errors per hour of normal re-logon life (review-20261115-018 p.6)
                                     break;
@@ -2054,6 +2167,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
         internal enum BinanceUserDataFrame
         {
             LogonResponse,
+            MarginLogonResponse,
             Error,
             ExecutionReport,
             OutboundAccountPosition,
@@ -2074,6 +2188,11 @@ namespace OsEngine.Market.Servers.Binance.Spot
             if (mes.Contains("\"id\":\"1\""))
             {
                 return BinanceUserDataFrame.LogonResponse;
+            }
+            // A logon reject carries a nested error.code: margin logon id=6 routing must precede the generic code branch
+            if (mes.Contains("\"id\":\"6\""))
+            {
+                return BinanceUserDataFrame.MarginLogonResponse;
             }
             if (mes.Contains("\"code\":"))
             {
@@ -2104,6 +2223,28 @@ namespace OsEngine.Market.Servers.Binance.Spot
                 {
                     // Пустой else молча гасил отказ logon (битый ключ/подпись) — сохраняем status и код биржи
                     SendLogMessage($"SubscribeToTheUserDataStream rejected. Status: {auth.status}. {FormatWsApiError(messsage)}", LogMessageType.Error);
+                }
+            }
+            catch (Exception error)
+            {
+                SendLogMessage(error.ToString(), LogMessageType.Error);
+            }
+        }
+
+        // Mirror of SubscribeToTheUserDataStream for the margin socket: its logon ack triggers the subscribe on that socket
+        private void SubscribeMarginTheUserDataStream(string messsage)
+        {
+            try
+            {
+                AuthenticationResponse auth = JsonConvert.DeserializeAnonymousType(messsage, new AuthenticationResponse());
+
+                if (auth.status == "200")
+                {
+                    _marginSocketClient.SendAsync($"{{\"id\": \"5\",\"method\": \"userDataStream.subscribe\"}}");
+                }
+                else
+                {
+                    SendLogMessage($"SubscribeMarginTheUserDataStream rejected. Status: {auth.status}. {FormatWsApiError(messsage)}", LogMessageType.Error);
                 }
             }
             catch (Exception error)
@@ -3493,6 +3634,12 @@ namespace OsEngine.Market.Servers.Binance.Spot
             }
             catch (Exception ex)
             {
+                if (endpoint == "/sapi/v1/userListenToken" && IsMarginUdsMigratedError(ex.ToString()))
+                {
+                    // A migrated account never gets a REST listenKey: keep the account state and return without the Error record
+                    _marginUdsMigrated = true;
+                    return null;
+                }
                 if (ex.ToString().Contains("This listenKey does not exist"))
                 {
                     // штатная потеря listenKey — не ошибка: молча null, как соседний гейт Unknown order sent
@@ -3508,6 +3655,17 @@ namespace OsEngine.Market.Servers.Binance.Spot
                 SendLogMessage(ex.ToString(), LogMessageType.Error);
                 return null;
             }
+        }
+
+        // -3086 and its wording state a permanent account migration, not a transient failure; callers gate this on the listenToken endpoint so every other endpoint keeps its Error record
+        internal static bool IsMarginUdsMigratedError(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return false;
+            }
+
+            return text.Contains("-3086") || text.Contains("has been migrated");
         }
 
         // Инвариант (bug-0432): поля синхронизации времени меняются только под lock(_queryHttpLocker) CreateQuery —
@@ -3727,14 +3885,13 @@ namespace OsEngine.Market.Servers.Binance.Spot
             return (query ?? "") + separator + "timestamp=" + timestamp + "&signature=" + signature;
         }
 
-        // SIGNED WS params are signed ad hoc over an alphabetical key=value payload (web-socket-api.md)
-        internal static string BuildHmacUserDataSubscribeFrame(string apiKey, string timestamp, string secretKey, string filter)
+        // SIGNED WS params are signed ad hoc over an alphabetical key=value payload (web-socket-api.md). Id is passed in: both private sockets share the frame format
+        internal static string BuildHmacUserDataSubscribeFrame(string id, string apiKey, string timestamp, string secretKey, string filter)
         {
             string signedPayload = "apiKey=" + apiKey + (string.IsNullOrEmpty(filter) ? "" : "&filter=" + filter) + "&timestamp=" + timestamp;
             string signature = SignHmacSha256(signedPayload, secretKey);
             string filterParam = string.IsNullOrEmpty(filter) ? "" : "\"filter\": \"" + filter + "\", ";
-            // Id 4 avoids logon, margin and subscribe ids 1-3
-            return "{\"id\": \"4\", \"method\": \"userDataStream.subscribe.signature\", \"params\": {\"apiKey\": \"" + apiKey + "\", " + filterParam + "\"timestamp\": " + timestamp + ", \"signature\": \"" + signature + "\"}}";
+            return "{\"id\": \"" + id + "\", \"method\": \"userDataStream.subscribe.signature\", \"params\": {\"apiKey\": \"" + apiKey + "\", " + filterParam + "\"timestamp\": " + timestamp + ", \"signature\": \"" + signature + "\"}}";
         }
 
         public string SignEd25519(string payload)
