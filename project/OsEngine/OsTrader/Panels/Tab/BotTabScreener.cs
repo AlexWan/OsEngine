@@ -2667,6 +2667,14 @@ namespace OsEngine.OsTrader.Panels.Tab
                     for (int i = 0; i < Tabs.Count; i++)
                     {
                         Aindicator newIndicator = IndicatorsFactory.CreateIndicatorByName(ind.Type, ind.Num + ind.Type + TabName, false);
+
+                        // Null means the script is missing or failed to compile. Break skips the record on every tab.
+                        if (newIndicator == null)
+                        {
+                            SendNewLogMessage("Error! Indicator '" + ind.Type + "' parameters not updated. Script not found or failed to compile. Indicator skipped on tab " + Tabs[i].TabName, LogMessageType.Error);
+                            break;
+                        }
+
                         newIndicator.CanDelete = ind.CanDelete;
 
                         try
@@ -2703,6 +2711,13 @@ namespace OsEngine.OsTrader.Panels.Tab
                         }
 
                         newIndicator = (Aindicator)Tabs[i].CreateCandleIndicator(newIndicator, ind.NameArea);
+
+                        // CreateCandleIndicator returns null when the chart master is not initialised on this tab.
+                        if (newIndicator == null)
+                        {
+                            continue;
+                        }
+
                         newIndicator.CanDelete = ind.CanDelete;
 
                         try
@@ -2774,6 +2789,14 @@ namespace OsEngine.OsTrader.Panels.Tab
             for (int i = 0; i < Tabs.Count; i++)
             {
                 Aindicator newIndicator = IndicatorsFactory.CreateIndicatorByName(ind.Type, ind.Num + ind.Type + TabName, false);
+
+                // CreateIndicatorByName returns null when the script is missing or fails to compile.
+                if (newIndicator == null)
+                {
+                    SendNewLogMessage("Error! Indicator '" + ind.Type + "' on tab " + Tabs[i].TabName + " was not created. Script not found or failed to compile. Indicator skipped", LogMessageType.Error);
+                    continue;
+                }
+
                 newIndicator.CanDelete = ind.CanDelete;
 
                 try
@@ -2968,7 +2991,21 @@ namespace OsEngine.OsTrader.Panels.Tab
             // создаём индикатор
 
             Aindicator newIndicator = IndicatorsFactory.CreateIndicatorByName(indFirst.GetType().Name, indFirst.Name, false);
+
+            // CreateCandleIndicator throws on a null argument. The factory already logged the failure.
+            if (newIndicator == null)
+            {
+                return;
+            }
+
             newIndicator = (Aindicator)tabsSecond.CreateCandleIndicator(newIndicator, indFirst.NameArea);
+
+            // CreateCandleIndicator returns null when the chart master is not initialised on this tab.
+            if (newIndicator == null)
+            {
+                return;
+            }
+
             newIndicator.Save();
 
 
