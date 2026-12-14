@@ -2257,11 +2257,6 @@ namespace OsEngine.Market.Servers.XT.XTFutures
 
                     string tradeKey = response.data.orderId + "_" + response.data.timestamp;
 
-                    if (!TryRegisterMyTradeKey(tradeKey))
-                    {
-                        return;
-                    }
-
                     MyTrade myTrade = new MyTrade();
 
                     myTrade.Time = TimeManager.GetDateTimeFromTimeStamp(Convert.ToInt64(response.data.timestamp));
@@ -2271,6 +2266,12 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                     myTrade.SecurityNameCode = response.data.symbol;
                     myTrade.Volume = response.data.quantity.ToDecimal() * GetVolume(myTrade.SecurityNameCode);
                     myTrade.Side = string.Equals(response.data.orderSide, "BUY", StringComparison.OrdinalIgnoreCase) ? Side.Buy : Side.Sell;
+
+                    // A failed mapping must not consume the key: the REST re-delivery of the same fill stays possible.
+                    if (!TryRegisterMyTradeKey(tradeKey))
+                    {
+                        return;
+                    }
 
                     MyTradeEvent?.Invoke(myTrade);
                 }
@@ -2980,12 +2981,6 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                                     continue;
                                 }
 
-                                if (!string.IsNullOrEmpty(data.orderId) && !string.IsNullOrEmpty(data.timestamp)
-                                    && !TryRegisterMyTradeKey(data.orderId + "_" + data.timestamp))
-                                {
-                                    continue;
-                                }
-
                                 MyTrade trade = new MyTrade();
 
                                 trade.NumberOrderParent = data.orderId;
@@ -2995,6 +2990,15 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                                 trade.Volume = data.quantity.ToDecimal() * GetVolume(trade.SecurityNameCode);
                                 trade.Time = TimeManager.GetDateTimeFromTimeStamp(Convert.ToInt64(data.timestamp));
                                 trade.Side = string.Equals(data.orderSide, "BUY", StringComparison.OrdinalIgnoreCase) ? Side.Buy : Side.Sell;
+
+                                if (!string.IsNullOrEmpty(data.orderId) && !string.IsNullOrEmpty(data.timestamp))
+                                {
+                                    string restTradeKey = data.orderId + "_" + data.timestamp;
+                                    if (!TryRegisterMyTradeKey(restTradeKey))
+                                    {
+                                        continue;
+                                    }
+                                }
 
                                 MyTradeEvent?.Invoke(trade);
                             }
