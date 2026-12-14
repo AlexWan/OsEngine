@@ -2468,7 +2468,7 @@ namespace OsEngine.Market.Servers.TInvest
 
         bool isTodayATradingDayForSecurity(Security security)
         {
-            if (security == null)
+            if (security == null || string.IsNullOrEmpty(security.Exchange))
                 return true;
 
             string exchangeToAskSchedule = security.Exchange.Split('_')[0];
@@ -2518,15 +2518,11 @@ namespace OsEngine.Market.Servers.TInvest
             if (thisDaySchedules == null)
                 return true;
 
-            TradingDay day = null;
-            for (int i = 0; i < thisDaySchedules.Exchanges.Count; i++)
-            {
-                if (thisDaySchedules.Exchanges[i].Exchange == exchangeToAskSchedule)
-                {
-                    day = thisDaySchedules.Exchanges[i].Days[0];
-                    break;
-                }
-            }
+            // Dealer cut: the venue calendar decides, root only. Scheme prefixes would re-admit dealer schedules.
+            TradingDay day = _filterOutDealerData
+                ? PickDayForSchedule(thisDaySchedules, mskDate,
+                    scheduleName => scheduleName.Equals(exchangeToAskSchedule, StringComparison.OrdinalIgnoreCase))
+                : SelectObTradingDay(thisDaySchedules, security.Exchange, mskDate);
 
             if (day != null)
                 return day.IsTradingDay;
