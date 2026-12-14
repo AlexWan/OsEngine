@@ -1055,7 +1055,8 @@ ContextMenuStrip menu)
                             if (labelSeries != null)
                             {
                                 _labelSeries.Remove(labelSeries);
-                                _chart.Series.Remove(labelSeries);
+                                // The stale-name window is independent of the label re-add gate; removal must stay deferred.
+                                RemoveSeriesOnNextPaint(labelSeries);
                             }
                         }
                     }
@@ -2965,6 +2966,14 @@ ContextMenuStrip menu)
                 return;
             }
 
+            List<Series> toRemove = new List<Series>();
+            HashSet<string> repaintedNames = new HashSet<string>();
+
+            for (int i = 0; stopLimitsSeries != null && i < stopLimitsSeries.Count; i++)
+            {
+                repaintedNames.Add(stopLimitsSeries[i].Name);
+            }
+
             for (int i = 0; _chart.Series != null && i < _chart.Series.Count; i++)
             {
                 // deleting old
@@ -2973,9 +2982,22 @@ ContextMenuStrip menu)
 
                 if (name == "StopLimit")
                 {
-                    ClearLabelOnY2(_chart.Series[i].Name + "Label", "Prime", _chart.Series[i].Color);
-                    _chart.Series.Remove(_chart.Series[i]);
-                    i--;
+                    toRemove.Add(_chart.Series[i]);
+                }
+            }
+
+            for (int i = 0; i < toRemove.Count; i++)
+            {
+                ClearLabelOnY2(toRemove[i].Name + "Label", "Prime", toRemove[i].Color);
+
+                // Series.Add throws on duplicates: repainted names swap in this call, gone names stay deferred.
+                if (repaintedNames.Contains(toRemove[i].Name))
+                {
+                    _chart.Series.Remove(toRemove[i]);
+                }
+                else
+                {
+                    RemoveSeriesOnNextPaint(toRemove[i]);
                 }
             }
 
@@ -3095,7 +3117,7 @@ ContextMenuStrip menu)
 
                     if (mySeries != null)
                     {
-                        _chart.Series.Remove(mySeries);
+                        RemoveSeriesOnNextPaint(mySeries);
                         ClearLabelOnY2(mySeries.Name + "Label", mySeries.Name, mySeries.Color);
                     }
 
@@ -3108,7 +3130,7 @@ ContextMenuStrip menu)
 
                     if (mySeriesPoint != null)
                     {
-                        _chart.Series.Remove(mySeriesPoint);
+                        RemoveSeriesOnNextPaint(mySeriesPoint);
                     }
                 }
 
@@ -3177,7 +3199,7 @@ ContextMenuStrip menu)
                 return;
             }
 
-            Series newSeries = FindSeriesByNameSafe(lineElement.UniqName);
+            Series newSeries = StripPendingMark(FindSeriesByNameSafe(lineElement.UniqName));
 
             if (newSeries == null)
             {
@@ -3289,7 +3311,7 @@ ContextMenuStrip menu)
                 return;
             }
 
-            Series newSeries = FindSeriesByNameSafe(lineElement.UniqName);
+            Series newSeries = StripPendingMark(FindSeriesByNameSafe(lineElement.UniqName));
 
             if(newSeries == null)
             {
@@ -3518,7 +3540,7 @@ ContextMenuStrip menu)
                 return;
             }
 
-            Series newSeries = FindSeriesByNameSafe(rectangle.UniqName + "Points");
+            Series newSeries = StripPendingMark(FindSeriesByNameSafe(rectangle.UniqName + "Points"));
 
             if (newSeries == null)
             {
@@ -4009,6 +4031,12 @@ ContextMenuStrip menu)
                         if (_chart.Series[i2].Name == curLineSeries)
                         { // проверяем значение серии. Чтобы совпадала с серией в алерте
 
+                            // A marked-empty series is pending removal, not an alert on the chart.
+                            if (_chart.Series[i2].Points == null || _chart.Series[i2].Points.Count < 2)
+                            {
+                                return false;
+                            }
+
                             DataPoint firstPoint = _chart.Series[i2].Points[0];
                             DataPoint secondPoint = _chart.Series[i2].Points[1];
 
@@ -4168,6 +4196,12 @@ ContextMenuStrip menu)
                 }
                 if (_chart.Series.FindByName(alertSeries.Name) == null)
                 {
+                    _chart.Series.Add(alertSeries);
+                }
+                else
+                {
+                    // In-call swap: the name is re-added before messages run, so the stale-cache window never opens.
+                    _chart.Series.Remove(_chart.Series.FindByName(alertSeries.Name));
                     _chart.Series.Add(alertSeries);
                 }
 
@@ -5293,7 +5327,7 @@ ContextMenuStrip menu)
                     return;
                 }
 
-                _chart.Series.Remove(series);
+                RemoveSeriesOnNextPaint(series);
             }
             catch (Exception error)
             {
@@ -5343,13 +5377,13 @@ ContextMenuStrip menu)
                     _pendingSeriesRemovals = new List<Series>();
                 }
 
-                if (_pendingSeriesRemovals.Contains(series))
-                {
-                    return;
-                }
-
+                // The latest removal intent wins: re-marking empties the series again even while it is queued.
                 series.Points.ClearFast();
-                _pendingSeriesRemovals.Add(series);
+
+                if (_pendingSeriesRemovals.Contains(series) == false)
+                {
+                    _pendingSeriesRemovals.Add(series);
+                }
 
                 if (!_paintPurgeSubscribed)
                 {
@@ -5357,6 +5391,17 @@ ContextMenuStrip menu)
                     _paintPurgeSubscribed = true;
                 }
             });
+        }
+
+        // Latest paint wins over the queued removal: rebuild the guest through the create branch.
+        private Series StripPendingMark(Series series)
+        {
+            if (series != null && _pendingSeriesRemovals != null && _pendingSeriesRemovals.Contains(series))
+            {
+                _chart.Series.Remove(series);
+                return null;
+            }
+            return series;
         }
 
         // Defers area teardown to _chart_Paint; immediate ChartAreas.Remove breaks live pending series references
@@ -5822,17 +5867,23 @@ ContextMenuStrip menu)
 
                     if (labelSeries == null)
                     {
-                        labelSeries = new Series(series[i].Name + "label");
+                        // Reuse a label still pending removal: Series.Add throws on a duplicate name.
+                        labelSeries = _chart.Series.FindByName(series[i].Name + "label");
+
+                        if (labelSeries == null)
+                        {
+                            labelSeries = new Series(series[i].Name + "label");
+                            labelSeries.ChartArea = series[i].ChartArea;
+                            labelSeries.MarkerStyle = MarkerStyle.Diamond;
+                            labelSeries.MarkerSize = 10;
+                            labelSeries.ChartType = SeriesChartType.Point;
+                            labelSeries.XAxisType = AxisType.Primary;
+                            labelSeries.YAxisType = AxisType.Secondary;
+
+                            _chart.Series.Add(labelSeries);
+                        }
+
                         _labelSeries.Add(labelSeries);
-                        labelSeries.ChartArea = series[i].ChartArea;
-                        labelSeries.MarkerStyle = MarkerStyle.Diamond;
-                        labelSeries.MarkerSize = 10;
-                        labelSeries.ChartType = SeriesChartType.Point;
-                        labelSeries.XAxisType = AxisType.Primary;
-                        labelSeries.YAxisType = AxisType.Secondary;
-
-                        _chart.Series.Add(labelSeries);
-
                     }
 
                     labelSeries.Color = series[i].Points[index].Color;
