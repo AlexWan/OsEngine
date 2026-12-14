@@ -519,8 +519,7 @@ namespace OsEngine.OsTrader.SystemAnalyze
         private void CreateRamChart()
         {
             _chartRam = new Chart();
-            HostRam.Child = _chartRam;
-            HostRam.Child.Show();
+            ChartHostSafety.Attach(HostRam, _chartRam);
 
             _chartRam.Series.Clear();
             _chartRam.ChartAreas.Clear();
@@ -668,8 +667,7 @@ namespace OsEngine.OsTrader.SystemAnalyze
         private void CreateCpuChart()
         {
             _chartCpu = new Chart();
-            HostCpu.Child = _chartCpu;
-            HostCpu.Child.Show();
+            ChartHostSafety.Attach(HostCpu, _chartCpu);
 
             _chartCpu.Series.Clear();
             _chartCpu.ChartAreas.Clear();
@@ -806,8 +804,7 @@ namespace OsEngine.OsTrader.SystemAnalyze
         private void CreateEcqChart()
         {
             _chartEcq = new Chart();
-            HostEcq.Child = _chartEcq;
-            HostEcq.Child.Show();
+            ChartHostSafety.Attach(HostEcq, _chartEcq);
 
             _chartEcq.Series.Clear();
             _chartEcq.ChartAreas.Clear();
@@ -957,8 +954,7 @@ namespace OsEngine.OsTrader.SystemAnalyze
         private void CreateMoqChart()
         {
             _chartMoq = new Chart();
-            HostMoq.Child = _chartMoq;
-            HostMoq.Child.Show();
+            ChartHostSafety.Attach(HostMoq, _chartMoq);
 
             _chartMoq.Series.Clear();
             _chartMoq.ChartAreas.Clear();

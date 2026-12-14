@@ -97,7 +97,7 @@ namespace OsEngine.Charts.MarketDepthChart
             _chart.MouseMove += Chart_MouseMove;
             _chart.MouseLeave += Chart_MouseLeave;
 
-            host.Child = _chart;
+            ChartHostSafety.Attach(host, _chart);
         }
 
         public void StopPaint()

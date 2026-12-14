@@ -187,8 +187,7 @@ namespace OsEngine.Charts.CandleChart
                     _host.Dispatcher.Invoke(new Action<Grid, WindowsFormsHost,Rectangle>(StartPaintPrimeChart),gridChart, host,rectangle);
                     return;
                 }
-                _host.Child = _chart;
-                _host.Child.Show();
+                ChartHostSafety.Attach(_host, _chart);
                 _isPaint = true;
 
                 if (_rectangle != null)
@@ -371,7 +370,7 @@ ContextMenuStrip menu)
 
                 if (needToBackChild)
                 {
-                    _host.Child = _chart;
+                    ChartHostSafety.Attach(_host, _chart);
                 }
                 _lastTimeClear = DateTime.Now;
             }

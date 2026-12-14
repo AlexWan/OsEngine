@@ -468,9 +468,7 @@ namespace OsEngine.OsOptimizer
             _chartRobustness.Series.Clear();
             _chartRobustness.Series.Add(series);
 
-            _hostRobustness.Child = _chartRobustness;
-
-            _chartRobustness.SuppressExceptions = true;
+            ChartHostSafety.Attach(_hostRobustness, _chartRobustness);
         }
 
         private void UpdateRobustnessChart()
@@ -723,9 +721,7 @@ namespace OsEngine.OsOptimizer
             _chartTotalProfit.Series.Clear();
             _chartTotalProfit.Series.Add(series);
 
-            _hostTotalProfit.Child = _chartTotalProfit;
-
-            _chartTotalProfit.SuppressExceptions = true;
+            ChartHostSafety.Attach(_hostTotalProfit, _chartTotalProfit);
         }
 
         private void UpdateTotalProfitChart()
@@ -985,9 +981,7 @@ namespace OsEngine.OsOptimizer
             _chartAverageProfit.Series.Add(series3);
 
 
-            _hostAverageProfitChart.Child = _chartAverageProfit;
-
-            _chartAverageProfit.SuppressExceptions = true;
+            ChartHostSafety.Attach(_hostAverageProfitChart, _chartAverageProfit);
         }
 
         private void UpdateAverageProfitChart()
@@ -1233,9 +1227,7 @@ namespace OsEngine.OsOptimizer
             _chartProfitFactor.Series.Add(series3);
 
 
-            _hostProfitFactor.Child = _chartProfitFactor;
-
-            _chartProfitFactor.SuppressExceptions = true;
+            ChartHostSafety.Attach(_hostProfitFactor, _chartProfitFactor);
         }
 
         private void UpdateProfitFactorChart()
