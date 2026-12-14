@@ -73,7 +73,8 @@ namespace OsEngine.Market.Servers.Alor
             try
             {
                 _myProxy = proxy;
-                _securities.Clear();
+                // Rebind, not Clear: AServer can alias this list as its canonical payload by reference
+                _securities = new List<Security>();
                 _myPortfolios.Clear();
                 _subscribedSecurities.Clear();
                 _lastGetLiveTimeTokenTime = DateTime.MinValue;
@@ -192,7 +193,8 @@ namespace OsEngine.Market.Servers.Alor
 
         public void Dispose()
         {
-            _securities.Clear();
+            // Rebind, not Clear: AServer can alias this list as its canonical payload by reference
+            _securities = new List<Security>();
             _myPortfolios.Clear();
             _lastGetLiveTimeTokenTime = DateTime.MinValue;
 
@@ -253,7 +255,8 @@ namespace OsEngine.Market.Servers.Alor
 
         public void GetSecurities()
         {
-            _securities = new List<Security>(); // rebind, не Clear: payload отдаётся подписчикам по ссылке (:284); by-ref ветка AServer :2392 сейчас недостижима — защита держателей ссылки
+            _securities = new List<Security>(); // rebind, не Clear: payload отдаётся подписчикам по ссылке (:302); by-ref ветка AServer :2684 сейчас недостижима — защита держателей ссылки
+            _knownSecurityKeys.Clear();
             //securities?sector=FOND&limit=1000
             _useStock = ((ServerParameterBool)ServerParameters[5]).Value;
             _useFutures = ((ServerParameterBool)ServerParameters[6]).Value;
@@ -303,6 +306,14 @@ namespace OsEngine.Market.Servers.Alor
         }
 
         private List<Security> _securities = new List<Security>();
+
+        // Duplicate payloads must not grow the list: the reload keeps memory bounded
+        private readonly HashSet<string> _knownSecurityKeys = new HashSet<string>();
+
+        private static string SecurityKey(Security security)
+        {
+            return security.NameId + "|" + security.Name + "|" + security.NameClass;
+        }
 
         private void UpdateSec(string endPoint)
         {
@@ -593,7 +604,10 @@ namespace OsEngine.Market.Servers.Alor
                         newSecurity.PriceLimitLow = item.priceMin.ToDecimal();
                     }
 
-                    _securities.Add(newSecurity);
+                    if (_knownSecurityKeys.Add(SecurityKey(newSecurity)))
+                    {
+                        _securities.Add(newSecurity);
+                    }
                 }
             }
             catch (Exception e)
