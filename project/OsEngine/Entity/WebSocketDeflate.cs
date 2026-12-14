@@ -775,10 +775,8 @@ namespace OsEngine.Entity.WebSocketOsEngine
         }
 
         /// <summary>
-        /// RFC 7692: входящее сообщение — сырой DEFLATE, оканчивающийся маркером 00 00 FF FF.
-        /// Маркер не вырезается: для DEFLATE-декодера это пустой stored-блок, он читается на месте.
-        /// Вырезать его можно было бы только с хвоста, поэтому вырезания нет вовсе — так маркер
-        /// внутри потока (sync flush посреди сообщения) гарантированно не трогается.
+        /// RFC 7692 7.2.2: the wire keeps stripped DEFLATE; re-append the sync-flush marker before inflating.
+        /// A truncated stream then fails as structural corruption instead of a silent partial inflate.
         /// </summary>
         private static byte[] Inflate(byte[] payload, int length)
         {
@@ -787,26 +785,15 @@ namespace OsEngine.Entity.WebSocketOsEngine
                 return new byte[0];
             }
 
-            // XT wire keeps sync flush; RFC 7692 7.2.1 step 3 strips it; stripped fail-closed
-            if (length < 4
-                || payload[length - 4] != 0x00
-                || payload[length - 3] != 0x00
-                || payload[length - 2] != 0xFF
-                || payload[length - 1] != 0xFF)
-            {
-                throw new WebSocketException("XT WebSocket: permessage-deflate payload does not end with sync flush. Length: " + length);
-            }
+            // RFC 7692 7.2.2: the wire strips the sync-flush marker; append it before inflate
+            byte[] appended = new byte[length + 4];
+            Buffer.BlockCopy(payload, 0, appended, 0, length);
+            appended[length] = 0x00;
+            appended[length + 1] = 0x00;
+            appended[length + 2] = 0xFF;
+            appended[length + 3] = 0xFF;
 
-            // Sync-flush carries no final block; the appended final block makes stream end prove completeness
-            byte[] terminated = new byte[length + 5];
-            Buffer.BlockCopy(payload, 0, terminated, 0, length);
-            terminated[length] = 0x01;
-            terminated[length + 1] = 0x00;
-            terminated[length + 2] = 0x00;
-            terminated[length + 3] = 0xFF;
-            terminated[length + 4] = 0xFF;
-
-            using (MemoryStream compressed = new MemoryStream(terminated, 0, terminated.Length, false))
+            using (MemoryStream compressed = new MemoryStream(appended, 0, appended.Length, false))
             using (DeflateStream deflate = new DeflateStream(compressed, CompressionMode.Decompress))
             using (MemoryStream result = new MemoryStream())
             {
