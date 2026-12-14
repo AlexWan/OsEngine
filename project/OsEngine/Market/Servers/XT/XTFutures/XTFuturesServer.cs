@@ -2255,6 +2255,26 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                         return;
                     }
 
+                    // Unknown security has no volume multiplier. Skipping leaves the key free for later re-delivery.
+                    List<Security> dictionary = _listSecurities;
+                    bool securityKnown = false;
+                    if (dictionary != null)
+                    {
+                        for (int i = 0; i < dictionary.Count; i++)
+                        {
+                            if (dictionary[i] != null && dictionary[i].Name == response.data.symbol)
+                            {
+                                securityKnown = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!securityKnown)
+                    {
+                        SendLogMessage("UpdateMyTrade skipped, security is not in the dictionary yet: " + response.data.symbol, LogMessageType.Warning);
+                        return;
+                    }
+
                     string tradeKey = response.data.orderId + "_" + response.data.timestamp;
 
                     MyTrade myTrade = new MyTrade();
