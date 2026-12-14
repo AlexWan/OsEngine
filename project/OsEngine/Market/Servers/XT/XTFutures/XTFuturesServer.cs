@@ -1481,6 +1481,13 @@ namespace OsEngine.Market.Servers.XT.XTFutures
 
                         XTFuturesResponseWebSocket<object> action = JsonConvert.DeserializeObject<XTFuturesResponseWebSocket<object>>(message);
 
+                        string ackLine = BuildPublicAckLogLine(action, out bool isAckError);
+                        if (ackLine != null)
+                        {
+                            SendLogMessage(ackLine, isAckError ? LogMessageType.Error : LogMessageType.System);
+                            continue;
+                        }
+
                         if (action != null && action.topic != null)
                         {
                             if (action.topic.Equals("depth_update", StringComparison.OrdinalIgnoreCase))
@@ -1506,6 +1513,52 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                         SendLogMessage("PublicMessageReader error: " + exception.ToString(), LogMessageType.Error);
                     }
                 }
+            }
+
+            // Null for non-ack. Both topic "ack" and topicless {id,code,msg} forms are subscribe replies.
+            // Public channel carries no listen key, so msg needs no masking; extra wire fields (sessionId) stay unparsed.
+            private static string BuildPublicAckLogLine(XTFuturesResponseWebSocket<object> action, out bool isError)
+            {
+                isError = false;
+                if (action == null)
+                {
+                    return null;
+                }
+
+                bool isAck = action.topic == null
+                    ? (action.code.HasValue || !string.IsNullOrEmpty(action.msg) || !string.IsNullOrEmpty(action.id))
+                    : action.topic.Equals("ack", StringComparison.OrdinalIgnoreCase);
+                if (!isAck)
+                {
+                    return null;
+                }
+
+                isError = action.code.HasValue && action.code.Value != 0;
+                string id = string.IsNullOrEmpty(action.id) ? "-" : action.id;
+
+                // A raw msg with newlines would split one journal record into several lines.
+                string msg = action.msg == null ? null : action.msg.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ');
+
+                if (isError)
+                {
+                    string failLine = "XT Futures public ack failed: id=" + id + " code=" + action.code.Value;
+                    if (!string.IsNullOrEmpty(msg))
+                    {
+                        failLine += " msg=" + msg;
+                    }
+                    return failLine;
+                }
+
+                if (!action.code.HasValue)
+                {
+                    if (!string.IsNullOrEmpty(msg))
+                    {
+                        return "XT Futures public ack: id=" + id + " code=absent msg=" + msg;
+                    }
+                    return "XT Futures public ack: id=" + id + " code=absent";
+                }
+
+                return "XT Futures public ack: id=" + id + " code=" + action.code.Value;
             }
 
             private void PrivateMessageReader()
