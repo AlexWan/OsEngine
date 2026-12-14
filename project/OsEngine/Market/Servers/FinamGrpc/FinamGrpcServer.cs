@@ -4904,7 +4904,11 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 return false;
             }
 
-            if (ResolveOrderType(found.Order) != original.TypeOrder)
+            // FORTS echoes market orders as LIMIT via protective-price emulation. Accept only that pair.
+            bool fortsMarketEchoedAsLimit = original.TypeOrder == OrderPriceType.Market && found.Order.Type == OrderType.Limit;
+            OrderPriceType echoedType = found.Order.Type == OrderType.Market ? OrderPriceType.Market : OrderPriceType.Limit;
+
+            if (!fortsMarketEchoedAsLimit && echoedType != original.TypeOrder)
             {
                 return false;
             }
