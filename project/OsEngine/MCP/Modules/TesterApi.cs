@@ -145,6 +145,14 @@ namespace OsEngine.MCP.Modules
                         break;
                 }
             }
+            catch (ArgumentException error)
+            {
+                response.Error = new McpJsonRpcError
+                {
+                    Code = -32602,
+                    Message = error.Message
+                };
+            }
             catch (Exception error)
             {
                 response.Error = new McpJsonRpcError
@@ -216,7 +224,7 @@ namespace OsEngine.MCP.Modules
                         {
                             slippage_to_simple_order = new { type = "integer" },
                             slippage_to_stop_order = new { type = "integer" },
-                            order_execution_type = new { type = "string", description = "Touch, Intersection, FiftyFifty" },
+                            order_execution_type = new { type = "string", description = "Limit order execution mode: Touch, Intersection, FiftyFifty" },
                             non_trade_periods = new { type = "array" }
                         },
                         required = new string[0]
@@ -593,6 +601,25 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("Parameters must be an object");
             }
 
+            bool hasOrderExecutionType = false;
+            OrderExecutionType parsedOrderExecutionType = default(OrderExecutionType);
+
+            if (parameters.TryGetProperty("order_execution_type", out JsonElement orderExecutionTypeElement)
+                && orderExecutionTypeElement.ValueKind != JsonValueKind.Null)
+            {
+                string rawOrderExecutionType = orderExecutionTypeElement.ValueKind == JsonValueKind.String
+                    ? orderExecutionTypeElement.GetString()
+                    : null;
+
+                if (!TryParseSingleEnumName<OrderExecutionType>(rawOrderExecutionType, true, out parsedOrderExecutionType))
+                {
+                    string allowedValues = string.Join(", ", Enum.GetNames(typeof(OrderExecutionType)));
+                    throw new ArgumentException($"Invalid order_execution_type '{orderExecutionTypeElement}'. Expected one of: {allowedValues}");
+                }
+
+                hasOrderExecutionType = true;
+            }
+
             if (parameters.TryGetProperty("slippage_to_simple_order", out JsonElement slippageSimpleElement)
                 && slippageSimpleElement.ValueKind == JsonValueKind.Number
                 && slippageSimpleElement.TryGetInt32(out int slippageSimple))
@@ -607,11 +634,9 @@ namespace OsEngine.MCP.Modules
                 server.SlippageToStopOrder = slippageStop;
             }
 
-            if (parameters.TryGetProperty("order_execution_type", out JsonElement orderExecutionTypeElement)
-                && orderExecutionTypeElement.ValueKind == JsonValueKind.String
-                && TryParseSingleEnumName<OrderExecutionType>(orderExecutionTypeElement.GetString(), true, out OrderExecutionType orderExecutionType))
+            if (hasOrderExecutionType)
             {
-                server.OrderExecutionType = orderExecutionType;
+                server.OrderExecutionType = parsedOrderExecutionType;
             }
 
             if (parameters.TryGetProperty("non_trade_periods", out JsonElement nonTradePeriodsElement)
