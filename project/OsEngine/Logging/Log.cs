@@ -404,6 +404,8 @@ namespace OsEngine.Logging
                 _incomingMessages.TryDequeue(out s);
             }
 
+            ClearRecentMessagesRing();
+
             ServerMaster.LogMessageEvent -= ProcessMessage;
 
             for (int i = 0; i < _candleConverters.Count; i++)
@@ -552,6 +554,8 @@ namespace OsEngine.Logging
                     LogMessage s;
                     _incomingMessages.TryDequeue(out s);
                 }
+
+                ClearRecentMessagesRing();
             }
             catch (Exception error)
             {
@@ -735,6 +739,36 @@ namespace OsEngine.Logging
         /// </summary>
         private readonly object _lastErrorMessagesLock = new object();
 
+        private const int RecentMessagesCapacity = 1000;
+        private readonly Queue<LogMessage> _recentMessages = new Queue<LogMessage>();
+        private readonly object _recentMessagesLock = new object();
+
+        private void AddToRecentMessagesRing(LogMessage messageLog)
+        {
+            if (messageLog == null || string.IsNullOrWhiteSpace(messageLog.Message))
+            {
+                return;
+            }
+
+            lock (_recentMessagesLock)
+            {
+                _recentMessages.Enqueue(messageLog);
+
+                while (_recentMessages.Count > RecentMessagesCapacity)
+                {
+                    _recentMessages.Dequeue();
+                }
+            }
+        }
+
+        private void ClearRecentMessagesRing()
+        {
+            lock (_recentMessagesLock)
+            {
+                _recentMessages.Clear();
+            }
+        }
+
         /// <summary>
         /// thread-safe snapshot of the last error messages ring (shallow copy under the ring lock; items are not mutated after publishing)
         /// потокобезопасная копия кольца последних Error-сообщений (поверхностная копия под локом кольца; элементы после публикации не мутируются)
@@ -781,6 +815,7 @@ namespace OsEngine.Logging
             if (_startProgram != StartProgram.IsOsOptimizer)
             {
                 LogMessage messageLog = new LogMessage { Message = message, Time = DateTime.Now, Type = type };
+                AddToRecentMessagesRing(messageLog);
                 _incomingMessages.Enqueue(messageLog);
 
                 if (_incomingMessages.Count > MaxMessagesCount)
@@ -1008,6 +1043,7 @@ namespace OsEngine.Logging
 
                 for (int i = 0; i < messages.Count; i++)
                 {
+                    AddToRecentMessagesRing(messages[i]);
                     _incomingMessages.Enqueue(messages[i]);
                 }
             }
@@ -1511,35 +1547,44 @@ namespace OsEngine.Logging
         }
 
         /// <summary>
-        /// Get last messages from this log instance.
-        /// Must be called from the UI thread.
+        /// Get last messages from this log instance (newest first).
+        /// Thread-safe: reads from an in-memory ring independent of UI grid state.
         /// </summary>
         public List<LogMessage> GetLastMessages(int count)
         {
             var result = new List<LogMessage>();
 
-            if (_grid == null || _grid.Rows.Count == 0)
+            if (count <= 0)
             {
                 return result;
             }
 
-            int take = Math.Min(count, _grid.Rows.Count);
-
-            for (int i = 0; i < take; i++)
+            LogMessage[] snapshot;
+            lock (_recentMessagesLock)
             {
-                DataGridViewRow row = _grid.Rows[i];
-                string message = row.Cells[2].Value?.ToString();
+                if (_recentMessages.Count == 0)
+                {
+                    return result;
+                }
 
-                if (string.IsNullOrWhiteSpace(message))
+                snapshot = _recentMessages.ToArray();
+            }
+
+            int take = Math.Min(count, snapshot.Length);
+
+            for (int i = snapshot.Length - 1; i >= snapshot.Length - take; i--)
+            {
+                LogMessage entry = snapshot[i];
+                if (entry == null || string.IsNullOrWhiteSpace(entry.Message))
                 {
                     continue;
                 }
 
                 result.Add(new LogMessage
                 {
-                    Time = ParseLogTime(row.Cells[0].Value),
-                    Type = ParseLogType(row.Cells[1].Value),
-                    Message = message
+                    Time = entry.Time,
+                    Type = entry.Type,
+                    Message = entry.Message
                 });
             }
 

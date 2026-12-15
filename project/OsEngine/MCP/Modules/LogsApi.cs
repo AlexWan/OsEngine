@@ -108,18 +108,16 @@ namespace OsEngine.MCP.Modules
         private List<McpLogEntry> GetMcpLogEntries(JsonElement parameters)
         {
             int count = ParseCount(parameters);
-
-            if (MainWindow.GetDispatcher.CheckAccess() == false)
-            {
-                return (List<McpLogEntry>)MainWindow.GetDispatcher.Invoke(
-                    new Func<int, List<McpLogEntry>>(GetMcpLogEntriesInternal), count);
-            }
-
             return GetMcpLogEntriesInternal(count);
         }
 
         private List<McpLogEntry> GetMcpLogEntriesInternal(int count)
         {
+            if (_mcpLog == null)
+            {
+                return new List<McpLogEntry>();
+            }
+
             List<LogMessage> messages = _mcpLog.GetLastMessages(count);
             return ConvertToMcpEntries(messages);
         }
