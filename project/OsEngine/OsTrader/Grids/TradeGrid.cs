@@ -1148,7 +1148,14 @@ namespace OsEngine.OsTrader.Grids
         {
             if (_firstStopIsActivate == true)
             {
-                if (_firstStopActivateTime.AddSeconds(5) < DateTime.Now)
+                // Market hours keep the pause identical in the tester and live trading; the wall clock depends on machine load.
+                DateTime serverTimeNow = Tab.TimeServerCurrent;
+
+                // A missing server clock never advances the pause, so it is treated as expired and trading stops.
+                bool pauseIsOver = serverTimeNow == DateTime.MinValue
+                    || _firstStopActivateTime.AddSeconds(5) < serverTimeNow;
+
+                if (pauseIsOver)
                 {
                     string message = "First stop by grid is activate. \n";
                     message += "Stop trading" + "\n";
@@ -1312,7 +1319,7 @@ namespace OsEngine.OsTrader.Grids
             if (_firstStopIsActivate == false)
             {
                 _firstStopIsActivate = true;
-                _firstStopActivateTime = DateTime.Now;
+                _firstStopActivateTime = Tab.TimeServerCurrent;
             }
         }
 

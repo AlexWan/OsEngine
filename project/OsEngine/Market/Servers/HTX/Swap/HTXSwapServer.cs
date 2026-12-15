@@ -1154,7 +1154,13 @@ namespace OsEngine.Market.Servers.HTX.Swap
                     _FIFOListWebSocketPublicMessage = new ConcurrentQueue<string>();
                 }
 
-                _webSocketPublic.Add(CreateNewPublicSocket());
+                WebSocket webSocketPublic = CreateNewPublicSocket();
+
+                // The factory logs its own failure and returns null; null must not enter the live sockets list.
+                if (webSocketPublic != null)
+                {
+                    _webSocketPublic.Add(webSocketPublic);
+                }
             }
             catch (Exception ex)
             {
@@ -1227,6 +1233,12 @@ namespace OsEngine.Market.Servers.HTX.Swap
                     for (int i = 0; i < _webSocketPublic.Count; i++)
                     {
                         WebSocket webSocketPublic = _webSocketPublic[i];
+
+                        // Null must not abort unsubscribe and close of the remaining sockets.
+                        if (webSocketPublic == null)
+                        {
+                            continue;
+                        }
 
                         webSocketPublic.OnOpen -= webSocketPublic_OnOpen;
                         webSocketPublic.OnClose -= webSocketPublic_OnClose;
@@ -1628,22 +1640,32 @@ namespace OsEngine.Market.Servers.HTX.Swap
                 // creating a new socket
                 WebSocket newSocket = CreateNewPublicSocket();
 
-                DateTime timeEnd = DateTime.Now.AddSeconds(10);
-
-                while (newSocket.ReadyState != WebSocketState.Open)
+                // A null new socket aborts the rotation; the current socket keeps serving subscriptions.
+                if (newSocket == null)
                 {
-                    Thread.Sleep(1000);
-
-                    if (timeEnd < DateTime.Now)
-                    {
-                        break;
-                    }
+                    SendLogMessage($"{this.GetType().Name} Public socket creation failed during subscription split. Rotation aborted.", LogMessageType.Error);
                 }
-
-                if (newSocket.ReadyState == WebSocketState.Open)
+                else
                 {
-                    _webSocketPublic.Add(newSocket);
-                    webSocketPublic = newSocket;
+                    DateTime timeEnd = DateTime.Now.AddSeconds(10);
+
+                    while (newSocket.ReadyState != WebSocketState.Open)
+                    {
+                        Thread.Sleep(1000);
+
+                        if (timeEnd < DateTime.Now)
+                        {
+                            break;
+                        }
+                    }
+
+                    if (newSocket.ReadyState == WebSocketState.Open)
+                    {
+                        _webSocketPublic.Add(newSocket);
+                        webSocketPublic = newSocket;
+                    }
+                    // Abandoned on timeout. Helper detaches handlers first: no false DisconnectEvent.
+                    else { AbandonPublicSocket(newSocket); }
                 }
             }
 
@@ -1666,6 +1688,33 @@ namespace OsEngine.Market.Servers.HTX.Swap
                     _webSocketPrivate.SendAsync($"{{\"op\":\"sub\", \"topic\":\"public.{security.Name}.funding_rate\", \"cid\": \"{clientId}\" }}");
                     GetFundingHistory(security.Name);
                 }
+            }
+        }
+
+        private void AbandonPublicSocket(WebSocket socket)
+        {
+            try
+            {
+                if (socket == null)
+                {
+                    return;
+                }
+
+                socket.OnOpen -= webSocketPublic_OnOpen;
+                socket.OnClose -= webSocketPublic_OnClose;
+                socket.OnMessage -= webSocketPublic_OnMessage;
+                socket.OnError -= webSocketPublic_OnError;
+
+                if (socket.ReadyState == WebSocketState.Open)
+                {
+                    socket.CloseAsync();
+                }
+
+                socket.Dispose();
+            }
+            catch (Exception ex)
+            {
+                SendLogMessage(ex.ToString(), LogMessageType.Error);
             }
         }
 

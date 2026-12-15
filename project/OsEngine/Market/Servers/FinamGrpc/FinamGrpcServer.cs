@@ -502,6 +502,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
             lock (_sessionLocker)
             {
+                _sessionClosing = true;
                 _generation++;
                 root = _rootCancellation;
                 _rootCancellation = null;
@@ -680,6 +681,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
         private readonly ManualResetEvent _workersStopped = new ManualResetEvent(false);
 
         private long _generation;
+
+        private volatile bool _sessionClosing;
 
         private CancellationTokenSource _rootCancellation;
 
@@ -2241,8 +2244,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
                 return candles.Count == 0 ? null : candles;
             }
-            // Exits from an already closed generation are fallout of our own Disconnect, not a live failure.
-            catch (Exception) when (generation != 0 && generation != _generation)
+            // Fallout iff this call holds a foreign generation or a session close is in flight.
+            catch (Exception) when (IsSessionCloseFallout(generation))
             {
                 SendLogMessage("Finam candles request stopped by session close.", LogMessageType.System);
                 return null;
@@ -2252,6 +2255,11 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 SendLogMessage(error.ToString(), LogMessageType.Error);
                 return null;
             }
+        }
+
+        private bool IsSessionCloseFallout(long generation)
+        {
+            return (generation != 0 && generation != _generation) || _sessionClosing;
         }
 
         private int CompareCandles(Candle first, Candle second)
@@ -2276,7 +2284,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
             {
                 WaitRateGate("Bars");
 
-                // клиент обнуляется в CloseSession при реконнекте — захватываем и проверяем
+                // CloseSession never nulls the client; the session-close filter absorbs the disposed-channel fallout.
                 MarketDataService.MarketDataServiceClient client = _marketDataClient;
 
                 if (client == null)
@@ -2443,6 +2451,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
             _marketDataClient = new MarketDataService.MarketDataServiceClient(_channel);
             _rootCancellation = new CancellationTokenSource();
             _generation++;
+            _sessionClosing = false;
         }
 
         private void AuthenticateInitial()
@@ -4649,7 +4658,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
                 if (response == null)
                 {
-                    ReconcileAmbiguousSubmission(order, accountId, clientOrderId, generation);
+                    ReconcileAmbiguousSubmission(order, accountId, clientOrderId, generation, false);
                     return;
                 }
 
@@ -4667,7 +4676,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 else
                 {
                     string accountId = ResolveOrderAccount(order.PortfolioNumber);
-                    ReconcileAmbiguousSubmission(order, accountId, clientOrderId ?? GetClientOrderId(order.NumberUser), generation);
+                    ReconcileAmbiguousSubmission(order, accountId, clientOrderId ?? GetClientOrderId(order.NumberUser), generation, error.StatusCode == StatusCode.AlreadyExists);
                 }
             }
             catch (Exception error)
@@ -4682,7 +4691,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 else
                 {
                     string accountId = ResolveOrderAccount(order.PortfolioNumber);
-                    ReconcileAmbiguousSubmission(order, accountId, clientOrderId, generation);
+                    ReconcileAmbiguousSubmission(order, accountId, clientOrderId, generation, false);
                 }
             }
         }
@@ -4871,9 +4880,52 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 || error.StatusCode == StatusCode.OutOfRange;
         }
 
-        private void ReconcileAmbiguousSubmission(Order original, string accountId, string clientOrderId, long generation)
+        private bool IsSubmissionMatch(OrderState found, Order original)
+        {
+            if (found == null || found.Order == null || original == null)
+            {
+                return false;
+            }
+
+            if (!string.IsNullOrEmpty(found.Order.AccountId) && found.Order.AccountId != original.PortfolioNumber)
+            {
+                return false;
+            }
+
+            Security security = ResolveSecurity(original.SecurityNameCode);
+
+            if (security == null || found.Order.Symbol != security.NameId)
+            {
+                return false;
+            }
+
+            if (found.Order.Side != ConvertSide(original.Side))
+            {
+                return false;
+            }
+
+            // FORTS echoes market orders as LIMIT via protective-price emulation. Accept only that pair.
+            bool fortsMarketEchoedAsLimit = original.TypeOrder == OrderPriceType.Market && found.Order.Type == OrderType.Limit;
+            OrderPriceType echoedType = found.Order.Type == OrderType.Market ? OrderPriceType.Market : OrderPriceType.Limit;
+
+            if (!fortsMarketEchoedAsLimit && echoedType != original.TypeOrder)
+            {
+                return false;
+            }
+
+            // NumberMarket is an accountId|orderId composite; only the raw exchange id can equal a record id.
+            if (!string.IsNullOrEmpty(original.NumberMarket) && GetExchangeOrderId(original.NumberMarket) != found.OrderId)
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        private void ReconcileAmbiguousSubmission(Order original, string accountId, string clientOrderId, long generation, bool requestRejected)
         {
             OrderState found = null;
+            bool verifiedMatch = false;
 
             try
             {
@@ -4891,6 +4943,15 @@ namespace OsEngine.Market.Servers.FinamGrpc
                         if (states[i].Order != null && states[i].Order.ClientOrderId == clientOrderId)
                         {
                             found = states[i];
+                            verifiedMatch = IsSubmissionMatch(found, original);
+
+                            if (verifiedMatch == false)
+                            {
+                                SendLogMessage("Finam order with this client ID belongs to a different submission. Client ID: " + clientOrderId
+                                    + ". Found Symbol: " + found.Order.Symbol + ", Order ID: " + found.OrderId + ", Status: " + found.Status
+                                    + ", Side: " + found.Order.Side + ", Type: " + found.Order.Type + ".", LogMessageType.Error);
+                            }
+
                             break;
                         }
                     }
@@ -4901,9 +4962,18 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 SendLogMessage(error.ToString(), LogMessageType.Error);
             }
 
-            if (found != null)
+            if (found != null && verifiedMatch)
             {
                 EmitOrder(found, generation);
+                return;
+            }
+
+            if (requestRejected)
+            {
+                SendLogMessage("Finam submission was rejected as duplicate and no identical record was found. Order failed and was not resubmitted. Client ID: " + clientOrderId, LogMessageType.Error);
+                original.PortfolioNumber = accountId;
+                original.State = OrderStateType.Fail;
+                EmitOrder(original, generation);
                 return;
             }
 
@@ -4943,6 +5013,29 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 }
 
                 EmitOrder(response, generation);
+                return true;
+            }
+            catch (RpcException error) when (error.StatusCode == StatusCode.NotFound
+                || error.StatusCode == StatusCode.FailedPrecondition
+                || error.StatusCode == StatusCode.InvalidArgument)
+            {
+                // the broker reports the order as terminal or unknown. One status request reconciles it.
+                SendLogMessage("Finam CancelOrder rejected. Status: " + error.StatusCode
+                    + " NumUser: " + order.NumberUser
+                    + " NumMarket: " + order.NumberMarket
+                    + ". Requesting the order status once", LogMessageType.Warning);
+
+                try
+                {
+                    GetOrderStatus(order);
+                }
+                catch (Exception statusError)
+                {
+                    // the rate gate or transport can throw inside the re-query. The caller's cancel loop must not break.
+                    SendLogMessage("Finam status re-query after cancel rejection failed. NumUser: " + order.NumberUser
+                        + " " + statusError.ToString(), LogMessageType.Warning);
+                }
+
                 return true;
             }
             catch (Exception error)
@@ -5094,6 +5187,10 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
         public OrderStateType GetOrderStatus(Order order)
         {
+            string accountId = null;
+            string exchangeOrderId = null;
+            long generation = _generation;
+
             try
             {
                 if (order == null)
@@ -5101,14 +5198,14 @@ namespace OsEngine.Market.Servers.FinamGrpc
                     return OrderStateType.None;
                 }
 
-                string accountId = ResolveOrderAccount(order.PortfolioNumber);
+                accountId = ResolveOrderAccount(order.PortfolioNumber);
 
                 if (accountId == null)
                 {
                     return OrderStateType.None;
                 }
 
-                string exchangeOrderId = GetExchangeOrderId(order.NumberMarket);
+                exchangeOrderId = GetExchangeOrderId(order.NumberMarket);
 
                 if (string.IsNullOrEmpty(exchangeOrderId))
                 {
@@ -5121,7 +5218,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
                     }
                 }
 
-                long generation = _generation;
+                generation = _generation;
                 WaitRateGate("GetOrder");
                 OrderState response = _ordersClient.GetOrder(new GetOrderRequest
                 {
@@ -5144,12 +5241,78 @@ namespace OsEngine.Market.Servers.FinamGrpc
                     return converted.State;
                 }
             }
+            catch (RpcException error) when (error.StatusCode == StatusCode.NotFound)
+            {
+                return SynthesizeStateAfterBrokerLoss(order, accountId, exchangeOrderId, generation, error);
+            }
             catch (Exception error)
             {
                 SendLogMessage(error.ToString(), LogMessageType.Error);
             }
 
             return OrderStateType.None;
+        }
+
+        // No broker state exists. Trades decide Cancel versus Done; identity comes from the local order.
+        private OrderStateType SynthesizeStateAfterBrokerLoss(Order order, string accountId, string exchangeOrderId, long generation, RpcException error)
+        {
+            SendLogMessage("Finam order not found at broker. NumUser: " + order.NumberUser
+                + " NumMarket: " + order.NumberMarket
+                + ". Reconciling trades and synthesizing the terminal state. " + error.StatusCode.ToString(), LogMessageType.Warning);
+
+            if (accountId == null
+                || string.IsNullOrEmpty(exchangeOrderId))
+            {
+                return OrderStateType.None;
+            }
+
+            DateTime from = order.TimeCreate;
+
+            if (order.TimeCallBack != DateTime.MinValue)
+            {
+                DateTime callbackStart = order.TimeCallBack.AddMinutes(-5);
+
+                if (callbackStart > from)
+                {
+                    from = callbackStart;
+                }
+            }
+
+            decimal executed = ReconcileTrades(accountId, exchangeOrderId, from, generation, true);
+
+            Order terminal = new Order();
+            terminal.NumberUser = order.NumberUser;
+            terminal.NumberMarket = order.NumberMarket;
+            terminal.PortfolioNumber = order.PortfolioNumber;
+            terminal.SecurityNameCode = order.SecurityNameCode;
+            terminal.SecurityClassCode = order.SecurityClassCode;
+            terminal.ServerType = ServerType.FinamGrpc;
+            terminal.Side = order.Side;
+            terminal.TypeOrder = order.TypeOrder;
+            terminal.Price = order.Price;
+            terminal.Volume = order.Volume;
+            terminal.TimeCreate = order.TimeCreate;
+            terminal.TimeCallBack = order.TimeCallBack;
+            terminal.VolumeExecute = executed;
+
+            if (executed <= 0m)
+            {
+                terminal.State = OrderStateType.Cancel;
+
+                SendLogMessage("Finam order not found at broker and no trades found. Forcing Cancel. NumUser: " + order.NumberUser
+                    + " NumMarket: " + order.NumberMarket, LogMessageType.Warning);
+            }
+            else if (executed < order.Volume)
+            {
+                terminal.State = OrderStateType.Partial;
+            }
+            else
+            {
+                terminal.State = OrderStateType.Done;
+            }
+
+            EmitOrderForce(terminal, generation);
+            return terminal.State;
         }
 
         private string FindExchangeOrderIdByUserNumber(string accountId, int numberUser)
@@ -6003,7 +6166,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
             ReconcileTrades(accountId, null, oldest, currentGeneration);
         }
 
-        private void ReconcileTrades(string accountId, string orderId, DateTime from, long? generation = null, bool forceEmit = false)
+        // returns the sum of executed volume in lots over the trades loaded for orderId
+        private decimal ReconcileTrades(string accountId, string orderId, DateTime from, long? generation = null, bool forceEmit = false)
         {
             long currentGeneration = generation ?? _generation;
             DateTime start = from == DateTime.MinValue ? MoscowNow().AddDays(-1) : from.AddMinutes(-1);
@@ -6012,16 +6176,25 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
             if (currentGeneration != _generation)
             {
-                return;
+                return 0m;
             }
 
             trades.Sort(CompareAccountTrades);
+
+            decimal executed = 0m;
 
             for (int i = 0; i < trades.Count; i++)
             {
                 if (currentGeneration != _generation)
                 {
-                    return;
+                    return executed;
+                }
+
+                Security tradeSecurity = ResolveSecurity(trades[i].Symbol);
+
+                if (tradeSecurity != null)
+                {
+                    executed += ToDecimal(trades[i].Size) / LotDivisor(tradeSecurity);
                 }
 
                 EmitMyTrade(trades[i], accountId, currentGeneration, forceEmit);
@@ -6034,6 +6207,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
                     _tradeRecoveryWatermarks[accountId] = end;
                 }
             }
+
+            return executed;
         }
 
         private List<AccountTrade> LoadAccountTrades(string accountId, string orderId, DateTime start, DateTime end)

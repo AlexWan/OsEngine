@@ -635,12 +635,16 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
                 if (span != goodTimeSpan)
                 {
+                    // Tick division rounds an irregular gap down to whole missed buckets.
+                    long missingBuckets = (long)(span.Ticks / goodTimeSpan.Ticks) - 1;
 
                     SetNewError(
                         "Error 19. The time distance between the candles is wrong. TimeFrame: " + timeFrame.ToString() +
                         " Good distance: " + goodTimeSpan.ToString() +
                         " Real distance: " + span.ToString() +
-                        " CandleTime: " + candleNow.TimeStart.ToString());
+                        " CandleTime: " + candleNow.TimeStart.ToString() +
+                        " After: " + candleLast.TimeStart.ToString() +
+                        " Missing buckets: " + missingBuckets);
                     return;
 
                 }
@@ -652,6 +656,35 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
         private static readonly Dictionary<ServerType, TimeSpan[][]> _intradayBreakWindows = new Dictionary<ServerType, TimeSpan[][]>
         {
             { ServerType.Finam, new TimeSpan[][] { new TimeSpan[] { new TimeSpan(18, 50, 0), new TimeSpan(19, 7, 0) } } }
+        };
+
+        // MOEX main-to-evening break 18:50-19:00 is one exchange schedule fact shared by all its servers.
+
+        private static readonly TimeSpan[][] _moexSessionBreakWindows = new TimeSpan[][]
+        {
+            new TimeSpan[] { new TimeSpan(18, 50, 0), new TimeSpan(19, 0, 0) }
+        };
+
+        // Closed list of MOEX-schedule server types; servers on other schedules never get the general window.
+
+        private static readonly HashSet<ServerType> _moexSessionBreakServerTypes = new HashSet<ServerType>
+        {
+            ServerType.TInvest,
+            ServerType.Transaq,
+            ServerType.QuikLua,
+            ServerType.Plaza,
+            ServerType.Finam,
+            ServerType.FinamGrpc,
+            ServerType.AstsBridge,
+            ServerType.MoexDataServer,
+            ServerType.MfdWeb,
+            ServerType.Alor,
+            ServerType.MoexAlgopack,
+            ServerType.MoexFixFastSpot,
+            ServerType.MoexFixFastCurrency,
+            ServerType.MoexFixFastTwimeFutures,
+            ServerType.TDataHistory,
+            ServerType.BCS
         };
 
         // Window is a per-server fact on the raw connector TimeStart axis, no TZ conversion.
@@ -669,7 +702,12 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
             if (!_intradayBreakWindows.TryGetValue(serverType, out windows))
             {
-                return false;
+                if (!_moexSessionBreakServerTypes.Contains(serverType))
+                {
+                    return false;
+                }
+
+                windows = _moexSessionBreakWindows;
             }
 
             DateTime gapStart = candleLastStart + goodTimeSpan;

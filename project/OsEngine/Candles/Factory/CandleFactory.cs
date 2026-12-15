@@ -4,6 +4,7 @@
 */
 
 using OsEngine.OsTrader.Panels;
+using OsEngine.Entity;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -414,7 +415,7 @@ namespace OsEngine.Candles
             // typeof(BotPanel).Assembly to be more direct.
             Assembly assembly = typeof(BotPanel).Assembly;
             Dictionary<string, Type> candles = new Dictionary<string, Type>();
-            foreach (Type type in assembly.GetTypes())
+            foreach (Type type in AssemblyTypesScanner.GetTypesSafe(assembly, "CandleFactory"))
             {
                 // Ensure type is public and not abstract if it's meant to be instantiated
                 if (type.IsPublic && !type.IsAbstract && typeof(ACandlesSeriesRealization).IsAssignableFrom(type))

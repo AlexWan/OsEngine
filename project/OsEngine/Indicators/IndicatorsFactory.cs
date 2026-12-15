@@ -38,7 +38,7 @@ namespace OsEngine.Indicators
             // Assumes Aindicator is in OsEngine.Entity or OsEngine.Indicators
             Assembly assembly = typeof(Aindicator).Assembly;
             Dictionary<string, Type> indicators = new Dictionary<string, Type>();
-            foreach (Type type in assembly.GetTypes())
+            foreach (Type type in AssemblyTypesScanner.GetTypesSafe(assembly, "IndicatorsFactory"))
             {
                 // Ensure type is public, not abstract, and assignable to Aindicator
                 if (type.IsPublic && !type.IsAbstract && typeof(Aindicator).IsAssignableFrom(type))

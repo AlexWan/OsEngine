@@ -1290,7 +1290,15 @@ namespace OsEngine.Market
                             {
                                 notice = "ServerMaster auto-connection log error: " + logError.GetType().Name + " | original: " + error.GetType().Name + " | notice build failed: " + noticeError.GetType().Name;
                             }
-                            System.Diagnostics.Trace.WriteLine(notice);
+                            try
+                            {
+                                System.Diagnostics.Trace.WriteLine(notice);
+                            }
+                            catch (Exception)
+                            {
+                                // A throwing notice channel must not spend the per-type one-shot entry.
+                                _autoConnectionLogErrorsReported.Remove(failingType);
+                            }
                         }
                     }
                     finally
@@ -2224,11 +2232,25 @@ namespace OsEngine.Market
               // если на нас никто не подписан - пишем в статический лог
                 if (Log != null)
                 {
-                    Log.ProcessMessage(message, type);
+                    try
+                    {
+                        Log.ProcessMessage(message, type);
+                    }
+                    catch (Exception error)
+                    {
+                        ReportStaticLogFailure(error);
+                    }
                 }
                 else
                 {
-                    System.Diagnostics.Debug.WriteLine("ServerMaster log error: " + type + " " + message);
+                    try
+                    {
+                        System.Diagnostics.Debug.WriteLine("ServerMaster log error: " + type + " " + message);
+                    }
+                    catch (Exception)
+                    {
+                        // Terminal fallback: in .NET Core Debug and Trace share listeners, the last resort write has no second channel.
+                    }
                 }
             }
         }
@@ -2253,7 +2275,46 @@ namespace OsEngine.Market
             {
                 // A throwing notice channel must not spend the one-shot flag or escape the hub catch.
                 System.Threading.Interlocked.Exchange(ref _subscriberFailureNoticed, 0);
-                System.Diagnostics.Debug.WriteLine("ServerMaster log notice channel error: " + channelError.GetType().Name);
+                try
+                {
+                    System.Diagnostics.Debug.WriteLine("ServerMaster log notice channel error: " + channelError.GetType().Name);
+                }
+                catch (Exception)
+                {
+                    // Terminal fallback: in .NET Core Debug and Trace share listeners, the last resort write has no second channel.
+                }
+            }
+        }
+
+        // Separate flag: a throwing static-log channel must not silence the subscriber notice and vice versa.
+        private static int _staticLogFailureNoticed;
+
+        private static void ReportStaticLogFailure(Exception error)
+        {
+            if (System.Threading.Interlocked.Exchange(ref _staticLogFailureNoticed, 1) != 0)
+            {
+                return;
+            }
+            try
+            {
+                // ToString is virtual, so the notice build sits inside the try next to the write.
+                string notice = OsLocalization.ConvertToLocString("Eng:Writing to the static log failed_Ru:Запись в статический журнал завершилась ошибкой_")
+                    + " " + error.ToString().Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ');
+                // TraceError would reach the Quik Error listener, plain WriteLine does not.
+                System.Diagnostics.Trace.WriteLine(notice);
+            }
+            catch (Exception channelError)
+            {
+                // A throwing notice channel must not spend the one-shot flag or escape the hub catch.
+                System.Threading.Interlocked.Exchange(ref _staticLogFailureNoticed, 0);
+                try
+                {
+                    System.Diagnostics.Debug.WriteLine("ServerMaster static log notice channel error: " + channelError.GetType().Name);
+                }
+                catch (Exception)
+                {
+                    // Terminal fallback: in .NET Core Debug and Trace share listeners, the last resort write has no second channel.
+                }
             }
         }
 

@@ -864,8 +864,8 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             _chartSec1.StartPaint(null, HostSec1, null);
             _chartSec2.StartPaint(null, HostSec2, null);
-            HostCorrelation.Child = _chartCorrelation;
-            HostCointegration.Child = _chartCointegration;
+            ChartHostSafety.Attach(HostCorrelation, _chartCorrelation);
+            ChartHostSafety.Attach(HostCointegration, _chartCointegration);
         }
 
         private void Server_TestingFastEvent()
@@ -885,8 +885,8 @@ namespace OsEngine.OsTrader.Panels.Tab
             { // нужно показывать
                 _chartSec1.StartPaint(null, HostSec1, null);
                 _chartSec2.StartPaint(null, HostSec2, null);
-                HostCorrelation.Child = _chartCorrelation;
-                HostCointegration.Child = _chartCointegration;
+                ChartHostSafety.Attach(HostCorrelation, _chartCorrelation);
+                ChartHostSafety.Attach(HostCointegration, _chartCointegration);
             }
             else
             { // нужно прятать
@@ -913,8 +913,8 @@ namespace OsEngine.OsTrader.Panels.Tab
             _chartSec1.StartPaint(null, HostSec1, null);
             _chartSec1.BindOn();
             _chartSec2.StartPaint(null, HostSec2, null);
-            HostCorrelation.Child = _chartCorrelation;
-            HostCointegration.Child = _chartCointegration;
+            ChartHostSafety.Attach(HostCorrelation, _chartCorrelation);
+            ChartHostSafety.Attach(HostCointegration, _chartCointegration);
         }
 
         // обработка нажатий на кнопки
@@ -1015,7 +1015,7 @@ namespace OsEngine.OsTrader.Panels.Tab
             _chartCorrelation.Series.Clear();
             _chartCorrelation.Series.Add(series);
 
-            HostCorrelation.Child = _chartCorrelation;
+            ChartHostSafety.Attach(HostCorrelation, _chartCorrelation);
         }
 
         private void UpdateCorrelationChart()
@@ -1139,7 +1139,7 @@ namespace OsEngine.OsTrader.Panels.Tab
             seriesDownLine.Color = Themes.ThemeManager.GetColorWinForms("JournalEquityTotalColor");
             _chartCointegration.Series.Add(seriesDownLine);
 
-            HostCointegration.Child = _chartCointegration;
+            ChartHostSafety.Attach(HostCointegration, _chartCointegration);
         }
 
         private void UpdateCointegrationChart()

@@ -187,8 +187,7 @@ namespace OsEngine.Charts.CandleChart
                     _host.Dispatcher.Invoke(new Action<Grid, WindowsFormsHost,Rectangle>(StartPaintPrimeChart),gridChart, host,rectangle);
                     return;
                 }
-                _host.Child = _chart;
-                _host.Child.Show();
+                ChartHostSafety.Attach(_host, _chart);
                 _isPaint = true;
 
                 if (_rectangle != null)
@@ -371,7 +370,7 @@ ContextMenuStrip menu)
 
                 if (needToBackChild)
                 {
-                    _host.Child = _chart;
+                    ChartHostSafety.Attach(_host, _chart);
                 }
                 _lastTimeClear = DateTime.Now;
             }
@@ -1055,7 +1054,8 @@ ContextMenuStrip menu)
                             if (labelSeries != null)
                             {
                                 _labelSeries.Remove(labelSeries);
-                                _chart.Series.Remove(labelSeries);
+                                // The stale-name window is independent of the label re-add gate; removal must stay deferred.
+                                RemoveSeriesOnNextPaint(labelSeries);
                             }
                         }
                     }
@@ -2965,6 +2965,14 @@ ContextMenuStrip menu)
                 return;
             }
 
+            List<Series> toRemove = new List<Series>();
+            HashSet<string> repaintedNames = new HashSet<string>();
+
+            for (int i = 0; stopLimitsSeries != null && i < stopLimitsSeries.Count; i++)
+            {
+                repaintedNames.Add(stopLimitsSeries[i].Name);
+            }
+
             for (int i = 0; _chart.Series != null && i < _chart.Series.Count; i++)
             {
                 // deleting old
@@ -2973,9 +2981,22 @@ ContextMenuStrip menu)
 
                 if (name == "StopLimit")
                 {
-                    ClearLabelOnY2(_chart.Series[i].Name + "Label", "Prime", _chart.Series[i].Color);
-                    _chart.Series.Remove(_chart.Series[i]);
-                    i--;
+                    toRemove.Add(_chart.Series[i]);
+                }
+            }
+
+            for (int i = 0; i < toRemove.Count; i++)
+            {
+                ClearLabelOnY2(toRemove[i].Name + "Label", "Prime", toRemove[i].Color);
+
+                // Series.Add throws on duplicates: repainted names swap in this call, gone names stay deferred.
+                if (repaintedNames.Contains(toRemove[i].Name))
+                {
+                    _chart.Series.Remove(toRemove[i]);
+                }
+                else
+                {
+                    RemoveSeriesOnNextPaint(toRemove[i]);
                 }
             }
 
@@ -3095,7 +3116,7 @@ ContextMenuStrip menu)
 
                     if (mySeries != null)
                     {
-                        _chart.Series.Remove(mySeries);
+                        RemoveSeriesOnNextPaint(mySeries);
                         ClearLabelOnY2(mySeries.Name + "Label", mySeries.Name, mySeries.Color);
                     }
 
@@ -3108,7 +3129,7 @@ ContextMenuStrip menu)
 
                     if (mySeriesPoint != null)
                     {
-                        _chart.Series.Remove(mySeriesPoint);
+                        RemoveSeriesOnNextPaint(mySeriesPoint);
                     }
                 }
 
@@ -3177,7 +3198,7 @@ ContextMenuStrip menu)
                 return;
             }
 
-            Series newSeries = FindSeriesByNameSafe(lineElement.UniqName);
+            Series newSeries = StripPendingMark(FindSeriesByNameSafe(lineElement.UniqName));
 
             if (newSeries == null)
             {
@@ -3289,7 +3310,7 @@ ContextMenuStrip menu)
                 return;
             }
 
-            Series newSeries = FindSeriesByNameSafe(lineElement.UniqName);
+            Series newSeries = StripPendingMark(FindSeriesByNameSafe(lineElement.UniqName));
 
             if(newSeries == null)
             {
@@ -3518,7 +3539,7 @@ ContextMenuStrip menu)
                 return;
             }
 
-            Series newSeries = FindSeriesByNameSafe(rectangle.UniqName + "Points");
+            Series newSeries = StripPendingMark(FindSeriesByNameSafe(rectangle.UniqName + "Points"));
 
             if (newSeries == null)
             {
@@ -4009,6 +4030,12 @@ ContextMenuStrip menu)
                         if (_chart.Series[i2].Name == curLineSeries)
                         { // проверяем значение серии. Чтобы совпадала с серией в алерте
 
+                            // A marked-empty series is pending removal, not an alert on the chart.
+                            if (_chart.Series[i2].Points == null || _chart.Series[i2].Points.Count < 2)
+                            {
+                                return false;
+                            }
+
                             DataPoint firstPoint = _chart.Series[i2].Points[0];
                             DataPoint secondPoint = _chart.Series[i2].Points[1];
 
@@ -4168,6 +4195,12 @@ ContextMenuStrip menu)
                 }
                 if (_chart.Series.FindByName(alertSeries.Name) == null)
                 {
+                    _chart.Series.Add(alertSeries);
+                }
+                else
+                {
+                    // In-call swap: the name is re-added before messages run, so the stale-cache window never opens.
+                    _chart.Series.Remove(_chart.Series.FindByName(alertSeries.Name));
                     _chart.Series.Add(alertSeries);
                 }
 
@@ -5293,7 +5326,7 @@ ContextMenuStrip menu)
                     return;
                 }
 
-                _chart.Series.Remove(series);
+                RemoveSeriesOnNextPaint(series);
             }
             catch (Exception error)
             {
@@ -5343,13 +5376,13 @@ ContextMenuStrip menu)
                     _pendingSeriesRemovals = new List<Series>();
                 }
 
-                if (_pendingSeriesRemovals.Contains(series))
-                {
-                    return;
-                }
-
+                // The latest removal intent wins: re-marking empties the series again even while it is queued.
                 series.Points.ClearFast();
-                _pendingSeriesRemovals.Add(series);
+
+                if (_pendingSeriesRemovals.Contains(series) == false)
+                {
+                    _pendingSeriesRemovals.Add(series);
+                }
 
                 if (!_paintPurgeSubscribed)
                 {
@@ -5357,6 +5390,17 @@ ContextMenuStrip menu)
                     _paintPurgeSubscribed = true;
                 }
             });
+        }
+
+        // Latest paint wins over the queued removal: rebuild the guest through the create branch.
+        private Series StripPendingMark(Series series)
+        {
+            if (series != null && _pendingSeriesRemovals != null && _pendingSeriesRemovals.Contains(series))
+            {
+                _chart.Series.Remove(series);
+                return null;
+            }
+            return series;
         }
 
         // Defers area teardown to _chart_Paint; immediate ChartAreas.Remove breaks live pending series references
@@ -5822,17 +5866,23 @@ ContextMenuStrip menu)
 
                     if (labelSeries == null)
                     {
-                        labelSeries = new Series(series[i].Name + "label");
+                        // Reuse a label still pending removal: Series.Add throws on a duplicate name.
+                        labelSeries = _chart.Series.FindByName(series[i].Name + "label");
+
+                        if (labelSeries == null)
+                        {
+                            labelSeries = new Series(series[i].Name + "label");
+                            labelSeries.ChartArea = series[i].ChartArea;
+                            labelSeries.MarkerStyle = MarkerStyle.Diamond;
+                            labelSeries.MarkerSize = 10;
+                            labelSeries.ChartType = SeriesChartType.Point;
+                            labelSeries.XAxisType = AxisType.Primary;
+                            labelSeries.YAxisType = AxisType.Secondary;
+
+                            _chart.Series.Add(labelSeries);
+                        }
+
                         _labelSeries.Add(labelSeries);
-                        labelSeries.ChartArea = series[i].ChartArea;
-                        labelSeries.MarkerStyle = MarkerStyle.Diamond;
-                        labelSeries.MarkerSize = 10;
-                        labelSeries.ChartType = SeriesChartType.Point;
-                        labelSeries.XAxisType = AxisType.Primary;
-                        labelSeries.YAxisType = AxisType.Secondary;
-
-                        _chart.Series.Add(labelSeries);
-
                     }
 
                     labelSeries.Color = series[i].Points[index].Color;
@@ -5969,7 +6019,7 @@ ContextMenuStrip menu)
 
             for (int i = 0; i < _chart.ChartAreas.Count; i++)
             {
-                if ( !double.IsNaN(_chart.ChartAreas[i].CursorY.Position))
+                if (double.IsFinite(_chart.ChartAreas[i].CursorY.Position))
                 {
                     area = _chart.ChartAreas[i];
                     break;
@@ -6035,9 +6085,24 @@ ContextMenuStrip menu)
                 return;
             }
 
-            double min = Convert.ToDouble(positionOnY);
+            double interval = area.AxisY2.Interval;
+            if (!double.IsFinite(interval) || Math.Abs(interval) > AxisBoundsGuard.DecimalSafeBound)
+            {
+                return;
+            }
 
-            double max = Convert.ToDouble(positionOnY + Convert.ToDecimal(area.AxisY2.Interval) / 20);
+            double min = Convert.ToDouble(positionOnY);
+            // Vendor sums FromPosition+ToPosition in decimal; keep the position below half the safe bound
+            if (!double.IsFinite(min) || Math.Abs(min) > AxisBoundsGuard.DecimalSafeBound / 2)
+            {
+                return;
+            }
+
+            double max = min + interval / 20;
+            if (!double.IsFinite(max) || Math.Abs(max) > AxisBoundsGuard.DecimalSafeBound)
+            {
+                return;
+            }
 
             try
             {
@@ -6203,7 +6268,18 @@ ContextMenuStrip menu)
                 return;
             }
 
-            if(area.AxisY2.Interval == 0)
+            if (!double.IsFinite(area.AxisY2.Interval) || area.AxisY2.Interval <= 0)
+            {
+                return;
+            }
+
+            if (!AxisBoundsGuard.TryFiniteBounds(area.AxisY2.Minimum, area.AxisY2.Maximum, out _, out _))
+            {
+                return;
+            }
+
+            // Interval above the axis span is an invalid scale; the tail position then leaves the decimal range
+            if (area.AxisY2.Interval > area.AxisY2.Maximum - area.AxisY2.Minimum)
             {
                 return;
             }
@@ -6439,15 +6515,25 @@ ContextMenuStrip menu)
 
                         if (series.Name == "SeriesCandle")
                         {
+                            double lastClose = series.Points[realIndex].YValues[3];
+                            if (!double.IsFinite(lastClose) || Math.Abs(lastClose) > AxisBoundsGuard.DecimalSafeBound)
+                            {
+                                continue;
+                            }
+
                             PaintLabelOnY2(series.Name + "Label", series.ChartArea,
-                                (Math.Round(series.Points[realIndex].YValues[3], rounder)).ToString(_culture),
-                                (decimal)series.Points[realIndex].YValues[3], series.Points[realIndex].Color, true);
+                                (Math.Round(lastClose, rounder)).ToString(_culture),
+                                (decimal)lastClose, series.Points[realIndex].Color, true);
                         }
                         // RightLabel  Метки для Candle - High, Low, Close [справа] рисуем в цвете
                         else if (series.ChartTypeName == "Candlestick")
                         {
                             double[] yVals = series.Points[realIndex].YValues;
                             double selectedValue = yVals.FirstOrDefault(val => val != 0);
+                            if (!double.IsFinite(selectedValue) || Math.Abs(selectedValue) > AxisBoundsGuard.DecimalSafeBound)
+                            {
+                                continue;
+                            }
 
                             decimal closeVal = Convert.ToDecimal(selectedValue);
 
@@ -6457,7 +6543,13 @@ ContextMenuStrip menu)
                         }
                         else
                         {
-                            decimal value = Convert.ToDecimal(series.Points[realIndex].YValues[0]);
+                            double lastValue = series.Points[realIndex].YValues[0];
+                            if (!double.IsFinite(lastValue) || Math.Abs(lastValue) > AxisBoundsGuard.DecimalSafeBound)
+                            {
+                                continue;
+                            }
+
+                            decimal value = Convert.ToDecimal(lastValue);
 
                             value = (Math.Round(value, rounder));
 

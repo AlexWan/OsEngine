@@ -1151,8 +1151,7 @@ namespace OsEngine.Journal
                 }
 
                 _chartEquity = new Chart();
-                HostEquity.Child = _chartEquity;
-                HostEquity.Child.Show();
+                ChartHostSafety.Attach(HostEquity, _chartEquity);
 
                 _chartEquity.Series.Clear();
                 _chartEquity.ChartAreas.Clear();
@@ -2441,8 +2440,7 @@ namespace OsEngine.Journal
             try
             {
                 _chartVolume = new Chart();
-                HostVolume.Child = _chartVolume;
-                HostVolume.Child.Show();
+                ChartHostSafety.Attach(HostVolume, _chartVolume);
 
                 _chartVolume.BackColor = Themes.ThemeManager.GetColorWinForms("JournalChartBackColor");
                 _chartVolume.Click += _chartVolume_Click;
@@ -3013,6 +3011,9 @@ namespace OsEngine.Journal
                 _layoutPanelPortfolio.RowCount = 1;
                 _layoutPanelPortfolio.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 80));
                 _layoutPanelPortfolio.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
+                // The chart sits inside a WinForms panel; the size floor guards the first paint at collapsed layout.
+                _chartPortfolio.MinimumSize = new System.Drawing.Size(1, 1);
+                _chartPortfolio.SuppressExceptions = true;
                 _layoutPanelPortfolio.Controls.Add(_chartPortfolio, 0, 0);
                 _layoutPanelPortfolio.Controls.Add(_gridLeveragePortfolio, 1, 0);
 
@@ -3537,8 +3538,7 @@ namespace OsEngine.Journal
             try
             {
                 _chartDd = new Chart();
-                HostDrawdown.Child = _chartDd;
-                HostDrawdown.Child.Show();
+                ChartHostSafety.Attach(HostDrawdown, _chartDd);
 
                 _chartDd.Series.Clear();
                 _chartDd.ChartAreas.Clear();

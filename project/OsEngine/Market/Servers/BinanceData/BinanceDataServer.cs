@@ -200,9 +200,8 @@ namespace OsEngine.Market.Servers.BinanceData
                         security.NameFull = sec.symbol;
                         security.NameClass = "SPOT_" + sec.quoteAsset;
                         security.NameId = sec.symbol + ".S";
-                        security.PriceStep = 0;
-                        security.PriceStepCost = 0;
                         security.SecurityType = SecurityType.CurrencyPair;
+                        ApplySecurityInfo(security, sec, ServerType.Binance.ToString());
 
                         if (_knownSecurityKeys.Add(SecurityKey(security)))
                         {
@@ -241,9 +240,8 @@ namespace OsEngine.Market.Servers.BinanceData
                         security.NameFull = sec.symbol;
                         security.NameClass = "FUT_USDT-M_" + sec.quoteAsset;
                         security.NameId = sec.symbol + ".F";
-                        security.PriceStep = 0;
-                        security.PriceStepCost = 0;
                         security.SecurityType = SecurityType.Futures;
+                        ApplySecurityInfo(security, sec, ServerType.BinanceFutures.ToString());
 
                         if (_knownSecurityKeys.Add(SecurityKey(security)))
                         {
@@ -287,9 +285,8 @@ namespace OsEngine.Market.Servers.BinanceData
                             security.NameClass = "FUT_COIN-M_Delivery";
 
                         security.NameId = sec.symbol + ".F";
-                        security.PriceStep = 0;
-                        security.PriceStepCost = 0;
                         security.SecurityType = SecurityType.Futures;
+                        ApplySecurityInfo(security, sec, ServerType.BinanceFutures.ToString());
 
                         if (_knownSecurityKeys.Add(SecurityKey(security)))
                         {
@@ -304,6 +301,84 @@ namespace OsEngine.Market.Servers.BinanceData
             }
         }
 
+
+        private static BinanceFilter FindFilter(List<BinanceFilter> filters, string filterType)
+        {
+            if (filters == null)
+            {
+                return null;
+            }
+            for (int i = 0; i < filters.Count; i++)
+            {
+                if (filters[i] != null && filters[i].filterType == filterType)
+                {
+                    return filters[i];
+                }
+            }
+            return null;
+        }
+
+        private static int CountDecimals(decimal value)
+        {
+            string stepInStr = value.ToStringWithNoEndZero().Replace(",", ".");
+            string[] split = stepInStr.Split('.');
+            return split.Length > 1 ? split[1].Length : 0;
+        }
+
+        private static void ApplySecurityInfo(Security security, BinanceSecurityInfo sec, string exchange)
+        {
+            security.Exchange = exchange;
+
+            // dapi reports tradability in contractStatus, spot and fapi in status
+            string status = string.IsNullOrEmpty(sec.status) ? sec.contractStatus : sec.status;
+            if (status == "TRADING" || status == "HALT" || status == "BREAK")
+            {
+                security.State = SecurityStateType.Activ;
+            }
+            else
+            {
+                security.State = SecurityStateType.Close;
+            }
+
+            security.Lot = 1;
+
+            // exact filterType match: MARKET_LOT_SIZE contains LOT_SIZE and can carry stepSize 0
+            BinanceFilter priceFilter = FindFilter(sec.filters, "PRICE_FILTER");
+            decimal priceStep = 1;
+            if (priceFilter != null)
+            {
+                decimal tickSize = priceFilter.tickSize.ToDecimal();
+                if (tickSize > 0)
+                {
+                    priceStep = tickSize;
+                }
+            }
+            security.PriceStep = priceStep;
+            // Binance has no per-step contract cost, the price step itself is the accepted value
+            security.PriceStepCost = priceStep;
+
+            BinanceFilter lotFilter = FindFilter(sec.filters, "LOT_SIZE");
+            decimal volumeStep = 0;
+            decimal minQty = 0;
+            if (lotFilter != null)
+            {
+                volumeStep = lotFilter.stepSize.ToDecimal();
+                minQty = lotFilter.minQty.ToDecimal();
+                if (volumeStep <= 0)
+                {
+                    volumeStep = minQty;
+                }
+            }
+            if (volumeStep <= 0)
+            {
+                volumeStep = 1;
+            }
+            security.VolumeStep = volumeStep;
+
+            // security checkers re-derive decimals from the step, so both fields must share the formula
+            security.Decimals = CountDecimals(security.PriceStep);
+            security.DecimalsVolume = minQty > 0 ? CountDecimals(minQty) : 0;
+        }
 
         public event Action<List<Security>> SecurityEvent;
         #endregion

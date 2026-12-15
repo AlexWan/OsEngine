@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms.DataVisualization.Charting;
 using System.Windows.Forms.Integration;
+using OsEngine.Charts;
 using OsEngine.Charts.ColorKeeper;
 using Color = System.Drawing.Color;
 
@@ -19,7 +20,7 @@ namespace OsEngine.OsOptimizer.OptEntity
         {
             Chart oldChart = host.Child as Chart;
             Chart chart = CreateChart();
-            host.Child = chart;
+            ChartHostSafety.Attach(host, chart);
 
             if (oldChart != null)
             {

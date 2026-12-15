@@ -256,6 +256,12 @@ namespace OsEngine.Market.Servers.Bitfinex
                             continue;
                         }
 
+                        if (string.IsNullOrEmpty(symbol) || string.IsNullOrEmpty(price) || string.IsNullOrEmpty(volume))
+                        {
+                            SendLogMessage($"GetSecurities> Skip ticker without price or volume. Symbol:{symbol}", LogMessageType.Error);
+                            continue;
+                        }
+
                         Security newSecurity = new Security();
 
                         newSecurity.Exchange = ServerType.BitfinexSpot.ToString();
@@ -1366,9 +1372,9 @@ namespace OsEngine.Market.Servers.Bitfinex
                     _webSocketPrivate.OnError -= WebSocketPrivate_Error;
                     _webSocketPrivate.CloseAsync();
                 }
-                catch
+                catch (Exception error)
                 {
-                    // ignore
+                    SendLogMessage(error.ToString(), LogMessageType.Error);
                 }
 
                 _webSocketPrivate = null;
@@ -1921,6 +1927,13 @@ namespace OsEngine.Market.Servers.Bitfinex
                     || webSocketPublicTrades == null)
                 {
                     SendLogMessage("CreateSubscribeMessageWebSocket: public socket missing. subscribe skipped, no public socket", LogMessageType.Warning);
+                    return;
+                }
+
+                if (webSocketPublicMarketDepths.ReadyState != WebSocketState.Open
+                    || webSocketPublicTrades.ReadyState != WebSocketState.Open)
+                {
+                    SendLogMessage($"CreateSubscribeMessageWebSocket: public socket not open, subscribe skipped for {security.Name}. MD ready={webSocketPublicMarketDepths.ReadyState} TR ready={webSocketPublicTrades.ReadyState}", LogMessageType.Warning);
                     return;
                 }
 
@@ -2754,9 +2767,9 @@ namespace OsEngine.Market.Servers.Bitfinex
                 {
                     updateOrder.NumberUser = Convert.ToInt32(orderDataList[2]);
                 }
-                catch
+                catch (Exception error)
                 {
-                    // ignore
+                    SendLogMessage(error.ToString(), LogMessageType.Error);
                 }
 
                 updateOrder.NumberMarket = (orderDataList[0]).ToString();
@@ -3135,9 +3148,9 @@ namespace OsEngine.Market.Servers.Bitfinex
                         {
                             activeOrder.NumberUser = Convert.ToInt32(orderData[2]);
                         }
-                        catch
+                        catch (Exception error)
                         {
-                            // ignore
+                            SendLogMessage(error.ToString(), LogMessageType.Error);
                         }
 
                         activeOrder.NumberMarket = orderData[0].ToString();
@@ -3263,9 +3276,9 @@ namespace OsEngine.Market.Servers.Bitfinex
                             {
                                 userNumber = Convert.ToInt32(tradeData[11]);
                             }
-                            catch
+                            catch (Exception error)
                             {
-                                // ignore
+                                SendLogMessage(error.ToString(), LogMessageType.Error);
                             }
 
                             if (numberUser == userNumber)

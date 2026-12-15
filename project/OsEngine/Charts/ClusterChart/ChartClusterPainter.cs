@@ -136,8 +136,7 @@ namespace OsEngine.Charts.ClusterChart
                     _host.Dispatcher.Invoke(new Action<WindowsFormsHost, Rectangle>(StartPaintPrimeChart), host, rectangle);
                     return;
                 }
-                _host.Child = _chart;
-                _host.Child.Show();
+                ChartHostSafety.Attach(_host, _chart);
                 _rectangle.Fill =
                     new SolidColorBrush(System.Windows.Media.Color.FromArgb(_colorKeeper.ColorBackChart.A,
                         _colorKeeper.ColorBackChart.R, _colorKeeper.ColorBackChart.G, _colorKeeper.ColorBackChart.B));
@@ -235,7 +234,7 @@ namespace OsEngine.Charts.ClusterChart
 
                 if (needToBackChild)
                 {
-                    _host.Child = _chart;
+                    ChartHostSafety.Attach(_host, _chart);
                 }
                 _lastTimeClear = DateTime.Now;
             }

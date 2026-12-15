@@ -20,6 +20,7 @@ using System.Linq;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 
@@ -1539,7 +1540,19 @@ namespace OsEngine.Market.Servers.XT.XTFutures
 
                         XTFuturesResponseWebSocket<object> action = JsonConvert.DeserializeAnonymousType(message, new XTFuturesResponseWebSocket<object>());
 
-                        if (action == null || action.topic == null)
+                        if (action == null)
+                        {
+                            continue;
+                        }
+
+                        string ackLine = BuildPrivateAckLogLine(action, out bool isAckError);
+                        if (ackLine != null)
+                        {
+                            SendLogMessage(ackLine, isAckError ? LogMessageType.Error : LogMessageType.System);
+                            continue;
+                        }
+
+                        if (action.topic == null)
                         {
                             continue;
                         }
@@ -1574,6 +1587,63 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                         SendLogMessage("PrivateMessageReader error: " + exception.ToString(), LogMessageType.Error);
                     }
                 }
+            }
+
+            // The ack reply separator varies: '=' in live wrapper, ':"' in documented raw form.
+            private static readonly Regex _ackListenKeyPattern =
+                new Regex("(listenKey\"?\\s*[:=]\\s*\"?)[^\"',\\s}]+", RegexOptions.IgnoreCase);
+
+            // Null for non-ack. Both topic "ack" and topicless {id,code,msg} forms are subscribe replies.
+            private static string BuildPrivateAckLogLine(XTFuturesResponseWebSocket<object> action, out bool isError)
+            {
+                isError = false;
+                if (action == null)
+                {
+                    return null;
+                }
+
+                bool isAck = action.topic == null
+                    ? (action.code.HasValue || !string.IsNullOrEmpty(action.msg) || !string.IsNullOrEmpty(action.id))
+                    : action.topic.Equals("ack", StringComparison.OrdinalIgnoreCase);
+                if (!isAck)
+                {
+                    return null;
+                }
+
+                isError = action.code.HasValue && action.code.Value != 0;
+                string id = string.IsNullOrEmpty(action.id) ? "-" : action.id;
+                string msg = MaskListenKey(action.msg);
+
+                if (isError)
+                {
+                    string failLine = "XT Futures private ack failed: id=" + id + " code=" + action.code.Value;
+                    if (!string.IsNullOrEmpty(msg))
+                    {
+                        failLine += " msg=" + msg;
+                    }
+                    return failLine;
+                }
+
+                if (!action.code.HasValue)
+                {
+                    if (!string.IsNullOrEmpty(msg))
+                    {
+                        return "XT Futures private ack: id=" + id + " code=absent msg=" + msg;
+                    }
+                    return "XT Futures private ack: id=" + id + " code=absent";
+                }
+
+                return "XT Futures private ack: id=" + id + " code=" + action.code.Value;
+            }
+
+            // Ack msg can quote the listen key value after '=' or ':'. The value is a credential.
+            private static string MaskListenKey(string msg)
+            {
+                if (string.IsNullOrEmpty(msg))
+                {
+                    return msg;
+                }
+                return _ackListenKeyPattern.Replace(msg, "$1***");
             }
 
             private List<MarketDepth> _allDepths = new List<MarketDepth>();
@@ -3279,7 +3349,28 @@ namespace OsEngine.Market.Servers.XT.XTFutures
 
             private void SendLogMessage(string message, LogMessageType messageType)
             {
-                LogMessageEvent?.Invoke(message, messageType);
+                Action<string, LogMessageType> handler = LogMessageEvent;
+                if (handler == null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    handler(message, messageType);
+                }
+                catch (Exception error)
+                {
+                    ServerMaster.SendNewLogMessage(BuildLogParkLine(message, messageType, error), LogMessageType.Error);
+                }
+            }
+
+            private const string LogParkConnectorName = "XTFutures";
+
+            private static string BuildLogParkLine(string message, LogMessageType type, Exception error)
+            {
+                string line = "[LogPark] " + LogParkConnectorName + " | " + type + " | " + message + " | subscriber failure: " + error;
+                return line.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ');
             }
 
             public event Action<string, LogMessageType> LogMessageEvent;

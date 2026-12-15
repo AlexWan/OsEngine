@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using Microsoft.Win32;
+using OsEngine.Charts;
 using OsEngine.Entity;
 using OsEngine.Language;
 using OsEngine.Layout;
@@ -1594,7 +1595,7 @@ namespace OsEngine.OsCapitalAllocation
             _chartEquity = new Chart();
             _chartEquity.BackColor = Themes.ThemeManager.GetColorWinForms("JournalChartBackColor");
             _chartEquity.Dock = Forms.DockStyle.Fill;
-            HostEquity.Child = _chartEquity;
+            ChartHostSafety.Attach(HostEquity, _chartEquity);
         }
 
         private void SetDefaultDateRange()

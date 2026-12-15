@@ -721,13 +721,64 @@ namespace OsEngine.Market.Servers
         public static Action TestHookBeforePasswordEncrypt;
 #endif
 
+        // Leaf lock serializing SaveParam writers. Only file IO and Encrypt run inside, no UI.
+        private readonly object _paramsSaveLock = new object();
+
         /// <summary>
         /// save parameters
         /// </summary>
         private void SaveParam()
         {
-            // Atomic save: parameters go to a unique temp file, then it replaces the target only on success.
+            // Serialized by _paramsSaveLock and atomic: a unique temp file replaces the target only on success.
             string filePath = @"Engine\" + ServerNameUnique + @"Params.txt";
+            List<string> deferredLogs = new List<string>();
+
+            try
+            {
+                bool encryptionActive = false;
+                for (int i = 0; i < ServerParameters.Count; i++)
+                {
+                    if (ServerParameters[i].Type == ServerParameterType.Password
+                        && ServerEncryptionMaster.GetStatus() == ServerEncryptionStatus.Encrypted)
+                    {
+                        encryptionActive = true;
+                        break;
+                    }
+                }
+
+                bool keyBlocked = false;
+                if (encryptionActive && ServerEncryptionMaster.IsUnlocked == false)
+                {
+                    // RequestUnlock can jump to the UI thread; the key prompt must stay outside the lock
+                    ServerEncryptionMaster.RequestUnlock();
+                    if (ServerEncryptionMaster.IsUnlocked == false)
+                    {
+                        // шифрование включено, но пароль не введён. Не перезаписываем файл открытыми значениями
+                        deferredLogs.Add("Encryption is enabled, but master password is not entered. Parameters are not saved. Server: " + ServerNameUnique);
+                        keyBlocked = true;
+                    }
+                }
+
+                if (keyBlocked == false)
+                {
+                    lock (_paramsSaveLock)
+                    {
+                        WriteEncryptedParams(filePath, deferredLogs);
+                    }
+                }
+            }
+            catch (Exception error)
+            {
+                // send to the log / отправить в лог
+                deferredLogs.Add(error.ToString());
+            }
+
+            FlushSaveParamLogs(deferredLogs);
+        }
+
+        // SaveParam critical section body, runs under _paramsSaveLock. Messages go to the deferred list.
+        private void WriteEncryptedParams(string filePath, List<string> deferredLogs)
+        {
             string tempFilePath = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             bool committed = false;
             // фолбэк Delete+Move: если и возврат копией не удался, .tmp — единственная копия данных, не чистить
@@ -735,6 +786,8 @@ namespace OsEngine.Market.Servers
 
             try
             {
+                bool saveAborted = false;
+
                 using (FileStream stream = new FileStream(tempFilePath, FileMode.Create, FileAccess.Write))
                 using (StreamWriter writer = new StreamWriter(stream))
                 {
@@ -745,16 +798,13 @@ namespace OsEngine.Market.Servers
                         if (param.Type == ServerParameterType.Password
                             && ServerEncryptionMaster.GetStatus() == ServerEncryptionStatus.Encrypted)
                         {
-                            if (ServerEncryptionMaster.IsUnlocked == false)
-                            {
-                                ServerEncryptionMaster.RequestUnlock();
-                            }
-
+                            // key state is re-read under the lock: it may have dropped after the pre-lock prompt
                             if (ServerEncryptionMaster.IsUnlocked == false)
                             {
                                 // шифрование включено, но пароль не введён. Не перезаписываем файл открытыми значениями
-                                SendLogMessage("Encryption is enabled, but master password is not entered. Parameters are not saved. Server: " + ServerNameUnique, LogMessageType.Error);
-                                return;
+                                deferredLogs.Add("Encryption is enabled, but master password is not entered. Parameters are not saved. Server: " + ServerNameUnique);
+                                saveAborted = true;
+                                break;
                             }
 
 #if DEBUG
@@ -767,8 +817,9 @@ namespace OsEngine.Market.Servers
                             if (encryptedValue == null)
                             {
                                 // ключ мог упасть между проверкой IsUnlocked и Encrypt: пустая шифрограмма молча теряла пароль
-                                SendLogMessage("Encryption failed, parameters are not saved. Server: " + ServerNameUnique, LogMessageType.Error);
-                                return;
+                                deferredLogs.Add("Encryption failed, parameters are not saved. Server: " + ServerNameUnique);
+                                saveAborted = true;
+                                break;
                             }
 
                             writer.WriteLine(param.Type + "^" + param.Name + "^" + encryptedValue);
@@ -778,69 +829,62 @@ namespace OsEngine.Market.Servers
                         writer.WriteLine(param.GetStringToSave());
                     }
 
-                    writer.Flush();
+                    if (saveAborted == false)
+                    {
+                        writer.Flush();
 
-                    // сброс буферов ОС: на .tmp уже лежат полные данные до замены (BUG-0404)
-                    stream.Flush(true);
+                        // сброс буферов ОС: на .tmp уже лежат полные данные до замены (BUG-0404)
+                        stream.Flush(true);
+                    }
                 }
 
-                if (File.Exists(filePath))
+                if (saveAborted == false)
                 {
-                    try
+                    if (File.Exists(filePath))
                     {
-                        File.Replace(tempFilePath, filePath, null);
-                    }
-                    catch (Exception replaceError) when
-                    (
-                        replaceError is PlatformNotSupportedException
-                        || (replaceError is IOException
-                            && (System.Runtime.InteropServices.Marshal.GetHRForException(replaceError) & 0xFFFF) == 1)
-                    )
-                    {
-                        // Фолбэк томов без File.Replace (он документирован только для NTFS, ERROR_INVALID_FUNCTION):
-                        // база писала StreamWriter по любому тому, ломать там сейв — регрессия.
-                        // Delete+Move не атомарен — окно потери сознательный компромисс (BUG-0167, gap S-08).
-                        SendLogMessage("File.Replace unavailable, falling back to delete+move. Server: " + ServerNameUnique + ". " + replaceError.ToString(), LogMessageType.Error);
-                        File.Delete(filePath);
                         try
                         {
-                            File.Move(tempFilePath, filePath);
+                            File.Replace(tempFilePath, filePath, null);
                         }
-                        catch (Exception moveError)
+                        catch (Exception replaceError) when
+                        (
+                            replaceError is PlatformNotSupportedException
+                            || (replaceError is IOException
+                                && (System.Runtime.InteropServices.Marshal.GetHRForException(replaceError) & 0xFFFF) == 1)
+                        )
                         {
-                            // цель уже удалена: в .tmp полные данные, вернём файл копией чтобы не остаться без него
+                            // Фолбэк томов без File.Replace (он документирован только для NTFS, ERROR_INVALID_FUNCTION):
+                            // база писала StreamWriter по любому тому, ломать там сейв — регрессия.
+                            // Delete+Move не атомарен — окно потери сознательный компромисс (BUG-0167, gap S-08).
+                            deferredLogs.Add("File.Replace unavailable, falling back to delete+move. Server: " + ServerNameUnique + ". " + replaceError.ToString());
+                            File.Delete(filePath);
                             try
                             {
-                                File.Copy(tempFilePath, filePath);
-                                SendLogMessage("File.Move after delete failed, file restored by copy. Server: " + ServerNameUnique + ". " + moveError.ToString(), LogMessageType.Error);
+                                File.Move(tempFilePath, filePath);
                             }
-                            catch (Exception copyError)
+                            catch (Exception moveError)
                             {
-                                tempIsOnlyCopy = true;
-                                SendLogMessage("File.Move after delete failed, copy-back failed. Server: " + ServerNameUnique + ". " + copyError.ToString(), LogMessageType.Error);
+                                // цель уже удалена: в .tmp полные данные, вернём файл копией чтобы не остаться без него
+                                try
+                                {
+                                    File.Copy(tempFilePath, filePath);
+                                    deferredLogs.Add("File.Move after delete failed, file restored by copy. Server: " + ServerNameUnique + ". " + moveError.ToString());
+                                }
+                                catch (Exception copyError)
+                                {
+                                    tempIsOnlyCopy = true;
+                                    deferredLogs.Add("File.Move after delete failed, copy-back failed. Server: " + ServerNameUnique + ". " + copyError.ToString());
+                                }
+                                throw;
                             }
-                            throw;
                         }
                     }
-                }
-                else
-                {
-                    File.Move(tempFilePath, filePath);
-                }
+                    else
+                    {
+                        File.Move(tempFilePath, filePath);
+                    }
 
-                committed = true;
-            }
-            catch (Exception error)
-            {
-                // send to the log / отправить в лог
-                try
-                {
-                    SendLogMessage(error.ToString(), LogMessageType.Error);
-                }
-                catch (Exception logError)
-                {
-                    // контракт «SaveParam не кидает»: бросок подписчика самого лога наружу не уходит
-                    System.Diagnostics.Debug.WriteLine(logError.ToString());
+                    committed = true;
                 }
             }
             finally
@@ -865,17 +909,103 @@ namespace OsEngine.Market.Servers
                     }
                     catch (Exception cleanupError)
                     {
-                        try
-                        {
-                            SendLogMessage(@"Cannot remove " + tempFilePath + @". " + cleanupError.ToString(), LogMessageType.Error);
-                        }
-                        catch (Exception logError)
-                        {
-                            System.Diagnostics.Debug.WriteLine(logError.ToString());
-                        }
+                        deferredLogs.Add(@"Cannot remove " + tempFilePath + @". " + cleanupError.ToString());
                     }
                 }
             }
+        }
+
+        // Contract "SaveParam never throws": a throwing log subscriber must not escape the save call.
+        private void FlushSaveParamLogs(List<string> logs)
+        {
+            for (int i = 0; i < logs.Count; i++)
+            {
+                try
+                {
+                    SendLogMessage(logs[i], LogMessageType.Error);
+                }
+                catch (Exception logError)
+                {
+                    System.Diagnostics.Debug.WriteLine(logError.ToString());
+                }
+            }
+        }
+
+        /// <summary>
+        /// Delete stale orphaned Params.txt temp files from the given folder, return the deleted count.
+        /// The folder parameter is the test seam: callers pass the Engine folder explicitly.
+        /// </summary>
+        /// <param name="folder"> Folder holding the parameter files </param>
+        public static int SweepOrphanedParamTempFiles(string folder)
+        {
+            int deleted = 0;
+            List<string> deletedNames = new List<string>();
+            try
+            {
+                if (Directory.Exists(folder) == false)
+                {
+                    return 0;
+                }
+                foreach (string path in Directory.EnumerateFiles(folder, "*.tmp"))
+                {
+                    string name = Path.GetFileName(path);
+                    if (name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) == false
+                        || name.IndexOf("Params.txt.", StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        continue;
+                    }
+                    // A fresh temp may belong to a live neighbour writer, the ten-minute gate skips it silently
+                    if (DateTime.UtcNow - File.GetLastWriteTimeUtc(path) <= TimeSpan.FromMinutes(10))
+                    {
+                        continue;
+                    }
+                    string baseName = name.Substring(0, name.Length - ".tmp".Length);
+                    int guidDot = baseName.LastIndexOf('.');
+                    if (guidDot > 0 && baseName.Length - guidDot - 1 == 32 && IsLowerHexTail(baseName, guidDot + 1))
+                    {
+                        baseName = baseName.Substring(0, guidDot);
+                    }
+                    string target = Path.Combine(Path.GetDirectoryName(path), baseName);
+                    if (File.Exists(target) == false)
+                    {
+                        // A temp without target may be the only copy of the data, keep it and warn
+                        ServerMaster.SendNewLogMessage(OsLocalization.ConvertToLocString("Eng:Orphaned parameter temp file kept, target is absent_Ru:Осиротевший временный файл параметров оставлен, цель отсутствует_") + " " + name, LogMessageType.Warning);
+                        continue;
+                    }
+                    try
+                    {
+                        File.Delete(path);
+                        deleted++;
+                        deletedNames.Add(name);
+                    }
+                    catch (Exception deleteError) when (deleteError is IOException || deleteError is UnauthorizedAccessException)
+                    {
+                        ServerMaster.SendNewLogMessage(OsLocalization.ConvertToLocString("Eng:Cannot remove orphaned parameter temp file_Ru:Не удалось удалить осиротевший временный файл параметров_") + " " + name, LogMessageType.Warning);
+                    }
+                }
+            }
+            catch (Exception error)
+            {
+                ServerMaster.SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+            if (deleted > 0)
+            {
+                ServerMaster.SendNewLogMessage(string.Format(OsLocalization.ConvertToLocString("Eng:Removed {0} orphaned parameter temp files_Ru:Удалено {0} осиротевших временных файлов параметров_"), deleted) + ": " + string.Join(", ", deletedNames), LogMessageType.System);
+            }
+            return deleted;
+        }
+
+        private static bool IsLowerHexTail(string text, int start)
+        {
+            for (int i = start; i < text.Length; i++)
+            {
+                char c = text[i];
+                if ((c < '0' || c > '9') && (c < 'a' || c > 'f'))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         /// <summary>
@@ -896,16 +1026,22 @@ namespace OsEngine.Market.Servers
             }
 
 
-            if (!File.Exists(@"Engine\" + ServerNameUnique + @"Params.txt"))
+            string paramsPath = @"Engine\" + ServerNameUnique + @"Params.txt";
+
+            if (!File.Exists(paramsPath))
             {
                 return param;
             }
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + ServerNameUnique + @"Params.txt"))
+                using (StreamReader reader = new StreamReader(paramsPath))
                 {
+                    int lineNo = 0;
+                    bool rowErrorLogged = false;
+
                     while (reader.EndOfStream == false)
                     {
+                        lineNo++;
                         string save = reader.ReadLine();
 
                         string[] saveAr = save.Split('^');
@@ -949,7 +1085,25 @@ namespace OsEngine.Market.Servers
                             continue;
                         }
 
-                        oldParam.LoadFromStr(save);
+                        try
+                        {
+                            oldParam.LoadFromStr(save);
+                        }
+                        catch (Exception error)
+                        {
+                            // A broken row must not abort the scan; the parameters below it are still valid
+                            if (rowErrorLogged == false)
+                            {
+                                // one row error per read caps log volume when the file is rescanned per parameter
+                                rowErrorLogged = true;
+                                string rowErrorMessage = "Server parameters file " + paramsPath + ", line " + lineNo + ", type " + saveAr[0] + ", skipped. " + error.ToString();
+                                SendLogMessage(rowErrorMessage, LogMessageType.Error);
+                                // per-server log listeners attach after construction; the master channel is always live
+                                ServerMaster.SendNewLogMessage(ServerNameUnique + ": " + rowErrorMessage, LogMessageType.Error);
+                            }
+
+                            continue;
+                        }
 
                         if (oldParam.Name == param.Name &&
                             oldParam.Type == param.Type)
@@ -968,7 +1122,7 @@ namespace OsEngine.Market.Servers
             }
             catch (Exception error)
             {
-                SendLogMessage(error.ToString(), LogMessageType.Error);
+                SendLogMessage("Failed to read server parameters file " + paramsPath + ". " + error.ToString(), LogMessageType.Error);
             }
             return param;
         }
@@ -4491,8 +4645,11 @@ namespace OsEngine.Market.Servers
 
                     // one signal per suppression cycle: NumberOfErrors grows on every suppressed
                     // call, so ==1 hits exactly once; reconnect clears _canceledOrders (bug-0178, #105)
-                    if (saveOrder.NumberOfErrors == 1)
+                    if (saveOrder.NumberOfErrors == 1
+                        && saveOrder.StatusCheckRequested == false)
                     {
+                        saveOrder.StatusCheckRequested = true;
+
                         SendLogMessage(
                         "AServer Error. You can't cancel order. There have already been five attempts to cancel order. "
                          + "NumberUser: " + order.NumberUser
@@ -4500,6 +4657,9 @@ namespace OsEngine.Market.Servers
                          , LogMessageType.Error);
 
                         CancelOrderFailEvent?.Invoke(order);
+
+                        // the hub re-checks the real state on its own thread, the grid thread returns now
+                        _ordersHub?.RequestOrderStatusCheck(order);
                     }
 
                     return;
@@ -5624,6 +5784,9 @@ namespace OsEngine.Market.Servers
         public int NumberOfCalls;
 
         public int NumberOfErrors;
+
+        // one hub status probe per suppression cycle, reset with the registry
+        public bool StatusCheckRequested;
     }
 
     public class SecurityFlowTime

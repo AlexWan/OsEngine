@@ -98,6 +98,53 @@ namespace OsEngine.Entity
         class DoubleBufferedDataGridView : DataGridView
         {
             protected override bool DoubleBuffered { get => true; }
+
+            // WinForms throws when handle-creation header autosize reenters the fill-column layout.
+            protected override void OnHandleCreated(EventArgs e)
+            {
+                bool headerAutoSize =
+                    ColumnHeadersHeightSizeMode == DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+                bool demoted = false;
+                if (headerAutoSize)
+                {
+                    // The throw gate checks mode == AutoSize; demote closes it for the base call.
+                    try
+                    {
+                        ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.EnableResizing;
+                        demoted = true;
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // The mode field flips before layout runs; reverting keeps proven-clean base behavior.
+                        try
+                        {
+                            ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+                        }
+                        catch (InvalidOperationException)
+                        {
+                            // The revert runs outside the fill gate, so this catch is precautionary only.
+                        }
+                    }
+                }
+                try
+                {
+                    base.OnHandleCreated(e);
+                }
+                finally
+                {
+                    if (demoted)
+                    {
+                        try
+                        {
+                            ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
+                        }
+                        catch (InvalidOperationException)
+                        {
+                            // Swallowed by contract: a throw in finally would mask the original exception from base.
+                        }
+                    }
+                }
+            }
         }
 
         /// <summary>
@@ -326,7 +373,6 @@ namespace OsEngine.Entity
             DataGridView newGrid = GetDataGridView(DataGridViewSelectionMode.FullRowSelect,
     DataGridViewAutoSizeRowsMode.AllCells);
 
-            newGrid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
             DataGridViewCellStyle style = newGrid.DefaultCellStyle;
 
             DataGridViewTextBoxCell cell0 = new DataGridViewTextBoxCell();
@@ -432,7 +478,6 @@ positionOpener.LifeTimeType
             DataGridView newGrid = GetDataGridView(DataGridViewSelectionMode.FullRowSelect,
                 DataGridViewAutoSizeRowsMode.AllCells);
 
-            newGrid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
             DataGridViewCellStyle style = newGrid.DefaultCellStyle;
 
             DataGridViewTextBoxCell cell0 = new DataGridViewTextBoxCell();
@@ -613,7 +658,6 @@ positionOpener.LifeTimeType
             DataGridView newGrid = GetDataGridView(DataGridViewSelectionMode.FullRowSelect,
                 DataGridViewAutoSizeRowsMode.AllCells);
 
-            newGrid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
             DataGridViewTextBoxCell cell0 = new DataGridViewTextBoxCell();
             cell0.Style = newGrid.DefaultCellStyle;
 
@@ -767,7 +811,6 @@ positionOpener.LifeTimeType
             DataGridView newGrid = GetDataGridView(DataGridViewSelectionMode.FullRowSelect,
                 DataGridViewAutoSizeRowsMode.AllCells);
             newGrid.ScrollBars = ScrollBars.Vertical;
-            newGrid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
             DataGridViewTextBoxCell cell0 = new DataGridViewTextBoxCell();
             cell0.Style = newGrid.DefaultCellStyle;
 

@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Threading;
 using System.Windows.Forms;
@@ -3411,18 +3412,7 @@ namespace OsEngine.MCP.Modules
             bool isFake = GetOptionalBool(parameters, "is_fake", false);
             decimal? price = GetOptionalPrice(parameters, isFake);
 
-            Position position;
-
-            if (MainWindow.GetDispatcher.CheckAccess())
-            {
-                position = OpenPositionInternal(tab, side, volume, isFake, price);
-            }
-            else
-            {
-                position = (Position)MainWindow.GetDispatcher.Invoke(
-                    new Func<BotTabSimple, Side, decimal, bool, decimal?, Position>(OpenPositionInternal),
-                    tab, side, volume, isFake, price);
-            }
+            Position position = InvokeOnUiThread(() => OpenPositionInternal(tab, side, volume, isFake, price));
 
             if (position == null)
             {
@@ -3505,14 +3495,7 @@ namespace OsEngine.MCP.Modules
             bool isFake = GetOptionalBool(parameters, "is_fake", false);
             decimal? price = GetOptionalPrice(parameters, isFake);
 
-            if (MainWindow.GetDispatcher.CheckAccess())
-            {
-                ClosePositionInternal(tab, position, volume, isFake, price);
-            }
-            else
-            {
-                MainWindow.GetDispatcher.Invoke(() => ClosePositionInternal(tab, position, volume, isFake, price));
-            }
+            InvokeOnUiThread(() => ClosePositionInternal(tab, position, volume, isFake, price));
 
             return new
             {
@@ -3521,6 +3504,65 @@ namespace OsEngine.MCP.Modules
                 is_fake = isFake,
                 state = position.State.ToString()
             };
+        }
+
+        private static T InvokeOnUiThread<T>(Func<T> function)
+        {
+            if (MainWindow.GetDispatcher.CheckAccess())
+            {
+                return function();
+            }
+
+            Exception error = null;
+            T result = default;
+
+            MainWindow.GetDispatcher.Invoke(new Action(delegate
+            {
+                try
+                {
+                    result = function();
+                }
+                // WPF swallows handled callback exceptions; capture and rethrow keeps the error for the caller.
+                catch (Exception e)
+                {
+                    error = e;
+                }
+            }));
+
+            if (error != null)
+            {
+                ExceptionDispatchInfo.Capture(error).Throw();
+            }
+
+            return result;
+        }
+
+        private static void InvokeOnUiThread(Action action)
+        {
+            if (MainWindow.GetDispatcher.CheckAccess())
+            {
+                action();
+                return;
+            }
+
+            Exception error = null;
+
+            MainWindow.GetDispatcher.Invoke(new Action(delegate
+            {
+                try
+                {
+                    action();
+                }
+                catch (Exception e)
+                {
+                    error = e;
+                }
+            }));
+
+            if (error != null)
+            {
+                ExceptionDispatchInfo.Capture(error).Throw();
+            }
         }
 
         private void ClosePositionInternal(BotTabSimple tab, Position position, decimal volume, bool isFake, decimal? priceParam)

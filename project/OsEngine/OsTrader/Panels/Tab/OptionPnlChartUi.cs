@@ -28,6 +28,8 @@ namespace OsEngine.OsTrader.Panels.Tab
             this.StartPosition = FormStartPosition.CenterScreen;
 
             Chart chart = new Chart();
+            chart.MinimumSize = new Size(1, 1);
+            chart.SuppressExceptions = true;
             chart.Dock = DockStyle.Fill;
             chart.ChartAreas.Add(new ChartArea("MainArea"));
             chart.Legends.Add(new Legend("MainLegend"));
