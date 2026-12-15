@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Threading;
 using OsEngine.Entity;
 using OsEngine.Language;
@@ -112,6 +113,7 @@ namespace OsEngine.Market.Servers.Binance.Futures
             _disposed = false;
             _timeSynced = false;
             _clockDriftWarned = false;
+            _syncRetryAfterTickMs = 0;
 
             _myProxy = proxy;
             ApiKey = ((ServerParameterString)ServerParameters[0]).Value;
@@ -3079,7 +3081,7 @@ namespace OsEngine.Market.Servers.Binance.Futures
         }
 
         // A lost create response may still mean the exchange accepted the order; verify by the client id before failing.
-        // The repeat reuses the same client id and runs only after the bounded lookup found nothing.
+        // The repeat reuses the same client id and runs only when a successful bounded lookup found nothing; a dead lookup fails closed.
         private void HandleLostCreateResponse(Order order, Dictionary<string, string> param)
         {
             Order recovered = null;
@@ -3089,12 +3091,27 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
             try
             {
-                recovered = GetActualOrderQuery(order, recoveryStartMs);
+                bool lookupFailed;
+                recovered = GetActualOrderQuery(order, recoveryStartMs, out lookupFailed);
+
+                if (recovered == null && lookupFailed)
+                {
+                    // A dead lookup proves nothing; repeating POST could double the position, so Fail without guessing
+                    SendLogMessage("Binance Futures: lost create recovery aborted, order lookup failed", LogMessageType.Error);
+                    order.State = OrderStateType.Fail;
+                    MyOrderEvent?.Invoke(order);
+                    return;
+                }
 
                 if (recovered == null)
                 {
                     CreateQuery(Method.POST, "/" + type_str_selector + "/v1/order", param, true);
-                    recovered = GetActualOrderQuery(order, recoveryStartMs);
+                    recovered = GetActualOrderQuery(order, recoveryStartMs, out lookupFailed);
+
+                    if (recovered == null && lookupFailed)
+                    {
+                        SendLogMessage("Binance Futures: lost create recovery repeat sent, verification lookup failed", LogMessageType.Error);
+                    }
                 }
             }
             catch (Exception ex)
@@ -3505,6 +3522,15 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
         private Order GetActualOrderQuery(Order oldOrder, long startTimeMs = 0)
         {
+            bool lookupFailed;
+            return GetActualOrderQuery(oldOrder, startTimeMs, out lookupFailed);
+        }
+
+        // lookupFailed separates an explicit "no such order" from a dead lookup; the lost create recovery must not repeat POST on a dead lookup
+        private Order GetActualOrderQuery(Order oldOrder, long startTimeMs, out bool lookupFailed)
+        {
+            lookupFailed = false;
+
             try
             {
                 string endPoint = "/" + type_str_selector + "/v1/allOrders";
@@ -3530,11 +3556,18 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
                 if (string.IsNullOrEmpty(res))
                 {
+                    lookupFailed = true;
                     return null;
                 }
 
                 List<HistoryOrderReport> allOrders =
                     JsonConvert.DeserializeAnonymousType(res, new List<HistoryOrderReport>());
+
+                if (allOrders == null)
+                {
+                    lookupFailed = true;
+                    return null;
+                }
 
                 HistoryOrderReport orderOnBoard = null;
 
@@ -3613,6 +3646,7 @@ namespace OsEngine.Market.Servers.Binance.Futures
             catch (Exception exception)
             {
                 SendLogMessage(exception.Message, LogMessageType.Error);
+                lookupFailed = true;
                 return null;
             }
         }
@@ -3943,9 +3977,12 @@ namespace OsEngine.Market.Servers.Binance.Futures
                 Interlocked.Exchange(ref _createResponseLost, 0);
             }
 
-            if (ex.ToString().Contains("-1021"))
+            if (IsTimestampMismatch(ex.ToString()))
             {
-                long nowMs = WallNowMs();
+                // Comparison uses the same monotonic base that produced the signed timestamp; wall clock would call every positive offset "ahead"
+                long nowMs = _timeSynced
+                    ? TimeStampMs(_serverTimeAtSyncMs, _syncTickMs, Environment.TickCount64)
+                    : WallNowMs();
                 string cls = _lastSignedTimestampMs == 0
                     ? "unknown"
                     : (_lastSignedTimestampMs >= nowMs ? "ahead" : "outside");
@@ -3981,6 +4018,15 @@ namespace OsEngine.Market.Servers.Binance.Futures
             return null;
         }
 
+        // Exact code token for the timestamp-outside-recv-window error; the -1021x family (-10210 and up) must not trip this branch
+        internal static readonly Regex TimestampMismatchPattern =
+            new Regex(@"(?<!\d)-1021(?!\d)", RegexOptions.Compiled);
+
+        internal static bool IsTimestampMismatch(string text)
+        {
+            return text != null && TimestampMismatchPattern.IsMatch(text);
+        }
+
         private TimeSpan _serverTimeOffset = TimeSpan.Zero;
 
         private DateTime _lastServerTimeSync = DateTime.MinValue;
@@ -3991,9 +4037,12 @@ namespace OsEngine.Market.Servers.Binance.Futures
         private const long RttCutoffMs = 2000;
         private const long DualClockForceMs = 2000;
         private const long DualClockWarnMs = 500;
+        private const long TimeSyncRetryBackoffMs = 60000;
+        private const long TimeSyncMaxStaleMs = 900000;
         private long _serverTimeAtSyncMs;
         private long _syncTickMs;
         private long _wallAtSyncMs;
+        private long _syncRetryAfterTickMs;
         private volatile bool _timeSynced;
         private volatile bool _clockDriftWarned;
         private volatile bool _lastRequestUnknownOrder;
@@ -4023,11 +4072,19 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
         private string GetNonce()
         {
+            if (_timeSynced && Environment.TickCount64 - _syncTickMs >= TimeSyncMaxStaleMs)
+            {
+                // A base that no refresh has replaced within the stale cap is no longer trusted
+                _timeSynced = false;
+                _pendingSyncSource = "stale-cap";
+            }
+
             if (_timeSynced)
             {
                 CheckClockDrift();
 
-                if (_timeSynced && Environment.TickCount64 - _syncTickMs >= TimeSyncTtlMs)
+                if (_timeSynced && Environment.TickCount64 - _syncTickMs >= TimeSyncTtlMs
+                    && Environment.TickCount64 >= _syncRetryAfterTickMs)
                 {
                     SyncServerTime("ttl");
                 }
@@ -4056,7 +4113,10 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
             if (drift > DualClockForceMs)
             {
-                SyncServerTime("forced-clockjump");
+                if (Environment.TickCount64 >= _syncRetryAfterTickMs)
+                {
+                    SyncServerTime("forced-clockjump");
+                }
                 return;
             }
 
@@ -4074,7 +4134,7 @@ namespace OsEngine.Market.Servers.Binance.Futures
             ApplyTimeResponse(resTime, _lastExecRttMs, source);
         }
 
-        // true = time base rebuilt. A response over RTT cutoff is dropped: its server stamp is too old for a half-latency estimate.
+        // true = time base rebuilt. A failed or over-cutoff sync keeps any live base; staleness and the retry backoff bound the degradation.
         private bool ApplyTimeResponse(string resTime, long rttMs, string source)
         {
             long serverTimeMs = 0;
@@ -4097,12 +4157,14 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
             if (serverTimeMs == 0)
             {
-                _timeSynced = false;
+                // A dead /time keeps a live base (master kept the stale offset); the backoff and the stale cap bound the degradation
+                _syncRetryAfterTickMs = Environment.TickCount64 + TimeSyncRetryBackoffMs;
 
                 if (_lastTimeSyncFailLog == DateTime.MinValue || _lastTimeSyncFailLog.AddMinutes(1) < DateTime.UtcNow)
                 {
                     _lastTimeSyncFailLog = DateTime.UtcNow;
-                    SendLogMessage("Binance Futures: time sync failed, source=" + source, LogMessageType.Error);
+                    SendLogMessage("Binance Futures: time sync failed, source=" + source
+                        + (_timeSynced ? ", stale base kept" : ""), LogMessageType.Error);
                 }
 
                 return false;
@@ -4110,9 +4172,9 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
             if (rttMs > RttCutoffMs)
             {
-                _timeSynced = false;
-                SendLogMessage("Binance Futures: time sync response dropped, rttMs=" + rttMs + " source=" + source,
-                    LogMessageType.Error);
+                _syncRetryAfterTickMs = Environment.TickCount64 + TimeSyncRetryBackoffMs;
+                SendLogMessage("Binance Futures: time sync response dropped, rttMs=" + rttMs + " source=" + source
+                    + (_timeSynced ? ", stale base kept" : ""), LogMessageType.Error);
                 return false;
             }
 

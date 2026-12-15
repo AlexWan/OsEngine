@@ -20,6 +20,7 @@ using System.Linq;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using TradeResponse = OsEngine.Market.Servers.Binance.Spot.BinanceSpotEntity.TradeResponse;
 
@@ -81,6 +82,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
             _disposed = false;
             _timeSynced = false;
             _clockDriftWarned = false;
+            _syncRetryAfterTickMs = 0;
 
             // Migration state is re-evaluated per connection: the first listenToken call or logon outcome decides the path again
             _marginUdsMigrated = false;
@@ -3003,7 +3005,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
         }
 
         // A lost create response may still mean the exchange accepted the order; verify by the client id before failing.
-        // The single repeat is safe: the same newClientOrderId is rejected as a duplicate if the first POST did land.
+        // The single repeat is safe: the same newClientOrderId is rejected as a duplicate if the first POST did land. A dead lookup fails closed without the repeat.
         private void HandleLostCreateResponse(Order order, Dictionary<string, string> param, BinanceExchangeType exchange, string endpoint)
         {
             Order recovered = null;
@@ -3013,12 +3015,27 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
             try
             {
-                recovered = GetOrderState(order, recoveryStartMs);
+                bool lookupFailed;
+                recovered = GetOrderState(order, recoveryStartMs, true, out lookupFailed);
+
+                if (recovered == null && lookupFailed)
+                {
+                    // A dead lookup proves nothing; repeating POST could double the position, so Fail without guessing
+                    SendLogMessage("Binance Spot: lost create recovery aborted, order lookup failed", LogMessageType.Error);
+                    order.State = OrderStateType.Fail;
+                    MyOrderEvent?.Invoke(order);
+                    return;
+                }
 
                 if (recovered == null)
                 {
                     CreateQuery(exchange, Method.POST, endpoint, param, true);
-                    recovered = GetOrderState(order, recoveryStartMs);
+                    recovered = GetOrderState(order, recoveryStartMs, true, out lookupFailed);
+
+                    if (recovered == null && lookupFailed)
+                    {
+                        SendLogMessage("Binance Spot: lost create recovery repeat sent, verification lookup failed", LogMessageType.Error);
+                    }
                 }
             }
             catch (Exception ex)
@@ -3028,6 +3045,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
             if (recovered != null)
             {
+                // Single MyOrderEvent for the found path: GetOrderState runs with the event suppressed for recovery
                 order.NumberMarket = recovered.NumberMarket;
                 order.State = recovered.State;
                 MyOrderEvent?.Invoke(order);
@@ -3165,6 +3183,15 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
         private Order GetOrderState(Order oldOrder, long startTimeMs = 0)
         {
+            bool lookupFailed;
+            return GetOrderState(oldOrder, startTimeMs, false, out lookupFailed);
+        }
+
+        // lookupFailed separates an explicit "no such order" from a dead lookup; suppressEvent keeps one MyOrderEvent on the recovery found path
+        private Order GetOrderState(Order oldOrder, long startTimeMs, bool suppressEvent, out bool lookupFailed)
+        {
+            lookupFailed = false;
+
             List<string> namesSec = new List<string>();
             namesSec.Add(oldOrder.SecurityNameCode);
 
@@ -3201,6 +3228,8 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
                     if (res == null)
                     {
+                        // null response means the query died (or the portfolio is unknown); absence was not proven
+                        lookupFailed = true;
                         continue;
                     }
 
@@ -3252,13 +3281,17 @@ namespace OsEngine.Market.Servers.Binance.Spot
                     newOrder.State = OrderStateType.Cancel;
                 }
 
-                MyOrderEvent?.Invoke(newOrder);
+                if (!suppressEvent)
+                {
+                    MyOrderEvent?.Invoke(newOrder);
+                }
 
                 return newOrder;
             }
             catch (Exception exception)
             {
                 SendLogMessage(exception.Message, LogMessageType.Error);
+                lookupFailed = true;
                 return null;
             }
         }
@@ -3800,9 +3833,12 @@ namespace OsEngine.Market.Servers.Binance.Spot
                     Interlocked.Exchange(ref _createResponseLost, 0);
                 }
 
-                if (ex.ToString().Contains("-1021"))
+                if (IsTimestampMismatch(ex.ToString()))
                 {
-                    long nowMs = WallNowMs();
+                    // Comparison uses the same monotonic base that produced the signed timestamp; wall clock would call every positive offset "ahead"
+                    long nowMs = _timeSynced
+                        ? TimeStampMs(_serverTimeAtSyncMs, _syncTickMs, Environment.TickCount64)
+                        : WallNowMs();
                     string cls = _lastSignedTimestampMs == 0
                         ? "unknown"
                         : (_lastSignedTimestampMs >= nowMs ? "ahead" : "outside");
@@ -3839,6 +3875,15 @@ namespace OsEngine.Market.Servers.Binance.Spot
             }
         }
 
+        // Exact code token for the timestamp-outside-recv-window error; the -1021x family (-10210 and up) must not trip this branch
+        internal static readonly Regex TimestampMismatchPattern =
+            new Regex(@"(?<!\d)-1021(?!\d)", RegexOptions.Compiled);
+
+        internal static bool IsTimestampMismatch(string text)
+        {
+            return text != null && TimestampMismatchPattern.IsMatch(text);
+        }
+
         // -3086 and its wording state a permanent account migration, not a transient failure; callers gate this on the listenToken endpoint so every other endpoint keeps its Error record
         internal static bool IsMarginUdsMigratedError(string text)
         {
@@ -3860,9 +3905,12 @@ namespace OsEngine.Market.Servers.Binance.Spot
         private const long RttCutoffMs = 2000;
         private const long DualClockForceMs = 2000;
         private const long DualClockWarnMs = 500;
+        private const long TimeSyncRetryBackoffMs = 60000;
+        private const long TimeSyncMaxStaleMs = 900000;
         private long _serverTimeAtSyncMs;
         private long _syncTickMs;
         private long _wallAtSyncMs;
+        private long _syncRetryAfterTickMs;
         private volatile bool _timeSynced;
         private volatile bool _clockDriftWarned;
         private volatile bool _lastRequestUnknownOrder;
@@ -3892,11 +3940,19 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
         private string GetNonce()
         {
+            if (_timeSynced && Environment.TickCount64 - _syncTickMs >= TimeSyncMaxStaleMs)
+            {
+                // A base that no refresh has replaced within the stale cap is no longer trusted
+                _timeSynced = false;
+                _pendingSyncSource = "stale-cap";
+            }
+
             if (_timeSynced)
             {
                 CheckClockDrift();
 
-                if (_timeSynced && Environment.TickCount64 - _syncTickMs >= TimeSyncTtlMs)
+                if (_timeSynced && Environment.TickCount64 - _syncTickMs >= TimeSyncTtlMs
+                    && Environment.TickCount64 >= _syncRetryAfterTickMs)
                 {
                     SyncServerTime("ttl");
                 }
@@ -3925,7 +3981,10 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
             if (drift > DualClockForceMs)
             {
-                SyncServerTime("forced-clockjump");
+                if (Environment.TickCount64 >= _syncRetryAfterTickMs)
+                {
+                    SyncServerTime("forced-clockjump");
+                }
                 return;
             }
 
@@ -3944,7 +4003,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
             ApplyTimeResponse(resTime, _lastExecRttMs, source);
         }
 
-        // true = time base rebuilt; false = base dropped, signed requests stay blocked until the next successful sync.
+        // true = time base rebuilt. A failed or over-cutoff sync keeps any live base; staleness and the retry backoff bound the degradation.
         private bool ApplyTimeResponse(string resTime, long rttMs, string source)
         {
             long serverTimeMs = 0;
@@ -3969,13 +4028,15 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
             if (serverTimeMs == 0)
             {
-                _timeSynced = false;
+                // A dead /time keeps a live base (master kept the stale offset); the backoff and the stale cap bound the degradation
+                _syncRetryAfterTickMs = Environment.TickCount64 + TimeSyncRetryBackoffMs;
 
                 if (_lastTimeSyncFailLog == DateTime.MinValue || _lastTimeSyncFailLog.AddMinutes(1) < DateTime.UtcNow)
                 {
                     _lastTimeSyncFailLog = DateTime.UtcNow;
                     string snippet = resTime == null ? "" : (resTime.Length > 200 ? resTime.Substring(0, 200) : resTime);
-                    SendLogMessage("Binance Spot: time sync failed, source=" + source + ". Response: [" + snippet + "]",
+                    SendLogMessage("Binance Spot: time sync failed, source=" + source + ". Response: [" + snippet + "]"
+                        + (_timeSynced ? ", stale base kept" : ""),
                         LogMessageType.Error);
                 }
 
@@ -3984,8 +4045,9 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
             if (rttMs > RttCutoffMs)
             {
-                _timeSynced = false;
-                SendLogMessage("Binance Spot: time sync response dropped, rttMs=" + rttMs + " source=" + source,
+                _syncRetryAfterTickMs = Environment.TickCount64 + TimeSyncRetryBackoffMs;
+                SendLogMessage("Binance Spot: time sync response dropped, rttMs=" + rttMs + " source=" + source
+                    + (_timeSynced ? ", stale base kept" : ""),
                     LogMessageType.Error);
                 return false;
             }
