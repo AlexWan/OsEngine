@@ -180,7 +180,7 @@ namespace OsEngine.Market.Servers.TInvest
                 // кэш расписаний за день чистим так же заменой инстанса: записанная с ошибкой
                 // прошлого сеанса запись иначе живёт до полуночи, а Clear() мутировал бы
                 // словарь под живым читателем-поллером
-                _tradingSchedules = new Dictionary<DateTime, TradingSchedulesResponse>();
+                _tradingSchedules = new ConcurrentDictionary<DateTime, TradingSchedulesResponse>();
 
                 lock (_stopOrdersLocker)
                 {
@@ -2524,7 +2524,7 @@ namespace OsEngine.Market.Servers.TInvest
         private int _getCandlesErrorsCount;
 
         // расписания торгов разных бирж по дням
-        private Dictionary<DateTime, TradingSchedulesResponse> _tradingSchedules = new Dictionary<DateTime, TradingSchedulesResponse>();
+        private ConcurrentDictionary<DateTime, TradingSchedulesResponse> _tradingSchedules = new ConcurrentDictionary<DateTime, TradingSchedulesResponse>();
 
         bool isTodayATradingDayForSecurity(Security security)
         {
@@ -2533,16 +2533,10 @@ namespace OsEngine.Market.Servers.TInvest
 
             string exchangeToAskSchedule = security.Exchange.Split('_')[0];
 
-            TradingSchedulesResponse thisDaySchedules = null;
-
             DateTime mskNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, _mskTimeZone);
             DateTime mskDate = mskNow.Date;
 
-            if (_tradingSchedules.ContainsKey(mskDate))
-            {
-                thisDaySchedules = _tradingSchedules[mskDate];
-            }
-            else
+            if (!_tradingSchedules.TryGetValue(mskDate, out TradingSchedulesResponse thisDaySchedules))
             {
                 Timestamp from = Timestamp.FromDateTime(DateTime.UtcNow.Date);
                 Timestamp to = Timestamp.FromDateTime(TimeZoneInfo.ConvertTimeToUtc(mskDate.AddDays(1).AddTicks(-1), _mskTimeZone));
