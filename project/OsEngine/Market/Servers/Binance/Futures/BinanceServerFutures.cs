@@ -3033,6 +3033,7 @@ namespace OsEngine.Market.Servers.Binance.Futures
                 }
 
                 // A create POST killed in transit may still be accepted by the exchange; the flag marks that risk for this call
+                _createLostAtMs = WallNowMs();
                 Interlocked.Exchange(ref _createResponseLost, 1);
 
                 var res = CreateQuery(Method.POST, "/" + type_str_selector + "/v1/order", param, true);
@@ -3078,19 +3079,22 @@ namespace OsEngine.Market.Servers.Binance.Futures
         }
 
         // A lost create response may still mean the exchange accepted the order; verify by the client id before failing.
-        // The single repeat is safe: the same newClientOrderId is rejected as a duplicate if the first POST did land.
+        // The repeat reuses the same client id and runs only after the bounded lookup found nothing.
         private void HandleLostCreateResponse(Order order, Dictionary<string, string> param)
         {
             Order recovered = null;
 
+            // Margin keeps the lost order inside the window when local clock differs from exchange time.
+            long recoveryStartMs = _createLostAtMs == 0 ? 0 : Math.Max(0, _createLostAtMs - 60000);
+
             try
             {
-                recovered = GetActualOrderQuery(order);
+                recovered = GetActualOrderQuery(order, recoveryStartMs);
 
                 if (recovered == null)
                 {
                     CreateQuery(Method.POST, "/" + type_str_selector + "/v1/order", param, true);
-                    recovered = GetActualOrderQuery(order);
+                    recovered = GetActualOrderQuery(order, recoveryStartMs);
                 }
             }
             catch (Exception ex)
@@ -3154,6 +3158,8 @@ namespace OsEngine.Market.Servers.Binance.Futures
                     param.Add("symbol=", order.SecurityNameCode.ToUpper());
                     param.Add("&orderId=", order.NumberMarket);
 
+                    _lastRequestUnknownOrder = false;
+
                     string res = CreateQuery(Method.DELETE, "/" + type_str_selector + "/v1/order", param, true);
 
                     confirmed = EvaluateCancelResponse(order, res);
@@ -3162,15 +3168,8 @@ namespace OsEngine.Market.Servers.Binance.Futures
                 catch (Exception ex)
                 {
                     SendLogMessage(ex.ToString(), LogMessageType.Error);
-
-                    if (_lastRequestUnknownOrder)
-                    {
-                        SendLogMessage("Binance Futures: cancel not confirmed, order " + order.NumberUser
-                            + " unknown to the exchange", LogMessageType.Error);
-                    }
                 }
 
-                _lastRequestUnknownOrder = false;
                 return confirmed;
             }
         }
@@ -3180,6 +3179,13 @@ namespace OsEngine.Market.Servers.Binance.Futures
         {
             if (string.IsNullOrEmpty(res))
             {
+                if (_lastRequestUnknownOrder)
+                {
+                    SendLogMessage("Binance Futures: cancel not confirmed, order " + order.NumberUser
+                        + " reported unknown by the exchange", LogMessageType.Error);
+                    return false;
+                }
+
                 SendLogMessage("Binance Futures: cancel response missing, order " + order.NumberUser
                     + " not confirmed", LogMessageType.Error);
                 return false;
@@ -3497,7 +3503,7 @@ namespace OsEngine.Market.Servers.Binance.Futures
             }
         }
 
-        private Order GetActualOrderQuery(Order oldOrder)
+        private Order GetActualOrderQuery(Order oldOrder, long startTimeMs = 0)
         {
             try
             {
@@ -3511,6 +3517,11 @@ namespace OsEngine.Market.Servers.Binance.Futures
                 if (((ServerParameterEnum)ServerParameters[2]).Value == "USDT-M")
                 {
                     param.Add("&limit=", "500");
+                }
+
+                if (startTimeMs > 0)
+                {
+                    param.Add("&startTime=", startTimeMs.ToString());
                 }
 
                 //"symbol={symbol.ToUpper()}&recvWindow={recvWindow}"
@@ -3825,6 +3836,7 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
                 // Last signed request context feeds the timestamp-rejection classifier
                 _lastSignedTimestampMs = long.Parse(timeStamp);
+                _lastSignedStampTickMs = Environment.TickCount64;
                 _lastSignedEndpoint = endpoint;
 
                 message += "timestamp=" + timeStamp;
@@ -3942,7 +3954,7 @@ namespace OsEngine.Market.Servers.Binance.Futures
                     + " endpoint=" + _lastSignedEndpoint
                     + " t_timestamp=" + _lastSignedTimestampMs
                     + " t_serverEstimateMs=" + nowMs
-                    + " sendLagMs=" + (_lastExecStartMs - _lastSignedTimestampMs), LogMessageType.Error);
+                    + " sendLagMs=" + (_lastExecStartMs - _lastSignedStampTickMs), LogMessageType.Error);
 
                 if (_timeSynced)
                 {
@@ -3961,7 +3973,6 @@ namespace OsEngine.Market.Servers.Binance.Futures
             if (ex.ToString().Contains("Unknown order sent"))
             {
                 _lastRequestUnknownOrder = true;
-                //SendLogMessage(ex.ToString(), LogMessageType.System);
                 return null;
             }
 
@@ -3989,9 +4000,11 @@ namespace OsEngine.Market.Servers.Binance.Futures
         private long _lastExecRttMs;
         private long _lastExecStartMs;
         private long _lastSignedTimestampMs;
+        private long _lastSignedStampTickMs;
         private string _lastSignedEndpoint = "";
         private string _pendingSyncSource = "";
         private int _createResponseLost;
+        private long _createLostAtMs;
 
         internal static long ComputeTimeBaseMs(long serverTimeMs, long rttMs)
         {
@@ -4056,9 +4069,9 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
         private void SyncServerTime(string source)
         {
-            long t0 = Environment.TickCount64;
             string resTime = CreateQuery(Method.GET, "/" + type_str_selector + "/v1/time", null, false);
-            ApplyTimeResponse(resTime, Environment.TickCount64 - t0, source);
+            // Execute-only RTT: rate-gate and weight wait are not network latency and must not trip the cutoff
+            ApplyTimeResponse(resTime, _lastExecRttMs, source);
         }
 
         // true = time base rebuilt. A response over RTT cutoff is dropped: its server stamp is too old for a half-latency estimate.

@@ -1447,6 +1447,23 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
             _rateGateCreateDisposeSockets.WaitToProceed();
 
+            if (TrySendSessionLogon())
+            {
+                return;
+            }
+
+            // A missing time base invalidates the logon timestamp; one forced resync revives private feeds without a socket reconnect.
+            lock (_queryHttpLocker)
+            {
+                SyncServerTime("forced-logon");
+            }
+
+            TrySendSessionLogon();
+        }
+
+        // False = logon not sent; the caller decides whether a forced-resync retry is due.
+        private bool TrySendSessionLogon()
+        {
             try
             {
                 // BUG-0496: timestamp подписи берётся из кэша серверного времени, как в REST-пути CreateQuery.
@@ -1463,10 +1480,12 @@ namespace OsEngine.Market.Servers.Binance.Spot
                 string signature = SignEd25519(payload);
 
                 _spotSocketClient.SendAsync(BuildSessionLogonFrame("1", ApiKey, timestamp, signature));
+                return true;
             }
             catch (Exception ex)
             {
                 SendLogMessage(ex.Message, LogMessageType.Error);
+                return false;
             }
         }
 
@@ -2885,6 +2904,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
                     }
 
                     // A create POST killed in transit may still be accepted by the exchange; the flag marks that risk for this call
+                    _createLostAtMs = WallNowMs();
                     Interlocked.Exchange(ref _createResponseLost, 1);
 
                     string res = CreateQuery(BinanceExchangeType.MarginExchange, Method.POST, "/sapi/v1/margin/order", param, true);
@@ -2951,6 +2971,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
                     }
 
                     // A create POST killed in transit may still be accepted by the exchange; the flag marks that risk for this call
+                    _createLostAtMs = WallNowMs();
                     Interlocked.Exchange(ref _createResponseLost, 1);
 
                     string res = CreateQuery(BinanceExchangeType.SpotExchange, Method.POST, "api/v3/order", param, true);
@@ -2987,14 +3008,17 @@ namespace OsEngine.Market.Servers.Binance.Spot
         {
             Order recovered = null;
 
+            // Margin keeps the lost order inside the window when local clock differs from exchange time.
+            long recoveryStartMs = _createLostAtMs == 0 ? 0 : Math.Max(0, _createLostAtMs - 60000);
+
             try
             {
-                recovered = GetOrderState(order);
+                recovered = GetOrderState(order, recoveryStartMs);
 
                 if (recovered == null)
                 {
                     CreateQuery(exchange, Method.POST, endpoint, param, true);
-                    recovered = GetOrderState(order);
+                    recovered = GetOrderState(order, recoveryStartMs);
                 }
             }
             catch (Exception ex)
@@ -3063,6 +3087,8 @@ namespace OsEngine.Market.Servers.Binance.Spot
                     param.Add("symbol=", order.SecurityNameCode.ToUpper());
                     param.Add("&orderId=", order.NumberMarket);
 
+                    _lastRequestUnknownOrder = false;
+
                     if (order.PortfolioNumber == "BinanceSpot")
                     {
                         string resSpot = CreateQuery(BinanceExchangeType.SpotExchange, Method.DELETE, "api/v3/order", param, true);
@@ -3083,15 +3109,8 @@ namespace OsEngine.Market.Servers.Binance.Spot
                 catch (Exception ex)
                 {
                     SendLogMessage(ex.ToString(), LogMessageType.Error);
-
-                    if (_lastRequestUnknownOrder)
-                    {
-                        SendLogMessage("Binance Spot: cancel not confirmed, order " + order.NumberUser
-                            + " unknown to the exchange", LogMessageType.Error);
-                    }
                 }
 
-                _lastRequestUnknownOrder = false;
                 return confirmed;
             }
         }
@@ -3101,6 +3120,13 @@ namespace OsEngine.Market.Servers.Binance.Spot
         {
             if (string.IsNullOrEmpty(res))
             {
+                if (_lastRequestUnknownOrder)
+                {
+                    SendLogMessage("Binance Spot: cancel not confirmed, order " + order.NumberUser
+                        + " reported unknown by the exchange", LogMessageType.Error);
+                    return false;
+                }
+
                 SendLogMessage("Binance Spot: cancel response missing, order " + order.NumberUser
                     + " not confirmed", LogMessageType.Error);
                 return false;
@@ -3137,7 +3163,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
             return false;
         }
 
-        private Order GetOrderState(Order oldOrder)
+        private Order GetOrderState(Order oldOrder, long startTimeMs = 0)
         {
             List<string> namesSec = new List<string>();
             namesSec.Add(oldOrder.SecurityNameCode);
@@ -3153,6 +3179,11 @@ namespace OsEngine.Market.Servers.Binance.Spot
                     //param.Add("&recvWindow=" , "100");
                     //param.Add("&limit=", GetNonce());
                     param.Add("&limit=", "500");
+
+                    if (startTimeMs > 0)
+                    {
+                        param.Add("&startTime=", startTimeMs.ToString());
+                    }
                     //"symbol={symbol.ToUpper()}&recvWindow={recvWindow}"
 
                     string res = null;
@@ -3681,6 +3712,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
                         // Last signed request context feeds the timestamp-rejection classifier
                         _lastSignedTimestampMs = long.Parse(timeStamp);
+                        _lastSignedStampTickMs = Environment.TickCount64;
                         _lastSignedEndpoint = endpoint;
 
                         if (DetectSecretKind(SecretKey) == 1)
@@ -3779,7 +3811,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
                         + " endpoint=" + _lastSignedEndpoint
                         + " t_timestamp=" + _lastSignedTimestampMs
                         + " t_serverEstimateMs=" + nowMs
-                        + " sendLagMs=" + (_lastExecStartMs - _lastSignedTimestampMs), LogMessageType.Error);
+                        + " sendLagMs=" + (_lastExecStartMs - _lastSignedStampTickMs), LogMessageType.Error);
 
                     if (_timeSynced)
                     {
@@ -3799,7 +3831,6 @@ namespace OsEngine.Market.Servers.Binance.Spot
                 if (ex.ToString().Contains("Unknown order sent"))
                 {
                     _lastRequestUnknownOrder = true;
-                    //SendLogMessage(ex.ToString(), LogMessageType.System);
                     return null;
                 }
 
@@ -3838,9 +3869,11 @@ namespace OsEngine.Market.Servers.Binance.Spot
         private long _lastExecRttMs;
         private long _lastExecStartMs;
         private long _lastSignedTimestampMs;
+        private long _lastSignedStampTickMs;
         private string _lastSignedEndpoint = "";
         private string _pendingSyncSource = "";
         private int _createResponseLost;
+        private long _createLostAtMs;
 
         internal static long ComputeTimeBaseMs(long serverTimeMs, long rttMs)
         {
@@ -3906,9 +3939,9 @@ namespace OsEngine.Market.Servers.Binance.Spot
         // Check server time (rest-api.md): live endpoint is api/v3/time; rtt is measured around the request, source labels the trigger.
         private void SyncServerTime(string source)
         {
-            long t0 = Environment.TickCount64;
             string resTime = CreateQuery(BinanceExchangeType.SpotExchange, Method.GET, "api/v3/time", null, false);
-            ApplyTimeResponse(resTime, Environment.TickCount64 - t0, source);
+            // Execute-only RTT: rate-gate wait is not network latency and must not trip the cutoff
+            ApplyTimeResponse(resTime, _lastExecRttMs, source);
         }
 
         // true = time base rebuilt; false = base dropped, signed requests stay blocked until the next successful sync.
@@ -3920,7 +3953,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
             {
                 try
                 {
-                    // Anonymous type: the BinanceTime entity stays untouched (its type is fixed by bug 0352). Broken body = branch failure, never rethrown.
+                    // Anonymous type keeps the shared BinanceTime entity untouched; a broken body fails this branch only and is never rethrown.
                     var result = JsonConvert.DeserializeAnonymousType(resTime, new { serverTime = 0L });
 
                     if (result != null && result.serverTime > 0)
