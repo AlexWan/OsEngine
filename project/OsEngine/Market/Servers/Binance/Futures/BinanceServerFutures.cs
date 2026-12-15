@@ -4005,7 +4005,7 @@ namespace OsEngine.Market.Servers.Binance.Futures
 
         private static long WallNowMs()
         {
-            return DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond;
+            return (DateTime.UtcNow.Ticks - new DateTime(1970, 1, 1).Ticks) / TimeSpan.TicksPerMillisecond;
         }
 
         private string GetNonce()
