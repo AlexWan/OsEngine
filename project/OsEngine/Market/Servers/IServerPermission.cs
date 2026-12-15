@@ -130,6 +130,11 @@ namespace OsEngine.Market.Servers
         public bool SpecifiedIsReady = true;
 
         public bool DayIsReady = false;
+
+        // false запрещает табло молча подменять неподдерживаемый выбранный срок на
+        // Specified: значение доходит до коннектора и отказывается им; default true
+        // сохраняет текущее поведение всех прочих серверов
+        public bool SilentFallbackToSpecified = true;
     }
 
     public class TimeFramePermission

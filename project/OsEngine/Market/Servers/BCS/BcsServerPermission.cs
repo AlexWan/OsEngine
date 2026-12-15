@@ -306,13 +306,15 @@ namespace OsEngine.Market.Servers.BCS
         {
             get
             {
-                // по спеке API для обычных заявок доступен только Day (timeInForce=1) и FOK(2),
-                // GTD(3) - только для алгоритмических заявок и коннектором не используется
+                // коннектор не отправляет срок жизни заявки брокеру (продуктовое решение);
+                // список UI — только Specified; сохранённые Day и GTC отказываются коннектором,
+                // тихая подмена Specified выключена, чтобы отказ был виден пользователю
                 return new OrderLifeTimePermission
                 {
                     GtcIsReady = false,
                     SpecifiedIsReady = true,
-                    DayIsReady = true
+                    DayIsReady = false,
+                    SilentFallbackToSpecified = false
                 };
             }
         }

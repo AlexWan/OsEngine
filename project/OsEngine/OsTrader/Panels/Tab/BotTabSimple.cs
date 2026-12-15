@@ -7055,6 +7055,13 @@ namespace OsEngine.OsTrader.Panels.Tab
                             break;
                     }
 
+                    // Коннектор без гарантий по сроку сам отказывает исходному
+                    // значению; молча подменять его на Specified нельзя
+                    if (perm.SilentFallbackToSpecified == false)
+                    {
+                        return selectedType;
+                    }
+
                     // Fallback to Specified if selected type not supported
                     if (perm.SpecifiedIsReady)
                     {
