@@ -183,5 +183,6 @@ namespace OsEngine.Market.Servers.OKX.Entity
     public class AccountConfigData
     {
         public string posMode { get; set; }
+        public string roleType { get; set; }
     }
 }
