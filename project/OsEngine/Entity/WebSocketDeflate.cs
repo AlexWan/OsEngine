@@ -1464,7 +1464,8 @@ namespace OsEngine.Entity.WebSocketOsEngine
         {
             try
             {
-                Close().GetAwaiter().GetResult();
+                // Task.Run starts Close without the caller context; a blocked UI caller cannot capture its continuations.
+                Task.Run(() => Close()).GetAwaiter().GetResult();
             }
             catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException || ex is SocketException || ex is InvalidOperationException)
             {
