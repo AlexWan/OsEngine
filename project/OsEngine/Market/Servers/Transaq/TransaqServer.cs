@@ -2712,7 +2712,9 @@ namespace OsEngine.Market.Servers.Transaq
                 _tidToKey[transactionId] = (order.NumberUser, order.TypeOrder);
                 _keyToTid[order.NumberUser] = transactionId;
 
-                while (_tidToKey.Count > OrderKeysCap && _tidInsertionOrder.Count > 0)
+                // Relocating appends to the queue; draining evicts old and new tids together.
+                while ((_tidToKey.Count > OrderKeysCap || _tidInsertionOrder.Count > OrderKeysCap)
+                    && _tidInsertionOrder.Count > 0)
                 {
                     int oldTid = _tidInsertionOrder.Dequeue();
 
@@ -2901,14 +2903,55 @@ namespace OsEngine.Market.Servers.Transaq
 
                 if (TryGetTransactionId(order, out int transactionId) == false)
                 {
-                    SendLogMessage("ChangeOrderPrice. Transactionid not found. NumberUser: " + order.NumberUser + ", NumberMarket: " + order.NumberMarket, LogMessageType.Error);
+                    // An unresolvable tid fails honestly: the order must not stay active.
+                    order.State = OrderStateType.Fail;
+                    SendLogMessage("ChangeOrderPrice. Transactionid not found. NumberUser: " + order.NumberUser, LogMessageType.Error);
+
+                    MyOrderEvent?.Invoke(order);
+
+                    order.TimeCallBack = ServerTime;
+
                     return;
                 }
 
+                Security needSec = _securities.Find(
+                    s => s.Name == order.SecurityNameCode &&
+                    s.NameClass == order.SecurityClassCode);
+
+                if (needSec == null)
+                {
+                    needSec = _securities.Find(
+                    s => s.Name == order.SecurityNameCode);
+                }
+
+                string board;
+                string seccode;
+
+                if (needSec != null)
+                {
+                    board = needSec.NameClass;
+                    seccode = needSec.Name;
+                }
+                else
+                {
+                    board = order.SecurityClassCode;
+                    seccode = order.SecurityNameCode;
+                }
+
+                if (board == "FUTSPREAD")
+                {
+                    board = "FUT";
+                }
+
+                // Server move lookup is board-scoped: the security block is mandatory.
                 string cmd = "<command id=\"moveorder\">";
                 cmd += "<transactionid>" + transactionId + "</transactionid>";
                 cmd += "<price>" + newPrice.ToString().Replace(',', '.') + "</price>";
-                cmd += "<moveflag>" + 0 + "</moveflag>";
+                cmd += "<moveflag>0</moveflag>";
+                cmd += "<security>";
+                cmd += "<board>" + board + "</board>";
+                cmd += "<seccode>" + seccode + "</seccode>";
+                cmd += "</security>";
                 cmd += "</command>";
 
                 // sending command / отправка команды
@@ -2936,7 +2979,7 @@ namespace OsEngine.Market.Servers.Transaq
                         + ", OrderKey relocated " + (result.TransactionId != 0 && result.TransactionId != transactionId),
                         LogMessageType.System);
 
-                    // moveorder выдаёт новый transactionid — перекладываем пару и чиним запись _activeOrders по старому tid
+                    // A move issues a new transactionid: the key pair and active entries follow it.
                     if (result.TransactionId != 0)
                     {
                         if (result.TransactionId != transactionId)
@@ -2946,14 +2989,13 @@ namespace OsEngine.Market.Servers.Transaq
 
                         for (int i = 0; i < _activeOrders.Count; i++)
                         {
-                            if (_activeOrders[i].NumberMarket == order.NumberMarket)
+                            if (_activeOrders[i].Transactionid == transactionId)
                             {
                                 _activeOrders[i].Transactionid = result.TransactionId;
                             }
                         }
                     }
 
-                    order.NumberMarket = null;
                     order.Price = newPrice;
                 }
 
@@ -3740,7 +3782,23 @@ namespace OsEngine.Market.Servers.Transaq
                         newOrder.State = OrderStateType.Active;
                     }
 
-                    _activeOrders.Add(lostActiveOrder);
+                    // A status may arrive with the new tid while the old entry lives; refresh instead of adding.
+                    bool activeUpdated = false;
+
+                    for (int j = 0; j < _activeOrders.Count; j++)
+                    {
+                        if (_activeOrders[j].Transactionid == lostActiveOrder.Transactionid)
+                        {
+                            _activeOrders[j].NumberMarket = lostActiveOrder.NumberMarket;
+                            activeUpdated = true;
+                            break;
+                        }
+                    }
+
+                    if (activeUpdated == false)
+                    {
+                        _activeOrders.Add(lostActiveOrder);
+                    }
                 }
                 else if (order.Status == "cancelled" ||
                          order.Status == "expired" ||
@@ -3757,14 +3815,14 @@ namespace OsEngine.Market.Servers.Transaq
 
                     RemoveOrderKey(Convert.ToInt32(order.Transactionid));
 
-                    if (_activeOrders.Count > 0)
+                    // Remove-all is keyed by orderno: an empty echo must not drop entries that have no orderno yet.
+                    if (long.TryParse(order.Orderno, out long terminalOrderno) && terminalOrderno > 0)
                     {
-                        for (int j = 0; j < _activeOrders.Count; j++)
+                        for (int j = _activeOrders.Count - 1; j > -1; j--)
                         {
                             if (_activeOrders[j].NumberMarket == newOrder.NumberMarket)
                             {
-                                _activeOrders.Remove(_activeOrders[j]);
-                                break;
+                                _activeOrders.RemoveAt(j);
                             }
                         }
                     }
@@ -3775,14 +3833,13 @@ namespace OsEngine.Market.Servers.Transaq
 
                     RemoveOrderKey(Convert.ToInt32(order.Transactionid));
 
-                    if (_activeOrders.Count > 0)
+                    if (long.TryParse(order.Orderno, out long terminalOrderno) && terminalOrderno > 0)
                     {
-                        for (int j = 0; j < _activeOrders.Count; j++)
+                        for (int j = _activeOrders.Count - 1; j > -1; j--)
                         {
                             if (_activeOrders[j].NumberMarket == newOrder.NumberMarket)
                             {
-                                _activeOrders.Remove(_activeOrders[j]);
-                                break;
+                                _activeOrders.RemoveAt(j);
                             }
                         }
                     }
