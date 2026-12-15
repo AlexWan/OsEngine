@@ -1113,6 +1113,8 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinSpot
                     _webSocketPublic.Add(newSocket);
                     webSocketPublic = newSocket;
                 }
+                // Abandoned on timeout. Helper detaches handlers first: no false DisconnectEvent.
+                else { AbandonPublicSocket(newSocket); }
             }
 
             if (webSocketPublic != null)
@@ -1127,6 +1129,33 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinSpot
                         webSocketPublic.SendAsync($"{{\"type\": \"subscribe\",\"topic\": \"/market/snapshot:{security.Name}\"}}");
                     }
                 }
+            }
+        }
+
+        private void AbandonPublicSocket(WebSocket socket)
+        {
+            try
+            {
+                if (socket == null)
+                {
+                    return;
+                }
+
+                socket.OnOpen -= _webSocketPublic_OnOpen;
+                socket.OnClose -= _webSocketPublic_OnClose;
+                socket.OnMessage -= _webSocketPublic_OnMessage;
+                socket.OnError -= _webSocketPublic_OnError;
+
+                if (socket.ReadyState == WebSocketState.Open)
+                {
+                    socket.CloseAsync();
+                }
+
+                socket.Dispose();
+            }
+            catch (Exception ex)
+            {
+                SendLogMessage(ex.ToString(), LogMessageType.Error);
             }
         }
 

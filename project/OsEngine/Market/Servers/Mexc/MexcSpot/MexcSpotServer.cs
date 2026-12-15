@@ -1271,6 +1271,8 @@ namespace OsEngine.Market.Servers.Mexc
                     {
                         _webSocketPublicSpot.Add(newSocket);
                     }
+                    // Abandoned on timeout. Helper detaches handlers first: no false DisconnectEvent.
+                    else { AbandonPublicSocket(newSocket); }
                 }
 
                 if (_webSocketPublicSpot.Count == 0)
@@ -1302,6 +1304,8 @@ namespace OsEngine.Market.Servers.Mexc
                         _webSocketPublicSpot.Add(newSocket);
                         _webSocketPublic = newSocket;
                     }
+                    // Abandoned on timeout. Helper detaches handlers first: no false DisconnectEvent.
+                    else { AbandonPublicSocket(newSocket); }
                 }
 
                 if (_webSocketPublic != null)
@@ -1313,6 +1317,33 @@ namespace OsEngine.Market.Servers.Mexc
             catch (Exception exception)
             {
                 SendLogMessage(exception.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void AbandonPublicSocket(WebSocket socket)
+        {
+            try
+            {
+                if (socket == null)
+                {
+                    return;
+                }
+
+                socket.OnOpen -= _webSocketPublic_OnOpen;
+                socket.OnClose -= _webSocketPublic_OnClose;
+                socket.OnMessage -= _webSocketPublic_OnMessage;
+                socket.OnError -= _webSocketPublic_OnError;
+
+                if (socket.ReadyState == WebSocketState.Open)
+                {
+                    socket.CloseAsync();
+                }
+
+                socket.Dispose();
+            }
+            catch (Exception ex)
+            {
+                SendLogMessage(ex.ToString(), LogMessageType.Error);
             }
         }
 
