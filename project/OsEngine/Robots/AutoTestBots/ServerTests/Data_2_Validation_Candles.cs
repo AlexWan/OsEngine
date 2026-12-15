@@ -635,12 +635,16 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
                 if (span != goodTimeSpan)
                 {
+                    // Tick division rounds an irregular gap down to whole missed buckets.
+                    long missingBuckets = (long)(span.Ticks / goodTimeSpan.Ticks) - 1;
 
                     SetNewError(
                         "Error 19. The time distance between the candles is wrong. TimeFrame: " + timeFrame.ToString() +
                         " Good distance: " + goodTimeSpan.ToString() +
                         " Real distance: " + span.ToString() +
-                        " CandleTime: " + candleNow.TimeStart.ToString());
+                        " CandleTime: " + candleNow.TimeStart.ToString() +
+                        " After: " + candleLast.TimeStart.ToString() +
+                        " Missing buckets: " + missingBuckets);
                     return;
 
                 }
