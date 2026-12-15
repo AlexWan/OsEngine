@@ -2540,6 +2540,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 }, headers: null, deadline: DateTime.UtcNow.AddSeconds(30));
 
                 bool renewed = false;
+                DateTime renewedExpiry = DateTime.MinValue;
 
                 lock (_tokenLocker)
                 {
@@ -2548,12 +2549,14 @@ namespace OsEngine.Market.Servers.FinamGrpc
                         ApplyTokenDetails(details, false);
                         _jwt = token;
                         renewed = true;
+                        renewedExpiry = _tokenExpiryUtc;
                     }
                 }
 
                 if (renewed)
                 {
                     ArmJwtRenewalDeadline();
+                    SendLogMessage("Finam [FX1683] JWT renewed via renewal stream, expiry=" + renewedExpiry.ToString("O"), LogMessageType.System);
                 }
             }
             catch (Exception error)
