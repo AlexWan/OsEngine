@@ -1127,6 +1127,115 @@ namespace OsEngine.Logging
             return null;
         }
 
+        /// <summary>
+        /// Reads up to <paramref name="count"/> recent log entries from today's log file
+        /// preserving original message types and supporting semicolons inside message text.
+        /// </summary>
+        public List<LogMessage> GetLastMessagesFromFile(int count)
+        {
+            var result = new List<LogMessage>();
+
+            if (count <= 0)
+            {
+                return result;
+            }
+
+            try
+            {
+                string date = DateTime.Now.Year + "_" + DateTime.Now.Month + "_" + DateTime.Now.Day;
+                string path = @"Engine\Log\" + _uniqName + @"Log_" + date + ".txt";
+
+                if (!File.Exists(path))
+                {
+                    string altPath = Path.Combine("Engine", "Log", _uniqName + "Log_" + date + ".txt");
+                    if (!File.Exists(altPath))
+                    {
+                        return result;
+                    }
+
+                    path = altPath;
+                }
+
+                var window = new Queue<LogMessage>(Math.Min(count, 1024));
+
+                using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (StreamReader reader = new StreamReader(stream))
+                {
+                    while (!reader.EndOfStream)
+                    {
+                        string line = reader.ReadLine();
+
+                        if (TryParseLogFileLine(line, out LogMessage parsed))
+                        {
+                            window.Enqueue(parsed);
+                            if (window.Count > count)
+                            {
+                                window.Dequeue();
+                            }
+                        }
+                    }
+                }
+
+                result.AddRange(window);
+                return result;
+            }
+            catch
+            {
+                return result;
+            }
+        }
+
+        private static bool TryParseLogFileLine(string line, out LogMessage parsed)
+        {
+            parsed = null;
+
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                return false;
+            }
+
+            int firstSep = line.IndexOf(';');
+            if (firstSep <= 0)
+            {
+                return false;
+            }
+
+            int secondSep = line.IndexOf(';', firstSep + 1);
+            if (secondSep <= firstSep + 1)
+            {
+                return false;
+            }
+
+            string timePart = line.Substring(0, firstSep);
+            string typePart = line.Substring(firstSep + 1, secondSep - firstSep - 1);
+            string bodyPart = line.Substring(secondSep + 1);
+
+            if (bodyPart.EndsWith(";"))
+            {
+                bodyPart = bodyPart.Substring(0, bodyPart.Length - 1);
+            }
+
+            if (!DateTime.TryParse(timePart, CultureInfo.CurrentCulture, DateTimeStyles.None, out DateTime time)
+                && !DateTime.TryParse(timePart, CultureInfo.InvariantCulture, DateTimeStyles.None, out time))
+            {
+                return false;
+            }
+
+            if (!Enum.TryParse<LogMessageType>(typePart, true, out LogMessageType type)
+                || !Enum.IsDefined(typeof(LogMessageType), type))
+            {
+                type = LogMessageType.System;
+            }
+
+            parsed = new LogMessage
+            {
+                Time = time,
+                Type = type,
+                Message = bodyPart
+            };
+            return true;
+        }
+
         // distribution
 
         /// <summary>
