@@ -4850,7 +4850,7 @@ namespace OsEngine.Market.Servers.BCS
 
                     if (response.status == "OK")
                     {
-                        AddReverseOrderId(clientOrderId, order.NumberUser);
+                        UpdateOrderIdsAfterReplace(order.NumberUser, clientOrderId);
                         order.Price = newPrice;
                         MyOrderEvent?.Invoke(order);
                     }
@@ -5561,6 +5561,16 @@ namespace OsEngine.Market.Servers.BCS
         {
             lock (_orderNumbersLocker)
             {
+                _numberByGuidOrders[clientOrderId] = userNumber;
+            }
+        }
+
+        // No queue entry: the queue tracks placement, a duplicate entry would evict the live pair.
+        private void UpdateOrderIdsAfterReplace(int userNumber, Guid clientOrderId)
+        {
+            lock (_orderNumbersLocker)
+            {
+                _guidByNumberOrders[userNumber] = clientOrderId;
                 _numberByGuidOrders[clientOrderId] = userNumber;
             }
         }
