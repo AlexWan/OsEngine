@@ -2699,6 +2699,18 @@ namespace OsEngine.Market.Servers.FinamGrpc
             if (root != null && root.IsCancellationRequested == false)
             {
                 _jwtAwaitFirstFrameAfterDeadline = true;
+
+                // Deadline restart re-opens the stream; record the throttle epoch so ForceStale does not double it.
+                DateTime expiryAtDeadline;
+
+                lock (_tokenLocker)
+                {
+                    expiryAtDeadline = _tokenExpiryUtc;
+                }
+
+                _jwtForcedRestartUtc = DateTime.UtcNow;
+                _jwtForcedExpiryEpoch = expiryAtDeadline;
+
                 SendLogMessage("Finam [FX1680] JWT renewal deadline elapsed, restarting stream", LogMessageType.System);
             }
         }
