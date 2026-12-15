@@ -1674,6 +1674,14 @@ namespace OsEngine.Market.Servers.OKX
                 return null;
             }
 
+            if (_accountRole != message.data[0].roleType)
+            {
+                _accountRole = message.data[0].roleType;
+                SendLogMessage("OKX account role: " + _accountRole + (_accountRole == "1"
+                    ? " (lead trader, 4 orders per 2 seconds for each swap)"
+                    : ""), LogMessageType.System);
+            }
+
             return message.data[0].posMode;
         }
 
@@ -4281,7 +4289,111 @@ namespace OsEngine.Market.Servers.OKX
         // docs: 20 requests per 2 seconds for set position mode
         private RateGate _rateGatePositionMode = new RateGate(1, TimeSpan.FromMilliseconds(100));
 
+        // docs: for a lead trader (copy trading) place order is limited to 4 requests per 2 seconds on each lead instrument.
+        // Such orders go through their own queue: waiting in SendOrder would also hold cancels and other instruments
+        private OkxOrderThrottle _leadOrders = new OkxOrderThrottle(4, 2050, 3);
+
+        private AutoResetEvent _leadOrdersSignal = new AutoResetEvent(false);
+
+        private Thread _leadOrdersThread;
+
+        // roleType from account/config: 0 - general user, 1 - lead trader, 2 - copy trader. null - not known yet
+        private volatile string _accountRole;
+
+        private bool IsLeadOrder(Order order)
+        {
+            // while the role is unknown the strict limit is kept: it is safe for any account
+            return (string.IsNullOrEmpty(_accountRole) || _accountRole == "1")
+                && order.SecurityNameCode.EndsWith("-SWAP");
+        }
+
         public void SendOrder(Order order)
+        {
+            if (IsLeadOrder(order) == false)
+            {
+                SendOrderToExchange(order);
+                return;
+            }
+
+            _leadOrders.Enqueue(order);
+
+            if (_leadOrdersThread == null)
+            {
+                _leadOrdersThread = new Thread(LeadOrdersThreadArea);
+                _leadOrdersThread.Name = "OkxLeadOrders";
+                _leadOrdersThread.IsBackground = true;
+                _leadOrdersThread.Start();
+            }
+
+            _leadOrdersSignal.Set();
+        }
+
+        private void LeadOrdersThreadArea()
+        {
+            while (IsCompletelyDeleted == false)
+            {
+                try
+                {
+                    if (ServerStatus == ServerConnectStatus.Disconnect)
+                    {
+                        FailLeadOrders();
+                        _leadOrdersSignal.WaitOne(1000);
+                        continue;
+                    }
+
+                    Order order = _leadOrders.TryTake(Environment.TickCount64, out long waitMs);
+
+                    if (order == null)
+                    {
+                        // not longer than a second: the connection may be lost while orders are waiting
+                        _leadOrdersSignal.WaitOne(waitMs < 0 ? 1000 : (int)Math.Min(waitMs, 1000));
+                        continue;
+                    }
+
+                    try
+                    {
+                        SendOrderToExchange(order);
+                    }
+                    finally
+                    {
+                        _leadOrders.SetSent(order, Environment.TickCount64);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    SendLogMessage($"LeadOrdersThreadArea - {ex.ToString()}", LogMessageType.Error);
+                    Thread.Sleep(1000);
+                }
+            }
+        }
+
+        // the connection is lost: waiting orders fail, as AServer does with new ones. Otherwise they would go out later at an old price
+        private void FailLeadOrders()
+        {
+            List<Order> orders = _leadOrders.TakeAll();
+
+            for (int i = 0; i < orders.Count; i++)
+            {
+                SendLogMessage($"Order {orders[i].NumberUser} ({orders[i].SecurityNameCode}) was waiting for the OKX rate limit " +
+                    "when the connection was lost. Order is not sent.", LogMessageType.Error);
+                CreateOrderFail(orders[i]);
+            }
+        }
+
+        // 50011 - rate limit reached: the order is not placed, it can be sent again
+        private bool TryRepeatByRateLimit(Order order, string code)
+        {
+            if (code != "50011"
+                || _leadOrders.TryReturn(order, Environment.TickCount64) == false)
+            {
+                return false;
+            }
+
+            SendLogMessage($"Order {order.NumberUser} ({order.SecurityNameCode}): OKX rate limit reached, the order will be sent again.", LogMessageType.System);
+            return true;
+        }
+
+        private void SendOrderToExchange(Order order)
         {
             _rateGatePlaceOrder.WaitToProceed();
 
@@ -4454,6 +4566,17 @@ namespace OsEngine.Market.Servers.OKX
                         || message.data.Count == 0
                         || message.data[0].sCode.Equals("0") == false)
                     {
+                        string errorCode = message != null
+                            && message.data != null
+                            && message.data.Count > 0
+                                ? message.data[0].sCode
+                                : message?.code;
+
+                        if (TryRepeatByRateLimit(order, errorCode))
+                        {
+                            return;
+                        }
+
                         CreateOrderFail(order);
 
                         string errorText = message != null
@@ -4465,6 +4588,11 @@ namespace OsEngine.Market.Servers.OKX
 
                         SendLogMessage($"SendOrderSwap - {errorText}", LogMessageType.Error);
                     }
+                }
+                else if (res.StatusCode == HttpStatusCode.TooManyRequests
+                    && TryRepeatByRateLimit(order, "50011"))
+                {
+                    return;
                 }
                 else
                 {
@@ -4670,6 +4798,12 @@ namespace OsEngine.Market.Servers.OKX
 
         public OrderStateType GetOrderStatus(Order order)
         {
+            if (_leadOrders.Contains(order))
+            {
+                // the order is still waiting for the rate limit, the exchange does not know it yet
+                return OrderStateType.None;
+            }
+
             try
             {
                 if (_timeOrdersCashCreate.AddSeconds(2) < DateTime.Now)
