@@ -1930,6 +1930,13 @@ namespace OsEngine.Market.Servers.Bitfinex
                     return;
                 }
 
+                if (webSocketPublicMarketDepths.ReadyState != WebSocketState.Open
+                    || webSocketPublicTrades.ReadyState != WebSocketState.Open)
+                {
+                    SendLogMessage($"CreateSubscribeMessageWebSocket: public socket not open, subscribe skipped for {security.Name}. MD ready={webSocketPublicMarketDepths.ReadyState} TR ready={webSocketPublicTrades.ReadyState}", LogMessageType.Warning);
+                    return;
+                }
+
                 // The dedup gate never retries a recorded name, so record it only when both public sockets are present.
                 _subscribedSecurities.Add(security.Name);
 
