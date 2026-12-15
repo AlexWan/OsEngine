@@ -1135,14 +1135,25 @@ namespace OsEngine.Entity.WebSocketOsEngine
         }
 
         /// <summary>
-        /// RFC 7692: входящее сообщение — сырой DEFLATE, оканчивающийся маркером 00 00 FF FF.
-        /// Маркер не вырезается: для DEFLATE-декодера это пустой stored-блок, он читается на месте.
-        /// Вырезать его можно было бы только с хвоста, поэтому вырезания нет вовсе — так маркер
-        /// внутри потока (sync flush посреди сообщения) гарантированно не трогается.
+        /// RFC 7692 7.2.2: the wire keeps stripped DEFLATE; re-append the sync-flush marker before inflating.
+        /// A truncated stream then fails as structural corruption instead of a silent partial inflate.
         /// </summary>
         private static byte[] Inflate(byte[] payload, int length)
         {
-            using (MemoryStream compressed = new MemoryStream(payload, 0, length, false))
+            if (length == 0)
+            {
+                return new byte[0];
+            }
+
+            // RFC 7692 7.2.2: the wire strips the sync-flush marker; append it before inflate
+            byte[] appended = new byte[length + 4];
+            Buffer.BlockCopy(payload, 0, appended, 0, length);
+            appended[length] = 0x00;
+            appended[length + 1] = 0x00;
+            appended[length + 2] = 0xFF;
+            appended[length + 3] = 0xFF;
+
+            using (MemoryStream compressed = new MemoryStream(appended, 0, appended.Length, false))
             using (DeflateStream deflate = new DeflateStream(compressed, CompressionMode.Decompress))
             using (MemoryStream result = new MemoryStream())
             {
@@ -1156,10 +1167,9 @@ namespace OsEngine.Entity.WebSocketOsEngine
                     {
                         read = deflate.Read(buffer, 0, buffer.Length);
                     }
-                    catch (InvalidDataException)
+                    catch (InvalidDataException ex)
                     {
-                        // поток обрывается на sync-flush без финального блока DEFLATE — это конец сообщения
-                        break;
+                        throw new WebSocketException("XT WebSocket: permessage-deflate inflate failed. " + ex.Message, ex);
                     }
 
                     if (read <= 0)
