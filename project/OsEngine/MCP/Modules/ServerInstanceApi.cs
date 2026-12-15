@@ -1135,7 +1135,7 @@ namespace OsEngine.MCP.Modules
                 count = requestedCount;
             }
 
-            List<LogMessage> messages = server.Log?.LoadMessageFromLastDay() ?? new List<LogMessage>();
+            List<LogMessage> messages = server.Log?.GetLastMessagesFromFile(count) ?? new List<LogMessage>();
 
             List<string> secretValues = CollectSecretValues(server);
 
