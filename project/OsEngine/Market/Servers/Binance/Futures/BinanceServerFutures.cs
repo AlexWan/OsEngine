@@ -4135,8 +4135,11 @@ namespace OsEngine.Market.Servers.Binance.Futures
         }
 
         // true = time base rebuilt. A failed or over-cutoff sync keeps any live base; staleness and the retry backoff bound the degradation.
+        // A response landing after Dispose must not resurrect the revoked base.
         private bool ApplyTimeResponse(string resTime, long rttMs, string source)
         {
+            if (_disposed) { return false; }
+
             long serverTimeMs = 0;
 
             if (!string.IsNullOrEmpty(resTime))
