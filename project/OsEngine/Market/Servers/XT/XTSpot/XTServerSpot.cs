@@ -775,7 +775,7 @@ namespace OsEngine.Market.Servers.XT.XTSpot
 
             // /private negotiates permessage-deflate: some XT edge nodes answer 426 to a bare handshake.
             // The offer names both no_context_takeover flags; XT /private may echo only the bare name.
-            // A confirmation without server_no_context_takeover is fail-closed: WebSocketDeflate.cs:366.
+            // A confirmation without server_no_context_takeover is fail-closed: see the Upgrade guard in WebSocketDeflate.cs.
             // Nodes not enforcing deflate ignore the offer (RFC 6455 §11.2); the channel stays uncompressed.
             private WebSocketDeflate _webSocketPrivate;
 
