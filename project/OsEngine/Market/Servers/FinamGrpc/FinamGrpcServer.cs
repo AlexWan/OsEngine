@@ -3764,6 +3764,21 @@ namespace OsEngine.Market.Servers.FinamGrpc
                     }
                 }
             }
+            // grpc-dotnet surfaces call cancellation as RpcException(Cancelled) wrapping an OCE.
+            catch (RpcException error) when (error.StatusCode == StatusCode.Cancelled && error.InnerException is OperationCanceledException)
+            {
+                if (lease.Cancellation.IsCancellationRequested == false)
+                {
+                    SendLogMessage(error.ToString(), LogMessageType.Error);
+                }
+                else
+                {
+                    if (lease.DeadlineArmed)
+                    {
+                        ReportJwtRenewalDeadline();
+                    }
+                }
+            }
             catch (Exception error)
             {
                 if (lease.Cancellation.IsCancellationRequested == false)
