@@ -154,6 +154,15 @@ namespace OsEngine.Market.Servers.TInvest
                     _pollSubscribedSecurities.Clear();
                 }
                 _subscribeRetryCounts.Clear();
+
+                // death accounting is session-bound: each Connect starts a fresh escalation budget
+                lock (_ordersStreamReconnectLocker)
+                {
+                    _ordersStreamReconnectFails = 0;
+                    _ordersReconnectLossCounted = false;
+                    _ordersReconnectedUtc = DateTime.MinValue;
+                }
+
                 // reconcile state is session-bound: after Connect the server has confirmed nothing yet
                 _reconcileEverAcked.Clear();
                 _reconcileResubLastTryUtc.Clear();
@@ -853,10 +862,11 @@ namespace OsEngine.Market.Servers.TInvest
         private int _tariffMdStreamOpen = 0;
         private int _tariffStreamLimitAll = -1;
         private int _tariffStreamOpenAll = 0;
-        // OrderStateStream row of StreamLimits, read under _tariffSnapshotLock; used by orders reconnect attempt log
+        // OrderStateStream row of StreamLimits; attempt log reads it unlocked, torn pair is benign noise
         private int _tariffOrdersStreamLimit = -1;
         private int _tariffOrdersStreamOpen = 0;
         private DateTime _tariffMdStreamTime = DateTime.MinValue;
+        private DateTime _bonusDecisionLogUtc = DateTime.MinValue;
 
         // FIX-0472 (R7.2): монотонный суффикс имён обёрток: (Count+1) переиспользует имена после
         // удалений пустых стримов ватчдогом и ломает поиск потерянного стрима по имени
@@ -2844,6 +2854,14 @@ namespace OsEngine.Market.Servers.TInvest
                 {
                     serverFree = Math.Max(serverFree, Math.Min(2, localFree));
                 }
+
+                // Stale Open makes this branch recur; throttle the decision line out of subscription noise
+                if (DateTime.UtcNow - _bonusDecisionLogUtc > TimeSpan.FromSeconds(60))
+                {
+                    _bonusDecisionLogUtc = DateTime.UtcNow;
+                    SendLogMessage("MD bonus decision: Open=" + openMd + " Limit=" + limitMd
+                        + " result=" + (anyR5Blocked ? "suppressed_by_R5" : "granted"), LogMessageType.System);
+                }
             }
 
             return Math.Min(serverFree, localFree);
@@ -4073,7 +4091,7 @@ namespace OsEngine.Market.Servers.TInvest
             }
             finally
             {
-                _promoteBatchRunning = 0;
+                Interlocked.Exchange(ref _promoteBatchRunning, 0);
             }
         }
 
@@ -4092,11 +4110,16 @@ namespace OsEngine.Market.Servers.TInvest
                     && wrapper.Subscriptions.Count > 0
                     && wrapper.Subscriptions.Count < 99
                     && wrapper.Name.EndsWith(streamSuffix)
-                    && DateTime.UtcNow >= wrapper.StreamBlockedUntilUtc
-                    && TryReconnectDataStream(wrapper) == true)
+                    && DateTime.UtcNow >= wrapper.StreamBlockedUntilUtc)
                 {
-                    SendLogMessage("Revived disconnected stream on demand: " + wrapper.Name, LogMessageType.System);
-                    return wrapper;
+                    // Subscribe() is a caller thread: one revive attempt per call, the next call retries
+                    if (TryReconnectDataStream(wrapper) == true)
+                    {
+                        SendLogMessage("Revived disconnected stream on demand: " + wrapper.Name, LogMessageType.System);
+                        return wrapper;
+                    }
+
+                    break;
                 }
             }
 
@@ -6333,8 +6356,10 @@ namespace OsEngine.Market.Servers.TInvest
                         {
                             lock (_ordersStreamReconnectLocker)
                             {
-                                if (_ordersReconnectedUtc == DateTime.MinValue
-                                    || DateTime.UtcNow - _ordersReconnectedUtc > TimeSpan.FromSeconds(30))
+                                // One death owns one bucket: the flag holds the episode until the next checkpoint
+                                if ((_ordersReconnectedUtc == DateTime.MinValue
+                                        || DateTime.UtcNow - _ordersReconnectedUtc > TimeSpan.FromSeconds(30))
+                                    && _ordersReconnectLossCounted == false)
                                 {
                                     _ordersStreamReconnectFails++;
                                     _ordersReconnectLossCounted = true;
