@@ -1026,16 +1026,22 @@ namespace OsEngine.Market.Servers
             }
 
 
-            if (!File.Exists(@"Engine\" + ServerNameUnique + @"Params.txt"))
+            string paramsPath = @"Engine\" + ServerNameUnique + @"Params.txt";
+
+            if (!File.Exists(paramsPath))
             {
                 return param;
             }
             try
             {
-                using (StreamReader reader = new StreamReader(@"Engine\" + ServerNameUnique + @"Params.txt"))
+                using (StreamReader reader = new StreamReader(paramsPath))
                 {
+                    int lineNo = 0;
+                    bool rowErrorLogged = false;
+
                     while (reader.EndOfStream == false)
                     {
+                        lineNo++;
                         string save = reader.ReadLine();
 
                         string[] saveAr = save.Split('^');
@@ -1079,7 +1085,25 @@ namespace OsEngine.Market.Servers
                             continue;
                         }
 
-                        oldParam.LoadFromStr(save);
+                        try
+                        {
+                            oldParam.LoadFromStr(save);
+                        }
+                        catch (Exception error)
+                        {
+                            // A broken row must not abort the scan; the parameters below it are still valid
+                            if (rowErrorLogged == false)
+                            {
+                                // one row error per read caps log volume when the file is rescanned per parameter
+                                rowErrorLogged = true;
+                                string rowErrorMessage = "Server parameters file " + paramsPath + ", line " + lineNo + ", type " + saveAr[0] + ", skipped. " + error.ToString();
+                                SendLogMessage(rowErrorMessage, LogMessageType.Error);
+                                // per-server log listeners attach after construction; the master channel is always live
+                                ServerMaster.SendNewLogMessage(ServerNameUnique + ": " + rowErrorMessage, LogMessageType.Error);
+                            }
+
+                            continue;
+                        }
 
                         if (oldParam.Name == param.Name &&
                             oldParam.Type == param.Type)
@@ -1098,7 +1122,7 @@ namespace OsEngine.Market.Servers
             }
             catch (Exception error)
             {
-                SendLogMessage(error.ToString(), LogMessageType.Error);
+                SendLogMessage("Failed to read server parameters file " + paramsPath + ". " + error.ToString(), LogMessageType.Error);
             }
             return param;
         }
