@@ -856,7 +856,8 @@ namespace OsEngine.MCP.Modules
                         type = "object",
                         properties = new
                         {
-                            bot_name = new { type = "string", description = "Optional unique robot name. If omitted, returns settings for all robots" }
+                            bot_id = new { type = new[] { "string", "integer" }, description = "Optional robot number or unique name. If omitted, returns settings for all robots" },
+                            bot_name = new { type = "string", description = "Optional unique robot name (alias for bot_id). If omitted, returns settings for all robots" }
                         },
                         required = new string[0]
                     }
@@ -870,22 +871,24 @@ namespace OsEngine.MCP.Modules
                         type = "object",
                         properties = new
                         {
-                            bot_name = new { type = "string", description = "Optional unique robot name. If omitted, settings apply to all listed robots" },
+                            bot_id = new { type = new[] { "string", "integer" }, description = "Optional robot number or unique name. If omitted, settings apply to all listed robots" },
+                            bot_name = new { type = "string", description = "Optional unique robot name (alias for bot_id). If omitted, settings apply to all listed robots" },
                             settings = new
                             {
                                 type = "array",
-                                description = "Array of {bot_name, group, mult, is_on}",
+                                description = "Array of {bot_name or bot_id, group, mult, is_on}",
                                 items = new
                                 {
                                     type = "object",
                                     properties = new
                                     {
+                                        bot_id = new { type = new[] { "string", "integer" } },
                                         bot_name = new { type = "string" },
                                         group = new { type = "string" },
                                         mult = new { type = "number" },
                                         is_on = new { type = "boolean" }
                                     },
-                                    required = new[] { "bot_name" }
+                                    required = new string[0]
                                 }
                             }
                         },
@@ -901,7 +904,8 @@ namespace OsEngine.MCP.Modules
                         type = "object",
                         properties = new
                         {
-                            bot_name = new { type = "string", description = "Optional unique robot name. If omitted, returns summary for all robots" }
+                            bot_id = new { type = new[] { "string", "integer" }, description = "Optional robot number or unique name. If omitted, returns summary for all robots" },
+                            bot_name = new { type = "string", description = "Optional unique robot name (alias for bot_id). If omitted, returns summary for all robots" }
                         },
                         required = new string[0]
                     }
@@ -915,7 +919,8 @@ namespace OsEngine.MCP.Modules
                         type = "object",
                         properties = new
                         {
-                            bot_name = new { type = "string", description = "Optional unique robot name. If omitted, returns equity for all robots" },
+                            bot_id = new { type = new[] { "string", "integer" }, description = "Optional robot number or unique name. If omitted, returns equity for all robots" },
+                            bot_name = new { type = "string", description = "Optional unique robot name (alias for bot_id). If omitted, returns equity for all robots" },
                             chart_type = new { type = "string", description = "Absolute, Percent1Contract, DepositPercent" }
                         },
                         required = new string[0]
@@ -930,7 +935,8 @@ namespace OsEngine.MCP.Modules
                         type = "object",
                         properties = new
                         {
-                            bot_name = new { type = "string", description = "Optional unique robot name. If omitted, returns statistics for all robots" },
+                            bot_id = new { type = new[] { "string", "integer" }, description = "Optional robot number or unique name. If omitted, returns statistics for all robots" },
+                            bot_name = new { type = "string", description = "Optional unique robot name (alias for bot_id). If omitted, returns statistics for all robots" },
                             side = new { type = "string", description = "All, Long, Short" }
                         },
                         required = new string[0]
@@ -945,7 +951,8 @@ namespace OsEngine.MCP.Modules
                         type = "object",
                         properties = new
                         {
-                            bot_name = new { type = "string", description = "Optional unique robot name. If omitted, returns drawdown for all robots" }
+                            bot_id = new { type = new[] { "string", "integer" }, description = "Optional robot number or unique name. If omitted, returns drawdown for all robots" },
+                            bot_name = new { type = "string", description = "Optional unique robot name (alias for bot_id). If omitted, returns drawdown for all robots" }
                         },
                         required = new string[0]
                     }
@@ -959,7 +966,8 @@ namespace OsEngine.MCP.Modules
                         type = "object",
                         properties = new
                         {
-                            bot_name = new { type = "string", description = "Optional unique robot name. If omitted, returns volumes for all robots" }
+                            bot_id = new { type = new[] { "string", "integer" }, description = "Optional robot number or unique name. If omitted, returns volumes for all robots" },
+                            bot_name = new { type = "string", description = "Optional unique robot name (alias for bot_id). If omitted, returns volumes for all robots" }
                         },
                         required = new string[0]
                     }
@@ -973,7 +981,8 @@ namespace OsEngine.MCP.Modules
                         type = "object",
                         properties = new
                         {
-                            bot_name = new { type = "string", description = "Optional unique robot name. If omitted, returns open positions for all robots" },
+                            bot_id = new { type = new[] { "string", "integer" }, description = "Optional robot number or unique name. If omitted, returns open positions for all robots" },
+                            bot_name = new { type = "string", description = "Optional unique robot name (alias for bot_id). If omitted, returns open positions for all robots" },
                             limit = new { type = "integer" },
                             offset = new { type = "integer" }
                         },
@@ -989,7 +998,8 @@ namespace OsEngine.MCP.Modules
                         type = "object",
                         properties = new
                         {
-                            bot_name = new { type = "string", description = "Optional unique robot name. If omitted, returns closed positions for all robots" },
+                            bot_id = new { type = new[] { "string", "integer" }, description = "Optional robot number or unique name. If omitted, returns closed positions for all robots" },
+                            bot_name = new { type = "string", description = "Optional unique robot name (alias for bot_id). If omitted, returns closed positions for all robots" },
                             include_failed = new { type = "boolean" },
                             limit = new { type = "integer" },
                             offset = new { type = "integer" }
@@ -5203,12 +5213,7 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("Parameters must be an object");
             }
 
-            string botName = GetOptionalBotName(parameters);
-
-            if (botName != null && !BotWithNameExists(master, botName))
-            {
-                throw new ArgumentException($"Robot '{botName}' not found");
-            }
+            string botName = ResolveOptionalBotName(master, parameters);
 
             List<JournalBotSetting> settings = LoadJournalSettings(master, botName);
 
@@ -5224,12 +5229,7 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("Parameters must be an object");
             }
 
-            string botName = GetOptionalBotName(parameters);
-
-            if (botName != null && !BotWithNameExists(master, botName))
-            {
-                throw new ArgumentException($"Robot '{botName}' not found");
-            }
+            string botName = ResolveOptionalBotName(master, parameters);
 
             if (!parameters.TryGetProperty("settings", out JsonElement settingsElement)
                 || settingsElement.ValueKind != JsonValueKind.Array)
@@ -5247,13 +5247,7 @@ namespace OsEngine.MCP.Modules
                     continue;
                 }
 
-                if (!item.TryGetProperty("bot_name", out JsonElement nameElement)
-                    || nameElement.ValueKind != JsonValueKind.String)
-                {
-                    continue;
-                }
-
-                string name = nameElement.GetString() ?? string.Empty;
+                string name = ResolveOptionalBotName(master, item) ?? string.Empty;
 
                 if (string.IsNullOrWhiteSpace(name))
                 {
@@ -5311,21 +5305,53 @@ namespace OsEngine.MCP.Modules
             return new { updated = updated, updated_count = updated.Count };
         }
 
-        private string GetOptionalBotName(JsonElement parameters)
+        private string ResolveOptionalBotName(OsTraderMaster master, JsonElement parameters)
         {
             if (parameters.ValueKind != JsonValueKind.Object)
             {
                 return null;
             }
 
+            string resolvedByName = null;
             if (parameters.TryGetProperty("bot_name", out JsonElement botNameElement)
-                && botNameElement.ValueKind == JsonValueKind.String)
+                && botNameElement.ValueKind != JsonValueKind.Null)
             {
-                string name = botNameElement.GetString() ?? string.Empty;
-                return string.IsNullOrWhiteSpace(name) ? null : name;
+                if (botNameElement.ValueKind != JsonValueKind.String)
+                {
+                    throw new ArgumentException("bot_name must be a string");
+                }
+
+                string candidate = botNameElement.GetString() ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(candidate))
+                {
+                    if (!BotWithNameExists(master, candidate))
+                    {
+                        throw new ArgumentException($"Robot '{candidate}' not found");
+                    }
+
+                    resolvedByName = candidate;
+                }
             }
 
-            return null;
+            string resolvedById = null;
+            if (parameters.TryGetProperty("bot_id", out JsonElement botIdElement)
+                && botIdElement.ValueKind != JsonValueKind.Null)
+            {
+                if (botIdElement.ValueKind != JsonValueKind.String
+                    || !string.IsNullOrWhiteSpace(botIdElement.GetString()))
+                {
+                    BotPanel bot = FindBot(master, botIdElement);
+                    resolvedById = bot.NameStrategyUniq;
+                }
+            }
+
+            if (resolvedByName != null && resolvedById != null && resolvedByName != resolvedById)
+            {
+                throw new ArgumentException(
+                    $"Conflicting 'bot_name' ('{resolvedByName}') and 'bot_id' ('{resolvedById}') refer to different robots");
+            }
+
+            return resolvedByName ?? resolvedById;
         }
 
         private bool BotWithNameExists(OsTraderMaster master, string name)
@@ -5479,8 +5505,7 @@ namespace OsEngine.MCP.Modules
         private object GetJournalSummary(JsonElement parameters)
         {
             OsTraderMaster master = GetMasterRequired();
-            string botName = GetOptionalBotName(parameters);
-            ValidateBotNameIfSpecified(master, botName);
+            string botName = ResolveOptionalBotName(master, parameters);
 
             List<Position> positions = GetPositions(master, botName, PositionSet.ClosedAndOpen);
             List<Position> deals = positions.FindAll(p => p.State != PositionStateType.OpeningFail);
@@ -5517,8 +5542,7 @@ namespace OsEngine.MCP.Modules
         private object GetJournalEquity(JsonElement parameters)
         {
             OsTraderMaster master = GetMasterRequired();
-            string botName = GetOptionalBotName(parameters);
-            ValidateBotNameIfSpecified(master, botName);
+            string botName = ResolveOptionalBotName(master, parameters);
 
             string chartType = GetOptionalString(parameters, "chart_type") ?? "DepositPercent";
 
@@ -5550,8 +5574,7 @@ namespace OsEngine.MCP.Modules
         private object GetJournalStatistics(JsonElement parameters)
         {
             OsTraderMaster master = GetMasterRequired();
-            string botName = GetOptionalBotName(parameters);
-            ValidateBotNameIfSpecified(master, botName);
+            string botName = ResolveOptionalBotName(master, parameters);
 
             string side = GetOptionalString(parameters, "side") ?? "All";
 
@@ -5605,8 +5628,7 @@ namespace OsEngine.MCP.Modules
         private object GetJournalDrawdown(JsonElement parameters)
         {
             OsTraderMaster master = GetMasterRequired();
-            string botName = GetOptionalBotName(parameters);
-            ValidateBotNameIfSpecified(master, botName);
+            string botName = ResolveOptionalBotName(master, parameters);
 
             List<Position> positions = GetPositions(master, botName, PositionSet.ClosedAndOpen);
             List<Position> deals = positions.FindAll(p => p.State != PositionStateType.OpeningFail);
@@ -5649,8 +5671,7 @@ namespace OsEngine.MCP.Modules
         private object GetJournalVolume(JsonElement parameters)
         {
             OsTraderMaster master = GetMasterRequired();
-            string botName = GetOptionalBotName(parameters);
-            ValidateBotNameIfSpecified(master, botName);
+            string botName = ResolveOptionalBotName(master, parameters);
 
             List<Position> positions = GetPositions(master, botName, PositionSet.ClosedAndOpen);
             List<Position> deals = positions.FindAll(p => p.State != PositionStateType.OpeningFail);
@@ -5697,8 +5718,7 @@ namespace OsEngine.MCP.Modules
         private object GetJournalOpenPositions(JsonElement parameters)
         {
             OsTraderMaster master = GetMasterRequired();
-            string botName = GetOptionalBotName(parameters);
-            ValidateBotNameIfSpecified(master, botName);
+            string botName = ResolveOptionalBotName(master, parameters);
 
             int limit = GetOptionalInt(parameters, "limit") ?? int.MaxValue;
             int offset = GetOptionalInt(parameters, "offset") ?? 0;
@@ -5717,8 +5737,7 @@ namespace OsEngine.MCP.Modules
         private object GetJournalClosedPositions(JsonElement parameters)
         {
             OsTraderMaster master = GetMasterRequired();
-            string botName = GetOptionalBotName(parameters);
-            ValidateBotNameIfSpecified(master, botName);
+            string botName = ResolveOptionalBotName(master, parameters);
 
             bool includeFailed = GetOptionalBool(parameters, "include_failed") ?? false;
             int limit = GetOptionalInt(parameters, "limit") ?? int.MaxValue;
@@ -5882,14 +5901,6 @@ namespace OsEngine.MCP.Modules
                 profit_percent = pos.ProfitPortfolioPercent,
                 commission = pos.CommissionTotal()
             };
-        }
-
-        private void ValidateBotNameIfSpecified(OsTraderMaster master, string botName)
-        {
-            if (botName != null && !BotWithNameExists(master, botName))
-            {
-                throw new ArgumentException($"Robot '{botName}' not found");
-            }
         }
 
         private string GetOptionalString(JsonElement parameters, string propertyName)
