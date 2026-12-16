@@ -208,7 +208,9 @@ namespace OsEngine.Journal.Internal
 
             for (int i = 0; i < deals.Length; i++)
             {
-                if (IsServiceDeal(deals[i]))
+                if (IsServiceDeal(deals[i])
+                    || (string.IsNullOrEmpty(deals[i].SecurityName) == false
+                        && deals[i].SecurityName.EndsWith("_divs", StringComparison.Ordinal)))
                 {
                     continue;
                 }

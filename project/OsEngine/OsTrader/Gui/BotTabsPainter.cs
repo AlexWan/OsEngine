@@ -1163,6 +1163,50 @@ namespace OsEngine.OsTrader.Gui
             return row;
         }
 
+        private static int GetPositionsCountForDisplay(BotPanel bot, bool onlyOpen)
+        {
+            int count = 0;
+
+            if (bot == null)
+            {
+                return count;
+            }
+
+            List<Journal.Journal> journals = bot.GetJournals();
+
+            if (journals == null)
+            {
+                return count;
+            }
+
+            for (int i = 0; i < journals.Count; i++)
+            {
+                if (journals[i] == null)
+                {
+                    continue;
+                }
+
+                List<Position> positions = onlyOpen
+                    ? journals[i].OpenPositions
+                    : journals[i].AllPosition;
+
+                if (positions == null)
+                {
+                    continue;
+                }
+
+                for (int j = 0; j < positions.Count; j++)
+                {
+                    if (BotPanel.IsTradingPositionForDisplay(positions[j]))
+                    {
+                        count++;
+                    }
+                }
+            }
+
+            return count;
+        }
+
         private DataGridViewRow GetRow(BotPanel bot, int num)
         {
             /*
@@ -1211,7 +1255,7 @@ colum10.HeaderText = "Action";
             }
 
             row.Cells.Add(new DataGridViewTextBoxCell());
-            row.Cells[4].Value = bot.PositionsCount.ToString() + "/" + bot.AllPositionsCount.ToString();
+            row.Cells[4].Value = GetPositionsCountForDisplay(bot, true) + "/" + GetPositionsCountForDisplay(bot, false);
 
             row.Cells.Add(new DataGridViewCheckBoxCell());
             row.Cells[5].Value = bot.OnOffEventsInTabs;
@@ -1436,9 +1480,11 @@ colum9.HeaderText = "Journal";
                         }
                     }
 
-                    if (row.Cells[4].Value == null || (row.Cells[4].Value != null && row.Cells[4].Value.ToString() != bot.PositionsCount.ToString() + "/" + bot.AllPositionsCount.ToString()))
+                    string positionsCount = GetPositionsCountForDisplay(bot, true) + "/" + GetPositionsCountForDisplay(bot, false);
+
+                    if (row.Cells[4].Value == null || (row.Cells[4].Value != null && row.Cells[4].Value.ToString() != positionsCount))
                     {
-                        row.Cells[4].Value = bot.PositionsCount.ToString() + "/" + bot.AllPositionsCount.ToString();
+                        row.Cells[4].Value = positionsCount;
                     }
 
                     if (row.Cells[5].Value == null ||

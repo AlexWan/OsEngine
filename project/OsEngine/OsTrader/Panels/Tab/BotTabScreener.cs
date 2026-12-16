@@ -155,6 +155,26 @@ namespace OsEngine.OsTrader.Panels.Tab
             }
         }
 
+        private static int CountTradingPositionsForDisplay(List<Position> positions)
+        {
+            int count = 0;
+
+            if (positions == null)
+            {
+                return count;
+            }
+
+            for (int i = 0; i < positions.Count; i++)
+            {
+                if (BotPanel.IsTradingPositionForDisplay(positions[i]))
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
         /// <summary>
         /// Draw the last ask, bid, last and number of positions
         /// </summary>
@@ -199,8 +219,8 @@ namespace OsEngine.OsTrader.Panels.Tab
 
                     decimal last = 0;
 
-                    int posCurr = tab.PositionsOpenAll.Count;
-                    int posTotal = tab.PositionsAll.Count;
+                    int posCurr = CountTradingPositionsForDisplay(tab.PositionsOpenAll);
+                    int posTotal = CountTradingPositionsForDisplay(tab.PositionsAll);
 
                     if (tab.CandlesAll != null && tab.CandlesAll.Count != 0)
                     {

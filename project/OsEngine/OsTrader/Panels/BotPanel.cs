@@ -1273,6 +1273,23 @@ position => position.State != PositionStateType.OpeningFail
         }
 
         /// <summary>
+        /// Для таблиц с количеством позиций: только реальные торговые позиции,
+        /// без служебной синтетики, налогов, маржи и неуспешных попыток открытия.
+        /// </summary>
+        internal static bool IsTradingPositionForDisplay(Position position)
+        {
+            if (position == null
+                || position.State == PositionStateType.OpeningFail
+                || PositionStatisticGenerator.IsServiceDeal(position))
+            {
+                return false;
+            }
+
+            return string.IsNullOrEmpty(position.SecurityName)
+                || position.SecurityName.EndsWith("_divs", StringComparison.Ordinal) == false;
+        }
+
+        /// <summary>
         /// the number of positions at the tabs of the robot
         /// </summary>
         public int PositionsCount
