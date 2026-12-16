@@ -829,8 +829,7 @@ namespace OsEngine.Logging
                     _messageSender.AddNewMessage(messageLog);
                 }
             }
-            if (type == LogMessageType.Error
-                && _errorLogShutDown == false)
+            if (type == LogMessageType.Error)
             {
                 LogMessage messageLog = new LogMessage { Message = message, Time = DateTime.Now, Type = type };
                 SetNewErrorMessage(messageLog);
@@ -1390,9 +1389,6 @@ namespace OsEngine.Logging
             ServerMaster.SendNewLogMessage(e.ToString(), Logging.LogMessageType.Error);
         }
 
-        // volatile: single UI-thread writer, cross-thread readers. Do not remove.
-        private static volatile bool _errorLogShutDown = false;
-
         /// <summary>
         /// count of Error messages posted to UI dispatcher but not yet processed
         /// страховка от наводнения очереди диспетчера при шторме ошибок
@@ -1424,27 +1420,6 @@ namespace OsEngine.Logging
                 // освободить слот in-flight до вставки строки
                 Interlocked.Decrement(ref _errorUiPending);
 
-                if (_gridErrorLog.Rows.Count == 500)
-                {
-                    DataGridViewRow row1 = new DataGridViewRow();
-                    row1.Cells.Add(new DataGridViewTextBoxCell());
-                    row1.Cells[0].Value = DateTime.Now.ToString(OsLocalization.CurCulture);
-
-                    row1.Cells.Add(new DataGridViewTextBoxCell());
-                    row1.Cells[1].Value = LogMessageType.Error;
-
-                    row1.Cells.Add(new DataGridViewTextBoxCell());
-                    row1.Cells[2].Value = "To much ERRORS. Error log shut down.";
-                    _gridErrorLog.Rows.Insert(0, row1);
-                    _errorLogShutDown = true;
-                    return;
-                }
-                else if (_gridErrorLog.Rows.Count > 500)
-                {
-                    _errorLogShutDown = true;
-                    return;
-                }
-
                 DataGridViewRow row = new DataGridViewRow();
                 row.Cells.Add(new DataGridViewTextBoxCell());
                 row.Cells[0].Value = DateTime.Now.ToString(OsLocalization.CurCulture);
@@ -1455,6 +1430,11 @@ namespace OsEngine.Logging
                 row.Cells.Add(new DataGridViewTextBoxCell());
                 row.Cells[2].Value = message.Message;
                 _gridErrorLog.Rows.Insert(0, row);
+
+                while (_gridErrorLog.Rows.Count > 500)
+                {
+                    _gridErrorLog.Rows.RemoveAt(_gridErrorLog.Rows.Count - 1);
+                }
 
                 if (PrimeSettingsMaster.ErrorLogMessageBoxIsActive
                     && _logErrorUi == null)
@@ -1531,7 +1511,6 @@ namespace OsEngine.Logging
                 }
 
                 _gridErrorLog.Rows.Clear();
-                _errorLogShutDown = false;
             }
             catch
             {
