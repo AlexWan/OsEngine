@@ -1016,36 +1016,43 @@ namespace OsEngine.Market.Servers.Tester
 
         public void TestingFastOnOff()
         {
-            if (TesterRegime == TesterRegime.NotActive)
+            try
             {
-                return;
-            }
-            if (_dataIsActive == false)
-            {
-                return;
-            }
-
-            TesterRegime = TesterRegime.Play;
-
-            if (TestingFastIsActivate == false)
-            {
-                TestingFastIsActivate = true;
-            }
-            else
-            {
-                TestingFastIsActivate = false;
-            }
-
-            // BUG-0485 rework round 4: called from under _ordersActiveLocker on the FF path
-            // (CheckWaitOrdersRegime); the raise goes through the deferred queue (see TesterRegime)
-            EmitOrderEventDelayed(() =>
-            {
-                Action handler = TestingFastEvent;
-                if (handler != null)
+                if (TesterRegime == TesterRegime.NotActive)
                 {
-                    handler();
+                    return;
                 }
-            });
+                if (_dataIsActive == false)
+                {
+                    return;
+                }
+
+                TesterRegime = TesterRegime.Play;
+
+                if (TestingFastIsActivate == false)
+                {
+                    TestingFastIsActivate = true;
+                }
+                else
+                {
+                    TestingFastIsActivate = false;
+                }
+
+                // BUG-0485 rework round 4: called from under _ordersActiveLocker on the FF path
+                // (CheckWaitOrdersRegime); the raise goes through the deferred queue (see TesterRegime)
+                EmitOrderEventDelayed(() =>
+                {
+                    Action handler = TestingFastEvent;
+                    if (handler != null)
+                    {
+                        handler();
+                    }
+                });
+            }
+            catch (Exception error)
+            {
+                SendLogMessage(error.ToString(), LogMessageType.Error);
+            }
         }
 
         public bool TestingFastIsActivate;

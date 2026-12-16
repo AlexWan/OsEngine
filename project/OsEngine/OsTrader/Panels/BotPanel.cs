@@ -1079,31 +1079,39 @@ namespace OsEngine.OsTrader.Panels
         {
             get
             {
-                List<Journal.Journal> journals = GetJournals();
-
-                if (journals == null ||
-                    journals.Count == 0)
+                try
                 {
-                    return 0;
-                }
+                    List<Journal.Journal> journals = GetJournals();
 
-                decimal result = 0;
-
-                for (int i = 0; i < journals.Count; i++)
-                {
-                    if (journals[i].AllPosition == null ||
-                        journals[i].AllPosition.Count == 0)
+                    if (journals == null ||
+                        journals.Count == 0)
                     {
-                        continue;
+                        return 0;
                     }
 
-                    List<Position> positions = journals[i].AllPosition.FindAll((
-position => position.State != PositionStateType.OpeningFail
-&& position.EntryPrice != 0 && position.ClosePrice != 0));
+                    decimal result = 0;
 
-                    result += PositionStatisticGenerator.GetAllProfitPercent(positions.ToArray(), false);
+                    for (int i = 0; i < journals.Count; i++)
+                    {
+                        if (journals[i].AllPosition == null ||
+                            journals[i].AllPosition.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        List<Position> positions = journals[i].AllPosition.FindAll((
+    position => position.State != PositionStateType.OpeningFail
+    && position.EntryPrice != 0 && position.ClosePrice != 0));
+
+                        result += PositionStatisticGenerator.GetAllProfitPercent(positions.ToArray(), false);
+                    }
+                    return result;
                 }
-                return result;
+                catch (Exception error)
+                {
+                    SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                    return 0;
+                }
             }
         }
 
@@ -1114,31 +1122,39 @@ position => position.State != PositionStateType.OpeningFail
         {
             get
             {
-                List<Journal.Journal> journals = GetJournals();
-
-                if (journals == null ||
-                    journals.Count == 0)
+                try
                 {
-                    return 0;
-                }
+                    List<Journal.Journal> journals = GetJournals();
 
-                decimal result = 0;
-
-                for (int i = 0; i < journals.Count; i++)
-                {
-                    if (journals[i].AllPosition == null ||
-                        journals[i].AllPosition.Count == 0)
+                    if (journals == null ||
+                        journals.Count == 0)
                     {
-                        continue;
+                        return 0;
                     }
 
-                    List<Position> positions = journals[i].AllPosition.FindAll((
-position => position.State != PositionStateType.OpeningFail
-&& position.EntryPrice != 0 && position.ClosePrice != 0));
+                    decimal result = 0;
 
-                    result += PositionStatisticGenerator.GetAllProfitInAbsolute(positions.ToArray(), false);
+                    for (int i = 0; i < journals.Count; i++)
+                    {
+                        if (journals[i].AllPosition == null ||
+                            journals[i].AllPosition.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        List<Position> positions = journals[i].AllPosition.FindAll((
+    position => position.State != PositionStateType.OpeningFail
+    && position.EntryPrice != 0 && position.ClosePrice != 0));
+
+                        result += PositionStatisticGenerator.GetAllProfitInAbsolute(positions.ToArray(), false);
+                    }
+                    return result;
                 }
-                return result;
+                catch (Exception error)
+                {
+                    SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                    return 0;
+                }
             }
         }
 
@@ -1149,31 +1165,39 @@ position => position.State != PositionStateType.OpeningFail
         {
             get
             {
-                List<Journal.Journal> journals = GetJournals();
-
-                if (journals == null ||
-                    journals.Count == 0)
+                try
                 {
-                    return 0;
-                }
+                    List<Journal.Journal> journals = GetJournals();
 
-                decimal result = 0;
-
-                for (int i = 0; i < journals.Count; i++)
-                {
-                    if (journals[i].AllPosition == null ||
-                        journals[i].AllPosition.Count == 0)
+                    if (journals == null ||
+                        journals.Count == 0)
                     {
-                        continue;
+                        return 0;
                     }
 
-                    List<Position> positions = journals[i].AllPosition.FindAll((
-                    position => position.State != PositionStateType.OpeningFail
-                    && position.EntryPrice != 0 && position.ClosePrice != 0));
+                    decimal result = 0;
 
-                    result += PositionStatisticGenerator.GetMiddleProfitInPercentOneContract(positions.ToArray());
+                    for (int i = 0; i < journals.Count; i++)
+                    {
+                        if (journals[i].AllPosition == null ||
+                            journals[i].AllPosition.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        List<Position> positions = journals[i].AllPosition.FindAll((
+                        position => position.State != PositionStateType.OpeningFail
+                        && position.EntryPrice != 0 && position.ClosePrice != 0));
+
+                        result += PositionStatisticGenerator.GetMiddleProfitInPercentOneContract(positions.ToArray());
+                    }
+                    return result;
                 }
-                return result;
+                catch (Exception error)
+                {
+                    SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                    return 0;
+                }
             }
         }
 
@@ -1184,26 +1208,34 @@ position => position.State != PositionStateType.OpeningFail
         {
             get
             {
-                List<Journal.Journal> journals = GetJournals();
-
-                if (journals == null ||
-                    journals.Count == 0)
+                try
                 {
+                    List<Journal.Journal> journals = GetJournals();
+
+                    if (journals == null ||
+                        journals.Count == 0)
+                    {
+                        return 0;
+                    }
+
+                    decimal result = 0;
+
+                    for (int i = 0; i < journals.Count; i++)
+                    {
+                        if (journals[i].AllPosition == null ||
+                            journals[i].AllPosition.Count == 0)
+                        {
+                            continue;
+                        }
+                        result += PositionStatisticGenerator.GetProfitFactor(journals[i].AllPosition.ToArray());
+                    }
+                    return result;
+                }
+                catch (Exception error)
+                {
+                    SendNewLogMessage(error.ToString(), LogMessageType.Error);
                     return 0;
                 }
-
-                decimal result = 0;
-
-                for (int i = 0; i < journals.Count; i++)
-                {
-                    if (journals[i].AllPosition == null ||
-                        journals[i].AllPosition.Count == 0)
-                    {
-                        continue;
-                    }
-                    result += PositionStatisticGenerator.GetProfitFactor(journals[i].AllPosition.ToArray());
-                }
-                return result;
             }
         }
 
@@ -1214,26 +1246,34 @@ position => position.State != PositionStateType.OpeningFail
         {
             get
             {
-                List<Journal.Journal> journals = GetJournals();
-
-                if (journals == null ||
-                    journals.Count == 0)
+                try
                 {
+                    List<Journal.Journal> journals = GetJournals();
+
+                    if (journals == null ||
+                        journals.Count == 0)
+                    {
+                        return 0;
+                    }
+
+                    decimal result = 0;
+
+                    for (int i = 0; i < journals.Count; i++)
+                    {
+                        if (journals[i].AllPosition == null ||
+                            journals[i].AllPosition.Count == 0)
+                        {
+                            continue;
+                        }
+                        result += PositionStatisticGenerator.GetMaxDownPercent(journals[i].AllPosition.ToArray());
+                    }
+                    return result;
+                }
+                catch (Exception error)
+                {
+                    SendNewLogMessage(error.ToString(), LogMessageType.Error);
                     return 0;
                 }
-
-                decimal result = 0;
-
-                for (int i = 0; i < journals.Count; i++)
-                {
-                    if (journals[i].AllPosition == null ||
-                        journals[i].AllPosition.Count == 0)
-                    {
-                        continue;
-                    }
-                    result += PositionStatisticGenerator.GetMaxDownPercent(journals[i].AllPosition.ToArray());
-                }
-                return result;
             }
         }
 
@@ -1244,31 +1284,39 @@ position => position.State != PositionStateType.OpeningFail
         {
             get
             {
-                List<Journal.Journal> journals = GetJournals();
-
-                if (journals == null ||
-                    journals.Count == 0)
+                try
                 {
-                    return 0;
-                }
+                    List<Journal.Journal> journals = GetJournals();
 
-                decimal winPoses = 0;
-
-                decimal allPoses = 0;
-
-                for (int i = 0; i < journals.Count; i++)
-                {
-                    if (journals[i].AllPosition == null ||
-                        journals[i].AllPosition.Count == 0)
+                    if (journals == null ||
+                        journals.Count == 0)
                     {
-                        continue;
+                        return 0;
                     }
 
-                    allPoses += journals[i].AllPosition.Count;
-                    List<Position> winPositions = journals[i].AllPosition.FindAll(pos => pos.ProfitOperationAbs > 0);
-                    winPoses += (winPositions.Count);
+                    decimal winPoses = 0;
+
+                    decimal allPoses = 0;
+
+                    for (int i = 0; i < journals.Count; i++)
+                    {
+                        if (journals[i].AllPosition == null ||
+                            journals[i].AllPosition.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        allPoses += journals[i].AllPosition.Count;
+                        List<Position> winPositions = journals[i].AllPosition.FindAll(pos => pos.ProfitOperationAbs > 0);
+                        winPoses += (winPositions.Count);
+                    }
+                    return winPoses / allPoses;
                 }
-                return winPoses / allPoses;
+                catch (Exception error)
+                {
+                    SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                    return 0;
+                }
             }
         }
 

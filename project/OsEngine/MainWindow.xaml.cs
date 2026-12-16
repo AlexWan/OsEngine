@@ -489,6 +489,8 @@ namespace OsEngine
                 return;
             }
 
+            Logging.StartupCrashGuard.LogStartup("THREAD unhandled exception: " + e.ExceptionObject);
+
             string sig = Logging.CrashReportThrottle.Signature(e.ExceptionObject as Exception, "THREAD");
             if (PrimeSettingsMaster.ReportCriticalErrors != false && !Logging.CrashReportThrottle.Shared.ShouldReport(sig)) return;
 

@@ -2163,18 +2163,25 @@ namespace OsEngine.OsTrader
         /// </summary>
         void StrategyKeeper_TestingFastEvent()
         {
-            if (_fastRegimeOn == false)
+            try
             {
-                StopPaint();
-            }
-            else
-            {
-                StartPaint();
-                if(_activePanel != null)
+                if (_fastRegimeOn == false)
                 {
-                    _activePanel.MoveChartToTheRight();
+                    StopPaint();
                 }
-               
+                else
+                {
+                    StartPaint();
+                    if(_activePanel != null)
+                    {
+                        _activePanel.MoveChartToTheRight();
+                    }
+
+                }
+            }
+            catch (Exception error)
+            {
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 

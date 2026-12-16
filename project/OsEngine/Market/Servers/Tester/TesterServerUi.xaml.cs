@@ -801,12 +801,26 @@ namespace OsEngine.Market.Servers.Tester
 
         private void buttonFast_Click(object sender, RoutedEventArgs e)
         {
-            _server.TestingFastOnOff();
+            try
+            {
+                _server.TestingFastOnOff();
+            }
+            catch (Exception error)
+            {
+                _server?.SendLogMessage(error.ToString(), LogMessageType.Error);
+            }
         }
 
         private void buttonPausePlay_Click(object sender, RoutedEventArgs e)
         {
-            _server.TestingPausePlay();
+            try
+            {
+                _server.TestingPausePlay();
+            }
+            catch (Exception error)
+            {
+                _server?.SendLogMessage(error.ToString(), LogMessageType.Error);
+            }
         }
 
         private void PaintPausePlayButtonByActualServerState()
@@ -1105,54 +1119,61 @@ namespace OsEngine.Market.Servers.Tester
 
         private void PaintLastPointOnChart()
         {
-            if (_chartReport.InvokeRequired)
+            try
             {
-                _chartReport.Invoke(new Action(PaintLastPointOnChart));
-                return;
-            }
-
-            if (_server == null)
-            {
-                return;
-            }
-
-            List<decimal> portfolio = _server.ProfitArray;
-
-            if (portfolio.Count == 0)
-            {
-                return;
-            }
-
-            if (portfolio.Count != 0)
-            {
-                _chartReport.Series[0].Points.AddXY(_chartReport.Series[0].Points.Count, portfolio[portfolio.Count - 1]);
-
-                if (portfolio.Count == 1)
+                if (_chartReport.InvokeRequired)
                 {
-                    _chartReport.Series[1].Points.AddXY(_chartReport.Series[1].Points.Count, portfolio[0] - 1000000);
+                    _chartReport.Invoke(new Action(PaintLastPointOnChart));
                     return;
                 }
 
-                _chartReport.Series[1].Points.AddXY(_chartReport.Series[1].Points.Count, portfolio[portfolio.Count - 1] - portfolio[portfolio.Count - 1 - 1]);
+                if (_server == null)
+                {
+                    return;
+                }
 
-                if (portfolio[portfolio.Count - 1] - portfolio[portfolio.Count - 1 - 1] > 0)
+                List<decimal> portfolio = _server.ProfitArray;
+
+                if (portfolio.Count == 0)
                 {
-                    _chartReport.Series[1].Points[_chartReport.Series[1].Points.Count - 1].Color = Themes.ThemeManager.GetColorWinForms("ChartBarPlusColor");
+                    return;
                 }
-                else
+
+                if (portfolio.Count != 0)
                 {
-                    _chartReport.Series[1].Points[_chartReport.Series[1].Points.Count - 1].Color = Themes.ThemeManager.GetColorWinForms("ChartBarMinusColor");
+                    _chartReport.Series[0].Points.AddXY(_chartReport.Series[0].Points.Count, portfolio[portfolio.Count - 1]);
+
+                    if (portfolio.Count == 1)
+                    {
+                        _chartReport.Series[1].Points.AddXY(_chartReport.Series[1].Points.Count, portfolio[0] - 1000000);
+                        return;
+                    }
+
+                    _chartReport.Series[1].Points.AddXY(_chartReport.Series[1].Points.Count, portfolio[portfolio.Count - 1] - portfolio[portfolio.Count - 1 - 1]);
+
+                    if (portfolio[portfolio.Count - 1] - portfolio[portfolio.Count - 1 - 1] > 0)
+                    {
+                        _chartReport.Series[1].Points[_chartReport.Series[1].Points.Count - 1].Color = Themes.ThemeManager.GetColorWinForms("ChartBarPlusColor");
+                    }
+                    else
+                    {
+                        _chartReport.Series[1].Points[_chartReport.Series[1].Points.Count - 1].Color = Themes.ThemeManager.GetColorWinForms("ChartBarMinusColor");
+                    }
                 }
+
+                if (_chartReport.ChartAreas[0] != null && _chartReport.ChartAreas[0].AxisX.ScrollBar.IsVisible)
+                //if you have already selected a range/если уже выбран какой-то диапазон
+                {
+                    // shift view to the right/сдвигаем представление вправо
+                    _chartReport.ChartAreas[0].AxisX.ScaleView.Scroll(_chartReport.ChartAreas[0].AxisX.Maximum + 1);
+                }
+
+                Resize();
             }
-
-            if (_chartReport.ChartAreas[0] != null && _chartReport.ChartAreas[0].AxisX.ScrollBar.IsVisible)
-            //if you have already selected a range/если уже выбран какой-то диапазон
+            catch (Exception error)
             {
-                // shift view to the right/сдвигаем представление вправо
-                _chartReport.ChartAreas[0].AxisX.ScaleView.Scroll(_chartReport.ChartAreas[0].AxisX.Maximum + 1);
+                _server?.SendLogMessage(error.ToString(), LogMessageType.Error);
             }
-
-            Resize();
         }
 
         private bool _chartActive;
