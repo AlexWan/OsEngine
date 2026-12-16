@@ -778,9 +778,9 @@ namespace OsEngine.MCP.Modules
             {
                 SaveVersionsType versionsSaveType = SaveVersionsType.All;
 
-                if (File.Exists(@"Engine\Updater\UpdaterSettings.txt"))
+                if (File.Exists(EnginePaths.Get(@"Updater\UpdaterSettings.txt")))
                 {
-                    Enum.TryParse(File.ReadAllLines(@"Engine\Updater\UpdaterSettings.txt").FirstOrDefault(), out versionsSaveType);
+                    Enum.TryParse(File.ReadAllLines(EnginePaths.Get(@"Updater\UpdaterSettings.txt")).FirstOrDefault(), out versionsSaveType);
                 }
 
                 if (versionsSaveType == SaveVersionsType.All)

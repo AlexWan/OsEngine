@@ -283,12 +283,12 @@ namespace OsEngine.UpdateModule
         {
             try
             {
-                if (!File.Exists(@"Engine\Updater\UpdaterSettings.txt"))
+                if (!File.Exists(EnginePaths.Get(@"Updater\UpdaterSettings.txt")))
                 {
                     return;
                 }
 
-                using (StreamReader reader = new StreamReader(@"Engine\Updater\UpdaterSettings.txt"))
+                using (StreamReader reader = new StreamReader(EnginePaths.Get(@"Updater\UpdaterSettings.txt")))
                 {
                     while (reader.EndOfStream == false)
                     {
@@ -309,12 +309,12 @@ namespace OsEngine.UpdateModule
         {
             try
             {
-                if(Directory.Exists(@"Engine\Updater\") == false)
+                if(Directory.Exists(EnginePaths.Get(@"Updater")) == false)
                 {
-                    Directory.CreateDirectory(@"Engine\Updater\");
+                    Directory.CreateDirectory(EnginePaths.Get(@"Updater"));
                 }
 
-                using (StreamWriter writer = new StreamWriter(@"Engine\Updater\UpdaterSettings.txt", false))
+                using (StreamWriter writer = new StreamWriter(EnginePaths.Get(@"Updater\UpdaterSettings.txt"), false))
                 {
                     writer.WriteLine(VersionsSaveType.ToString());
 
