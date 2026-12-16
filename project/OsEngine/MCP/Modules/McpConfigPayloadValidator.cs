@@ -14,8 +14,8 @@ using OsEngine.MCP.Json;
 namespace OsEngine.MCP.Modules
 {
     /// <summary>
-    /// Rejects set_config payloads with unknown, wrongly-typed or null top-level fields before any field is applied.
-    /// Field tables are derived from the actual InputSchema of the tools, so the schema stays the single source of truth.
+    /// Validates set_config payloads against the tool's InputSchema plus code-confirmed overlays.
+    /// Unknown, wrongly-typed or null top-level fields are rejected before any field is applied.
     /// </summary>
     public static class McpConfigPayloadValidator
     {
@@ -36,7 +36,7 @@ namespace OsEngine.MCP.Modules
             "optimizer_bot_tab_set_config"
         };
 
-        // Handlers accept bot_id as a name or as a numeric index; the schema word "string" alone is narrower than the accepted form.
+        // FindBot accepts bot_id as a name or numeric index; the schema declares string only.
         private static readonly Dictionary<string, string> KindOverrides = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             { "bot_set_config_tab_simple.bot_id", "string|integer" },
@@ -45,13 +45,13 @@ namespace OsEngine.MCP.Modules
             { "bot_set_config_tab_pair.bot_id", "string|integer" }
         };
 
-        // SetExecutionConfig treats an explicit JSON null on order_execution_type as "leave unchanged"; every other null is a payload error.
+        // SetExecutionConfig treats null order_execution_type as no-op; other nulls are payload errors.
         private static readonly HashSet<string> NullAllowed = new HashSet<string>(StringComparer.Ordinal)
         {
             "tester_execution_set_config.order_execution_type"
         };
 
-        // ExecutionAndPublication: the first calls from concurrent tool threads must build the schema tables exactly once.
+        // ExecutionAndPublication: concurrent first calls build the schema tables exactly once.
         private static readonly Lazy<Dictionary<string, Dictionary<string, string>>> Tables =
             new Lazy<Dictionary<string, Dictionary<string, string>>>(BuildTables, LazyThreadSafetyMode.ExecutionAndPublication);
 
@@ -63,8 +63,8 @@ namespace OsEngine.MCP.Modules
         #region Public methods
 
         /// <summary>
-        /// Validates top-level payload properties against the tool's InputSchema plus code-confirmed overlays.
-        /// On any problem logs one rejection line and throws ArgumentException naming the tool and the offending fields; no payload value is echoed.
+        /// Validates top-level payload properties against the tool's InputSchema plus overlays.
+        /// On problems logs one rejection line and throws ArgumentException naming the tool and fields.
         /// </summary>
         public static void Validate(JsonElement parameters, string toolName, Action<string, LogMessageType> log)
         {
@@ -143,7 +143,7 @@ namespace OsEngine.MCP.Modules
                 tables[tool.Name] = BuildFieldTable(tool.InputSchema);
             }
 
-            // A family tool missing here means its schema name changed; refusing silently would drop the validation gate for that tool.
+            // A missing family tool here means its schema name changed; silent absence would drop the gate.
             foreach (string toolName in FamilyTools)
             {
                 if (!tables.ContainsKey(toolName))
@@ -157,7 +157,7 @@ namespace OsEngine.MCP.Modules
 
         private static Dictionary<string, string> BuildFieldTable(object inputSchema)
         {
-            // Exactly one nesting level is read: nested properties (auto_formula, securities.items) are out of this validator's scope.
+            // Exactly one nesting level is read; nested properties are out of this validator's scope.
             using JsonDocument schemaDoc = JsonDocument.Parse(JsonSerializer.Serialize(inputSchema));
 
             Dictionary<string, string> table = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -219,7 +219,7 @@ namespace OsEngine.MCP.Modules
             return false;
         }
 
-        // A number is reported as integer when it fits Int64 without a fraction; JsonValueKind alone does not split number formats.
+        // Integer means a number representable as Int64; JsonValueKind does not split number formats.
         private static bool IsIntegerNumber(JsonElement value)
         {
             return value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long _);
