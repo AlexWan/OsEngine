@@ -4,8 +4,10 @@
 */
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
@@ -195,6 +197,13 @@ namespace OsEngine.Logging
                     return;
                 }
 
+                if (IsNetworkUnobserved(error))
+                { // fire-and-forget network failure at startup is not a process crash: observe and log only
+                    e.SetObserved();
+                    LogStartup("IsMainWindow  " + PhaseToken + " STARTUP NETWORK UNOBSERVED (suppressed)." + " TASK " + error);
+                    return;
+                }
+
                 string text = BuildBody("Startup unobserved task exception.", " TASK ", error);
                 LogStartup(text);
                 SendReport(error, text);
@@ -202,6 +211,52 @@ namespace OsEngine.Logging
             catch
             {
             }
+        }
+
+        /// <summary>
+        /// Allowed use: startup-phase network suppression in this pre-MW guard.
+        /// True only when every exception-tree leaf is SocketException or HttpRequestException, or a wrapper with a single network inner.
+        /// </summary>
+        internal static bool IsNetworkUnobserved(Exception error)
+        {
+            return IsNetworkBranch(error, 0, new HashSet<Exception>(ReferenceEqualityComparer.Instance));
+        }
+
+        private static bool IsNetworkBranch(Exception error, int depth, HashSet<Exception> visited)
+        {
+            // depth bound and reference-equality cycle guard: a visited node or an over-deep tree is not network
+            if (error == null
+                || depth > 10
+                || !visited.Add(error))
+            {
+                return false;
+            }
+
+            if (error is SocketException
+                || error is HttpRequestException)
+            {
+                return true;
+            }
+
+            if (error is AggregateException aggregate)
+            {
+                if (aggregate.InnerExceptions.Count == 0)
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < aggregate.InnerExceptions.Count; i++)
+                {
+                    if (!IsNetworkBranch(aggregate.InnerExceptions[i], depth + 1, visited))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            return IsNetworkBranch(error.InnerException, depth + 1, visited);
         }
 
         private static void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
