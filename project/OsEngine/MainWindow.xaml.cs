@@ -561,6 +561,13 @@ namespace OsEngine
                 return;
             }
 
+            if (Logging.UnobservedTaskPolicy.IsThirdPartyTeardown(e.Exception))
+            { // third-party library task faulted at teardown: observed and logged, no report and no Reboot
+                e.SetObserved();
+                ServerMaster.SendNewLogMessage("UnobservedTaskException third-party teardown. " + e.Exception, Logging.LogMessageType.Error);
+                return;
+            }
+
             if (e.Exception != null
                 && e.Exception.ToString().Contains("(995):") == true)
             { // игнорируем прерывания потока за делом по кансел токену
