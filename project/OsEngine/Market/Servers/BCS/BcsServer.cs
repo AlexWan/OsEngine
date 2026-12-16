@@ -1076,6 +1076,10 @@ namespace OsEngine.Market.Servers.BCS
             _subscribedSecurities.Clear();
             DeleteWebSocketConnection();
 
+            // In-flight OnOpen can re-set flags after this reset. The announcement needs both flags re-armed.
+            _socketPortfolioIsActive = false;
+            _socketOrdersIsActive = false;
+
             WebSocketDataMessage = new ConcurrentQueue<string>();
             WebSocketPortfolioMessage = new ConcurrentQueue<string>();
             WebSocketMyOrdersAndTradesMessage = new ConcurrentQueue<string>();
@@ -2717,7 +2721,14 @@ namespace OsEngine.Market.Servers.BCS
                     if (ServerStatus != ServerConnectStatus.Connect)
                     {
                         if (_httpClient == null)
+                        {
+                            if (_handler == null)
+                            {
+                                ConfigureHandler();
+                            }
+
                             CreateHttpClient();
+                        }
 
                         SendLogMessage("All sockets activated. Connect State", LogMessageType.System);
                         ServerStatus = ServerConnectStatus.Connect;
