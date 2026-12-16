@@ -196,7 +196,7 @@ namespace OsEngine.UpdateModule
             {
                 VersionsDataGrid.ItemsSource = GetLastVersions();
 
-                if (File.Exists(@"Engine\Updater\FilesVersionsTime.txt"))
+                if (File.Exists(EnginePaths.Get(@"Updater\FilesVersionsTime.txt")))
                 {
                     GetFilesTimeOnPC();
                 }
@@ -254,7 +254,7 @@ namespace OsEngine.UpdateModule
 
             try
             {
-                string[] files = File.ReadAllLines(@"Engine\Updater\FilesVersionsTime.txt");
+                string[] files = File.ReadAllLines(EnginePaths.Get(@"Updater\FilesVersionsTime.txt"));
 
                 for (int i = 0; i < files.Length; i++)
                 {
@@ -338,14 +338,14 @@ namespace OsEngine.UpdateModule
 
             try
             {
-                if (!Directory.Exists(@"Engine\Updater\Builds"))
+                if (!Directory.Exists(EnginePaths.Get(@"Updater\Builds")))
                 {
-                    Directory.CreateDirectory(@"Engine\Updater\Builds");
+                    Directory.CreateDirectory(EnginePaths.Get(@"Updater\Builds"));
                     SaveLogMessage(OsLocalization.Updater.Message5);
                     return builds;
                 }
 
-                string[] versions = Directory.GetDirectories(@"Engine\Updater\Builds");
+                string[] versions = Directory.GetDirectories(EnginePaths.Get(@"Updater\Builds"));
 
                 if (versions.Length > 0)
                 {
@@ -515,12 +515,12 @@ namespace OsEngine.UpdateModule
                             else if (fileName == "LastUpdatesInfo.txt")
                             {
                                 // обратно записываем время до обновления
-                                File.Copy(files[i], @"Engine\Updater\LastUpdatesInfo.txt", true);
+                                File.Copy(files[i], EnginePaths.Get(@"Updater\LastUpdatesInfo.txt"), true);
                             }
                             else // "FilesVersionsTime.txt"
                             {
                                 // обратно записываем версии файлов
-                                File.Copy(files[i], @"Engine\Updater\FilesVersionsTime.txt", true);
+                                File.Copy(files[i], EnginePaths.Get(@"Updater\FilesVersionsTime.txt"), true);
                             }
                         }
 
@@ -793,10 +793,10 @@ namespace OsEngine.UpdateModule
             {
                 DateTime insideVersionDate = DateTime.UtcNow;
 
-                if (File.Exists(@"Engine\Updater\LastUpdatesInfo.txt"))
+                if (File.Exists(EnginePaths.Get(@"Updater\LastUpdatesInfo.txt")))
                 {
                     // взять из файла последний коммит
-                    string time = File.ReadAllText(@"Engine\Updater\LastUpdatesInfo.txt");
+                    string time = File.ReadAllText(EnginePaths.Get(@"Updater\LastUpdatesInfo.txt"));
 
                     DateTime parsedDate;
 
@@ -937,21 +937,21 @@ namespace OsEngine.UpdateModule
 
                     try
                     {
-                        buildReservePath = $"Engine\\Updater\\Builds\\Build_{DateTime.Now:dd-MM-yyyy_HH-mm}";
+                        buildReservePath = Path.Combine(EnginePaths.Get(@"Updater\Builds"), $"Build_{DateTime.Now:dd-MM-yyyy_HH-mm}");
                         Directory.CreateDirectory(buildReservePath);
 
-                        tempDir = $"Engine\\Updater\\Temp";
+                        tempDir = EnginePaths.Get(@"Updater\Temp");
                         Directory.CreateDirectory(tempDir);
 
                         // Добавляем файл с временем обновления на случай отката
                         string updTempPath = Path.Combine(buildReservePath, "LastUpdatesInfo.txt");
 
-                        File.Copy(@"Engine\Updater\LastUpdatesInfo.txt", updTempPath, true);
+                        File.Copy(EnginePaths.Get(@"Updater\LastUpdatesInfo.txt"), updTempPath, true);
 
                         // и запись о текущей версии файлов
                         string filesTempPath = Path.Combine(buildReservePath, "FilesVersionsTime.txt");
 
-                        File.Copy(@"Engine\Updater\FilesVersionsTime.txt", filesTempPath, true);
+                        File.Copy(EnginePaths.Get(@"Updater\FilesVersionsTime.txt"), filesTempPath, true);
 
                         // также в папку Temp кладём файл с временем последнего коммита  на сервере,
                         // чтобы после успешного обновления при следующем запуске от него смотреть изменения
@@ -1201,10 +1201,10 @@ namespace OsEngine.UpdateModule
                 File.Copy(tempDir + "\\-Updater.exe", updaterExePath, true);
 
                 // Сохраняем время получения обновлений с сервера
-                File.Copy(tempDir + "\\LastUpdatesInfo.txt", @"Engine\Updater\LastUpdatesInfo.txt", true);
+                File.Copy(tempDir + "\\LastUpdatesInfo.txt", EnginePaths.Get(@"Updater\LastUpdatesInfo.txt"), true);
 
                 // Сохраняем запись о файлах с новым временем
-                File.Copy(tempDir + "\\FilesVersionsTime.txt", @"Engine\Updater\FilesVersionsTime.txt", true);
+                File.Copy(tempDir + "\\FilesVersionsTime.txt", EnginePaths.Get(@"Updater\FilesVersionsTime.txt"), true);
 
                 return true;
             }
@@ -1345,7 +1345,7 @@ namespace OsEngine.UpdateModule
 
                 // удаляем устаревшие папки с кэшем программы
 
-                string buildPath = $"Engine\\Updater\\Builds\\";
+                string buildPath = EnginePaths.Get(@"Updater\Builds");
 
                 string[] directories = Directory.GetDirectories(buildPath);
 

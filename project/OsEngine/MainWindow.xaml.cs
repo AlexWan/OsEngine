@@ -2093,19 +2093,19 @@ namespace OsEngine
 
                 DateTime insideVersionDate = File.GetLastWriteTimeUtc(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "OsEngine.exe"));
 
-                if (!File.Exists(@"Engine\Updater\LastUpdatesInfo.txt")) // модуль запустили первый раз, значит сборка актуальная
+                if (!File.Exists(EnginePaths.Get(@"Updater\LastUpdatesInfo.txt"))) // модуль запустили первый раз, значит сборка актуальная
                 {
-                    Directory.CreateDirectory(@"Engine\Updater");
+                    Directory.CreateDirectory(EnginePaths.Get(@"Updater"));
 
                     Directory.CreateDirectory(@"Engine\Log");
 
                     //записываем дату сборки, далее ориентир будет по ней
-                    File.WriteAllText(@"Engine\Updater\LastUpdatesInfo.txt", insideVersionDate.ToUniversalTime().ToString("O"));
+                    File.WriteAllText(EnginePaths.Get(@"Updater\LastUpdatesInfo.txt"), insideVersionDate.ToUniversalTime().ToString("O"));
                 }
                 else
                 {
                     // взять из файла время последнего обновления
-                    string time = File.ReadAllText(@"Engine\Updater\LastUpdatesInfo.txt");
+                    string time = File.ReadAllText(EnginePaths.Get(@"Updater\LastUpdatesInfo.txt"));
 
                     DateTime parsedDate;
 
@@ -2150,7 +2150,7 @@ namespace OsEngine
                                 {
                                     _updServerResp = firstResponse;
 
-                                    if (!File.Exists(@"Engine\Updater\FilesVersionsTime.txt"))
+                                    if (!File.Exists(EnginePaths.Get(@"Updater\FilesVersionsTime.txt")))
                                     {
                                         WriteFilesVersionsTime(insideVersionDate); // при первом запуске проекта с обновлятором записываем время версии файлов в Debug
                                     }
@@ -2203,7 +2203,7 @@ namespace OsEngine
 
                 }
 
-                File.WriteAllText(@"Engine\Updater\FilesVersionsTime.txt", sb.ToString());
+                File.WriteAllText(EnginePaths.Get(@"Updater\FilesVersionsTime.txt"), sb.ToString());
 
             }
             catch (Exception ex)

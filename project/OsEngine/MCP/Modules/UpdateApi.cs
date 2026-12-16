@@ -200,9 +200,9 @@ namespace OsEngine.MCP.Modules
 
         private DateTime GetLastUpdateDate()
         {
-            if (File.Exists(@"Engine\Updater\LastUpdatesInfo.txt"))
+            if (File.Exists(EnginePaths.Get(@"Updater\LastUpdatesInfo.txt")))
             {
-                string time = File.ReadAllText(@"Engine\Updater\LastUpdatesInfo.txt");
+                string time = File.ReadAllText(EnginePaths.Get(@"Updater\LastUpdatesInfo.txt"));
 
                 if (DateTime.TryParse(time, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime parsedDate)
                     || DateTime.TryParse(time, out parsedDate))
@@ -214,9 +214,9 @@ namespace OsEngine.MCP.Modules
             // модуль запущен первый раз - ориентир по дате сборки, как в MainWindow.GetUpdateInfo
             DateTime exeDate = File.GetLastWriteTimeUtc(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "OsEngine.exe"));
 
-            Directory.CreateDirectory(@"Engine\Updater");
+            Directory.CreateDirectory(EnginePaths.Get(@"Updater"));
 
-            File.WriteAllText(@"Engine\Updater\LastUpdatesInfo.txt", exeDate.ToUniversalTime().ToString("O"));
+            File.WriteAllText(EnginePaths.Get(@"Updater\LastUpdatesInfo.txt"), exeDate.ToUniversalTime().ToString("O"));
 
             return exeDate;
         }
@@ -319,13 +319,13 @@ namespace OsEngine.MCP.Modules
         {
             Dictionary<string, GithubFileInfo> result = new Dictionary<string, GithubFileInfo>();
 
-            if (File.Exists(@"Engine\Updater\FilesVersionsTime.txt") == false)
+            if (File.Exists(EnginePaths.Get(@"Updater\FilesVersionsTime.txt")) == false)
             {
                 // первый запуск - записываем версии файлов как в MainWindow.WriteFilesVersionsTime
                 WriteInitialFilesVersionsTime(resp);
             }
 
-            string[] files = File.ReadAllLines(@"Engine\Updater\FilesVersionsTime.txt");
+            string[] files = File.ReadAllLines(EnginePaths.Get(@"Updater\FilesVersionsTime.txt"));
 
             for (int i = 0; i < files.Length; i++)
             {
@@ -371,7 +371,7 @@ namespace OsEngine.MCP.Modules
 
             Directory.CreateDirectory(@"Engine\Updater");
 
-            File.WriteAllText(@"Engine\Updater\FilesVersionsTime.txt", sb.ToString());
+            File.WriteAllText(EnginePaths.Get(@"Updater\FilesVersionsTime.txt"), sb.ToString());
         }
 
         #endregion
@@ -425,14 +425,14 @@ namespace OsEngine.MCP.Modules
 
                 // резервная копия настроек версий и всей папки программы
 
-                string buildReservePath = $"Engine\\Updater\\Builds\\Build_{DateTime.Now:dd-MM-yyyy_HH-mm}";
-                string tempDir = $"Engine\\Updater\\Temp";
+                string buildReservePath = Path.Combine(EnginePaths.Get(@"Updater\Builds"), $"Build_{DateTime.Now:dd-MM-yyyy_HH-mm}");
+                string tempDir = EnginePaths.Get(@"Updater\Temp");
 
                 Directory.CreateDirectory(buildReservePath);
                 Directory.CreateDirectory(tempDir);
 
-                File.Copy(@"Engine\Updater\LastUpdatesInfo.txt", Path.Combine(buildReservePath, "LastUpdatesInfo.txt"), true);
-                File.Copy(@"Engine\Updater\FilesVersionsTime.txt", Path.Combine(buildReservePath, "FilesVersionsTime.txt"), true);
+                File.Copy(EnginePaths.Get(@"Updater\LastUpdatesInfo.txt"), Path.Combine(buildReservePath, "LastUpdatesInfo.txt"), true);
+                File.Copy(EnginePaths.Get(@"Updater\FilesVersionsTime.txt"), Path.Combine(buildReservePath, "FilesVersionsTime.txt"), true);
 
                 DateTime lastCommitTime = resp.Commits != null && resp.Commits.Count > 0
                     ? resp.Commits[0].Timestamp
@@ -788,7 +788,7 @@ namespace OsEngine.MCP.Modules
                     return;
                 }
 
-                string buildPath = $"Engine\\Updater\\Builds\\";
+                string buildPath = EnginePaths.Get(@"Updater\Builds");
 
                 string[] directories = Directory.GetDirectories(buildPath);
 
