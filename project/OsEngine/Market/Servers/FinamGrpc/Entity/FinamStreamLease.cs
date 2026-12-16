@@ -50,6 +50,8 @@ namespace OsEngine.Market.Servers.FinamGrpc.Entity
 
         public bool RestartRequested { get; set; }
 
+        public bool DeadlineArmed { get; set; }
+
         public int RestartAttempts { get; set; }
 
         public DateTime LastMessageUtc { get; set; }

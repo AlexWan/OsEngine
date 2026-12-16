@@ -504,6 +504,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
             {
                 _sessionClosing = true;
                 _generation++;
+                _jwtAwaitFirstFrameAfterDeadline = false;
                 root = _rootCancellation;
                 _rootCancellation = null;
                 channel = _channel;
@@ -2538,13 +2539,24 @@ namespace OsEngine.Market.Servers.FinamGrpc
                     Token = token
                 }, headers: null, deadline: DateTime.UtcNow.AddSeconds(30));
 
+                bool renewed = false;
+                DateTime renewedExpiry = DateTime.MinValue;
+
                 lock (_tokenLocker)
                 {
                     if (generation == _generation)
                     {
                         ApplyTokenDetails(details, false);
                         _jwt = token;
+                        renewed = true;
+                        renewedExpiry = _tokenExpiryUtc;
                     }
+                }
+
+                if (renewed)
+                {
+                    ArmJwtRenewalDeadline();
+                    SendLogMessage("Finam [FX1683] JWT renewed via renewal stream, expiry=" + renewedExpiry.ToString("O"), LogMessageType.System);
                 }
             }
             catch (Exception error)
@@ -2629,6 +2641,134 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 ApplyTokenDetails(details, false);
                 _jwt = auth.Token;
             }
+
+            ArmJwtRenewalDeadline();
+            LogJwtRenewalSilenceOnce();
+        }
+
+        // Sliding renewal deadline for the JWT lease: the stream carries no absolute expiry, so the window is re-armed on each token change.
+        private void ArmJwtRenewalDeadline()
+        {
+            DateTime expiry;
+
+            lock (_tokenLocker)
+            {
+                expiry = _tokenExpiryUtc;
+            }
+
+            if (expiry == DateTime.MinValue)
+            {
+                return;
+            }
+
+            // Protobuf max-date expiry overflows an int window; the double saturates at the timer ceiling.
+            double windowSeconds = (expiry - DateTime.UtcNow).TotalSeconds + JwtRenewalGraceSeconds;
+            windowSeconds = Math.Clamp(windowSeconds, JwtRenewalFloorSeconds, JwtRenewalMaxTimerSeconds);
+
+            FinamStreamLease lease;
+
+            lock (_streamLocker)
+            {
+                lease = FindLiveJwtRenewalLeaseLocked();
+            }
+
+            if (lease == null)
+            {
+                return;
+            }
+
+            try
+            {
+                lease.Cancellation.CancelAfter(TimeSpan.FromSeconds(windowSeconds));
+                lease.DeadlineArmed = true;
+            }
+            catch (ObjectDisposedException)
+            {
+                lease.DeadlineArmed = false;
+            }
+            catch (InvalidOperationException)
+            {
+                lease.DeadlineArmed = false;
+            }
+        }
+
+        private void ReportJwtRenewalDeadline()
+        {
+            CancellationTokenSource root = _rootCancellation;
+
+            if (root != null && root.IsCancellationRequested == false)
+            {
+                _jwtAwaitFirstFrameAfterDeadline = true;
+
+                // Deadline restart re-opens the stream; record the throttle epoch so ForceStale does not double it.
+                DateTime expiryAtDeadline;
+
+                lock (_tokenLocker)
+                {
+                    expiryAtDeadline = _tokenExpiryUtc;
+                }
+
+                _jwtForcedRestartUtc = DateTime.UtcNow;
+                _jwtForcedExpiryEpoch = expiryAtDeadline;
+
+                SendLogMessage("Finam [FX1680] JWT renewal deadline elapsed, restarting stream", LogMessageType.System);
+            }
+        }
+
+        // Caller holds _streamLocker: at most one live JWT renewal lease exists per session.
+        private FinamStreamLease FindLiveJwtRenewalLeaseLocked()
+        {
+            foreach (KeyValuePair<string, FinamStreamLease> pair in _streams)
+            {
+                FinamStreamLease lease = pair.Value;
+
+                if (lease.Kind == FinamStreamKind.JwtRenewal
+                    && lease.Generation == _generation
+                    && lease.Cancellation.IsCancellationRequested == false)
+                {
+                    return lease;
+                }
+            }
+
+            return null;
+        }
+
+        // Fallback Auth healed the token while the renewal stream stayed silent; one message per (generation, expiry) pair.
+        private void LogJwtRenewalSilenceOnce()
+        {
+            FinamStreamLease lease;
+
+            lock (_streamLocker)
+            {
+                lease = FindLiveJwtRenewalLeaseLocked();
+            }
+
+            if (lease == null)
+            {
+                return;
+            }
+
+            long generation = _generation;
+            DateTime expiry;
+
+            lock (_tokenLocker)
+            {
+                expiry = _tokenExpiryUtc;
+            }
+
+            if (_fx1681Generation == generation && _fx1681Expiry == expiry)
+            {
+                return;
+            }
+
+            if (DateTime.UtcNow - lease.LastMessageUtc <= TimeSpan.FromSeconds(JwtRenewalFloorSeconds))
+            {
+                return;
+            }
+
+            _fx1681Generation = generation;
+            _fx1681Expiry = expiry;
+            SendLogMessage("Finam [FX1681] JWT renewal stream silent since " + lease.LastMessageUtc.ToString("O") + ", token renewed via fallback Auth", LogMessageType.System);
         }
 
         private Metadata CreateMetadata()
@@ -2712,6 +2852,24 @@ namespace OsEngine.Market.Servers.FinamGrpc
         private string _secret = "";
 
         private string _jwt = "";
+
+        private const int JwtRenewalGraceSeconds = 120;
+
+        private const int JwtRenewalFloorSeconds = 30;
+
+        private const double JwtRenewalMaxTimerSeconds = 4294960;
+
+        private const int JwtForcedRestartLimitSeconds = 60;
+
+        private DateTime _jwtForcedRestartUtc = DateTime.MinValue;
+
+        private DateTime _jwtForcedExpiryEpoch = DateTime.MinValue;
+
+        private DateTime _fx1681Expiry = DateTime.MinValue;
+
+        private long _fx1681Generation;
+
+        private bool _jwtAwaitFirstFrameAfterDeadline;
 
         private DateTime _tokenExpiryUtc = DateTime.MinValue;
 
@@ -2999,6 +3157,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 if (kind == FinamStreamKind.JwtRenewal)
                 {
                     lease.Reader = ReadJwtStreamAsync(lease, (AsyncServerStreamingCall<SubscribeJwtRenewalResponse>)lease.Call);
+                    // Arm at lease start so the first wedge is covered before any token change arrives.
+                    ArmJwtRenewalDeadline();
                 }
                 else if (kind == FinamStreamKind.Account)
                 {
@@ -3114,6 +3274,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
                             RestartStream(lease);
                         }
 
+                        ForceStaleJwtRenewalRestart();
+
                         bool quoteSyncDue;
 
                         lock (_streamLocker)
@@ -3136,6 +3298,58 @@ namespace OsEngine.Market.Servers.FinamGrpc
             {
                 SendLogMessage(error.ToString(), LogMessageType.Error);
             }
+        }
+
+        // Defense in depth: a wedged reader never reaches the reader discriminator, so restart the stale JWT stream through the supervisor channel.
+        private void ForceStaleJwtRenewalRestart()
+        {
+            CancellationTokenSource root = _rootCancellation;
+
+            if (root == null || root.IsCancellationRequested)
+            {
+                return;
+            }
+
+            DateTime expiry;
+
+            lock (_tokenLocker)
+            {
+                expiry = _tokenExpiryUtc;
+            }
+
+            if (expiry == DateTime.MinValue || (DateTime.UtcNow - expiry) <= TimeSpan.FromSeconds(JwtRenewalGraceSeconds))
+            {
+                return;
+            }
+
+            FinamStreamLease lease;
+
+            lock (_streamLocker)
+            {
+                lease = FindLiveJwtRenewalLeaseLocked();
+
+                if (lease != null && lease.RestartRequested)
+                {
+                    lease = null;
+                }
+            }
+
+            if (lease == null)
+            {
+                return;
+            }
+
+            if (_jwtForcedExpiryEpoch == expiry
+                && _jwtForcedRestartUtc != DateTime.MinValue
+                && (DateTime.UtcNow - _jwtForcedRestartUtc).TotalSeconds < JwtForcedRestartLimitSeconds)
+            {
+                return;
+            }
+
+            _jwtForcedRestartUtc = DateTime.UtcNow;
+            _jwtForcedExpiryEpoch = expiry;
+            _jwtAwaitFirstFrameAfterDeadline = true;
+            RequestStreamRestart(lease);
         }
 
         private void RestartStream(FinamStreamLease lease)
@@ -3361,7 +3575,9 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
         private void RequestStreamRestart(FinamStreamLease lease)
         {
-            if (lease == null || lease.Cancellation.IsCancellationRequested || lease.Generation != _generation)
+            // Armed deadline cancels reach the supervisor; targeted cancels clear the flag before Cancel.
+            if (lease == null || lease.Generation != _generation
+                || (lease.Cancellation.IsCancellationRequested && lease.DeadlineArmed == false))
             {
                 return;
             }
@@ -3415,6 +3631,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
             try
             {
+                // Clear before Cancel so a targeted cleanup cancel never reads as a deadline breach.
+                lease.DeadlineArmed = false;
                 lease.Cancellation.Cancel();
             }
             catch (Exception error)
@@ -3520,11 +3738,31 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 {
                     if (IsLeaseCurrent(lease) == false)
                     {
+                        if (lease.DeadlineArmed && lease.Cancellation.IsCancellationRequested)
+                        {
+                            // The deadline fired while this frame was in flight; restart is the only recovery.
+                            ReportJwtRenewalDeadline();
+                        }
+
                         break;
                     }
 
                     lease.LastMessageUtc = DateTime.UtcNow;
+
+                    if (_jwtAwaitFirstFrameAfterDeadline)
+                    {
+                        _jwtAwaitFirstFrameAfterDeadline = false;
+                        SendLogMessage("Finam [FX1682] JWT renewal stream recovered", LogMessageType.System);
+                    }
+
                     UpdateRenewedToken(lease.Generation, call.ResponseStream.Current.Token);
+
+                    if (lease.DeadlineArmed && lease.Cancellation.IsCancellationRequested)
+                    {
+                        // The deadline fired while this frame was in flight; restart is the only recovery.
+                        ReportJwtRenewalDeadline();
+                        break;
+                    }
                 }
             }
             catch (OperationCanceledException error)
@@ -3532,6 +3770,28 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 if (lease.Cancellation.IsCancellationRequested == false)
                 {
                     SendLogMessage(error.ToString(), LogMessageType.Error);
+                }
+                else
+                {
+                    if (lease.DeadlineArmed)
+                    {
+                        ReportJwtRenewalDeadline();
+                    }
+                }
+            }
+            // grpc-dotnet surfaces call cancellation as RpcException(Cancelled) wrapping an OCE.
+            catch (RpcException error) when (error.StatusCode == StatusCode.Cancelled && error.InnerException is OperationCanceledException)
+            {
+                if (lease.Cancellation.IsCancellationRequested == false)
+                {
+                    SendLogMessage(error.ToString(), LogMessageType.Error);
+                }
+                else
+                {
+                    if (lease.DeadlineArmed)
+                    {
+                        ReportJwtRenewalDeadline();
+                    }
                 }
             }
             catch (Exception error)
