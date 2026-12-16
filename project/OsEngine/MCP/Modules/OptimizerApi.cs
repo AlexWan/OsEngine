@@ -743,6 +743,8 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("Parameters must be an object");
             }
 
+            McpConfigPayloadValidator.Validate(parameters, "optimizer_data_set_config", SendLog);
+
             OptimizerMaster master = GetMasterRequired();
             OptimizerDataStorage storage = master.Storage;
 
@@ -850,6 +852,8 @@ namespace OsEngine.MCP.Modules
             {
                 throw new ArgumentException("Parameters must be an object");
             }
+
+            McpConfigPayloadValidator.Validate(parameters, "optimizer_dividends_set_config", SendLog);
 
             OptimizerMaster master = GetMasterRequired();
             OptimizerDataStorage storage = master.Storage;
@@ -1021,6 +1025,8 @@ namespace OsEngine.MCP.Modules
             {
                 throw new ArgumentException("Parameters must be an object");
             }
+
+            McpConfigPayloadValidator.Validate(parameters, "optimizer_bot_tab_set_config", SendLog);
 
             if (!parameters.TryGetProperty("tab_name", out JsonElement tabNameElement)
                 || tabNameElement.ValueKind != JsonValueKind.String

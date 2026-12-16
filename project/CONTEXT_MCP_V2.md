@@ -69,6 +69,7 @@
 - `tools/list` → ключ `tools`; `tools/call` → ключи `content` / `type` / `text` / `isError`.
 - Полезная нагрузка инструмента — в `result.content[0].text` (вложенная JSON-строка).
 - Ошибка инструмента: `isError: true`, текст ошибки в `content[0].text`.
+- Инструменты `*_set_config` (11 шт.) сверяют payload с InputSchema: неизвестные поля, объект/массив вместо скаляра, несовпадение типа и `null` (разрешён только в `tester_execution_set_config.order_execution_type`) отклоняются целиком, до применения любого поля.
 
 ---
 
