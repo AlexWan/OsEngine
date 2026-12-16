@@ -1389,6 +1389,14 @@ namespace OsEngine.Journal
                     curPointNum = firstPoint + curPointNum;
                 }
 
+                int numPointInt = Convert.ToInt32(curPointNum);
+
+                if (numPointInt < 0 ||
+                    numPointInt >= _chartEquity.Series[0].Points.Count)
+                {
+                    return;
+                }
+
                 //_chartEquity.ChartAreas[0].CursorX.Position = curPointNum;
                 if (_chartEquity.ChartAreas[0].CursorX.Position != curPointNum)
                 {
@@ -1398,8 +1406,6 @@ namespace OsEngine.Journal
                 {
                     return;
                 }
-
-                int numPointInt = Convert.ToInt32(curPointNum);
 
                 if (numPointInt <= 0)
                 {
@@ -3104,6 +3110,14 @@ namespace OsEngine.Journal
                     curPointNum = firstPoint + curPointNum;
                 }
 
+                int numPointInt = Convert.ToInt32(curPointNum);
+
+                if (numPointInt < 0 ||
+                    numPointInt >= _chartPortfolio.Series[0].Points.Count)
+                {
+                    return;
+                }
+
                 if (_chartPortfolio.ChartAreas[0].CursorX.Position != curPointNum)
                 {
                     _chartPortfolio.ChartAreas[0].CursorX.SetCursorPosition(curPointNum);
@@ -3112,8 +3126,6 @@ namespace OsEngine.Journal
                 {
                     return;
                 }
-
-                int numPointInt = Convert.ToInt32(curPointNum);
 
                 if (numPointInt <= 0)
                 {
@@ -3621,14 +3633,18 @@ namespace OsEngine.Journal
                     return;
                 }
 
+                int numPointInt = Convert.ToInt32(curPointNum);
+
+                if (numPointInt < 0 ||
+                    numPointInt >= _chartDd.Series[0].Points.Count)
+                {
+                    return;
+                }
+
                 if (_chartDd.ChartAreas[0].CursorX.Position != curPointNum)
                 {
                     _chartDd.ChartAreas[0].CursorX.SetCursorPosition(curPointNum);
                 }
-
-
-
-                int numPointInt = Convert.ToInt32(curPointNum);
 
                 if (numPointInt <= 0)
                 {
