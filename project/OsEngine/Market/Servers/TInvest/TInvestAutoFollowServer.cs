@@ -540,7 +540,8 @@ namespace OsEngine.Market.Servers.TInvest
                 {
                     SendLogMessage("Securities loaded. Count: " + " " + _securities.Count, LogMessageType.System);
 
-                    SecurityEvent?.Invoke(_securities);
+                    // Event payload is a defensive copy: host consumers must not mutate the published snapshot.
+                    SecurityEvent?.Invoke(new List<Security>(_securities));
 
                     GetPortfolios();
                 }
