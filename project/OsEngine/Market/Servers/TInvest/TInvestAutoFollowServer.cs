@@ -538,7 +538,7 @@ namespace OsEngine.Market.Servers.TInvest
 
                 if (_securities.Count > 0)
                 {
-                    SendLogMessage("Securities loaded. Count: " + " " + _securities.Count, LogMessageType.System);
+                    SendLogMessage("Securities loaded. Count: " + _securities.Count, LogMessageType.System);
 
                     SecurityEvent?.Invoke(_securities);
 
