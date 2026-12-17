@@ -1596,6 +1596,13 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
         {
             WindowStartUtc = DateTime.UtcNow;
             WindowClosed = false;
+
+            // Subscribe before the worker spawns: server errors of the very first request must be captured.
+            if (_myServer != null)
+            {
+                _myServer.LogMessageEvent += Server_LogMessageEvent;
+            }
+
             Thread worker = new Thread(WorkerPlace);
             worker.Start();
         }
@@ -1608,6 +1615,11 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
             }
             catch (Exception e)
             {
+                if (_myServer != null)
+                {
+                    _myServer.LogMessageEvent -= Server_LogMessageEvent;
+                }
+
                 SetNewError(e.ToString());
                 TestEnded();
             }
@@ -1707,6 +1719,72 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
         public List<string> _errors = new List<string>();
 
+        private const int CapturedServerErrorCap = 5;
+
+        private const int CapturedServerErrorDisplayLength = 300;
+
+        private readonly object _captureSync = new object();
+
+        private List<string> _capturedErrors;
+
+        private volatile bool _captureActive;
+
+        // The capture window is per-call: AServer raises LogMessageEvent synchronously in the request stack.
+        private void Server_LogMessageEvent(string message, LogMessageType type)
+        {
+            if (!_captureActive || type != LogMessageType.Error || message == null)
+            {
+                return;
+            }
+
+            string folded = message.Replace('\r', ' ').Replace('\n', ' ');
+            if (folded.Length > CapturedServerErrorDisplayLength)
+            {
+                folded = folded.Substring(0, CapturedServerErrorDisplayLength);
+            }
+
+            lock (_captureSync)
+            {
+                if (_capturedErrors == null || _capturedErrors.Count >= CapturedServerErrorCap)
+                {
+                    return;
+                }
+
+                _capturedErrors.Add(folded);
+            }
+        }
+
+        /// <summary>
+        /// Opens the per-call server Error capture. Call it immediately before each server data request.
+        /// </summary>
+        protected void BeginServerErrorCapture()
+        {
+            lock (_captureSync)
+            {
+                _capturedErrors = new List<string>();
+            }
+
+            _captureActive = true;
+        }
+
+        /// <summary>
+        /// Closes the capture and joins captured Error lines with "; " ("" when nothing was captured).
+        /// </summary>
+        protected string EndServerErrorCaptureReason()
+        {
+            _captureActive = false;
+
+            lock (_captureSync)
+            {
+                if (_capturedErrors == null || _capturedErrors.Count == 0)
+                {
+                    return "";
+                }
+
+                return string.Join("; ", _capturedErrors);
+            }
+        }
+
         public event Action<string, LogMessageType> LogMessage;
 
         public void SendLogMessage(string message, LogMessageType logType)
@@ -1794,6 +1872,12 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
         public void TestEnded()
         {
+            // Unsubscribe first: traffic after this point must not reach any later capture.
+            if (_myServer != null)
+            {
+                _myServer.LogMessageEvent -= Server_LogMessageEvent;
+            }
+
             // bug-0281: окно теста закрыто до генерации TestEndEvent,
             // поздние серверные колбэки больше не меняют вердикт
 

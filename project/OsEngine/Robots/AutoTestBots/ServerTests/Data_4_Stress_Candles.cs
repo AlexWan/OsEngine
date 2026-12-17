@@ -3,6 +3,7 @@ using OsEngine.Market;
 using OsEngine.Market.Servers;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace OsEngine.Robots.AutoTestBots.ServerTests
 {
@@ -179,19 +180,30 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
             List<Candle> candles = null;
 
+            BeginServerErrorCapture();
+
             try
             {
                 candles = Server.GetCandleDataToSecurity(secName, secClass, builder, startTime, endTime, startTime, false);
             }
             catch (Exception ex)
             {
+                EndServerErrorCaptureReason();
                 SetNewError("Error 3. Exception on server request. " + timeFrame.ToString() + "\n" + ex.ToString());
                 return;
             }
 
+            string serverErrorReason = EndServerErrorCaptureReason();
+
             if (candles == null)
             {
-                SetNewError("Error 4. Null in array. " + timeFrame.ToString());
+                // Reason and window in the text keep SetNewError dedup from merging distinct windows.
+                SetNewError("Error 4. Null in array. " + timeFrame.ToString()
+                    + " | Window " + startTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
+                    + ".." + endTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
+                    + " | " + (serverErrorReason.Length == 0
+                        ? "No server error recorded. Possible no data"
+                        : "Rejected by server: " + serverErrorReason));
                 return;
             }
 
