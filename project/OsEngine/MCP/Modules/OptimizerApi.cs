@@ -350,7 +350,8 @@ namespace OsEngine.MCP.Modules
                             security_name = new { type = "string", description = "Simple tab: security name as in the storage: file name WITH extension, e.g. 'SBER.txt'" },
                             security_class = new { type = "string" },
                             time_frame = new { type = "string", description = "TimeFrame enum value (Min30, Hour1 etc.)" },
-                            securities = new { type = "array", description = "Screener tab: securities to trade, e.g. [{\"name\":\"SBER.txt\"},{\"name\":\"GAZP.txt\"}]. Replaces the whole list" }
+                            securities = new { type = "array", description = "Screener tab: securities to trade, e.g. [{\"name\":\"SBER.txt\"},{\"name\":\"GAZP.txt\"}]. Replaces the whole list" },
+                            portfolio_name = new { type = "string", description = "Screener tab: portfolio name for the tab connectors" }
                         },
                         required = new[] { "tab_name" }
                     }

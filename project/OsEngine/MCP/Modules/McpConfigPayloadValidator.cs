@@ -45,7 +45,7 @@ namespace OsEngine.MCP.Modules
             { "bot_set_config_tab_pair.bot_id", "string|integer" }
         };
 
-        // SetExecutionConfig treats null order_execution_type as no-op; other nulls are payload errors.
+        // SetExecutionConfig treats null order_execution_type as no-op; other nulls are errors.
         private static readonly HashSet<string> NullAllowed = new HashSet<string>(StringComparer.Ordinal)
         {
             "tester_execution_set_config.order_execution_type"
@@ -64,7 +64,7 @@ namespace OsEngine.MCP.Modules
 
         /// <summary>
         /// Validates top-level payload properties against the tool's InputSchema plus overlays.
-        /// On problems logs one rejection line and throws ArgumentException naming the tool and fields.
+        /// On problems logs a rejection line and throws ArgumentException naming tool and fields.
         /// </summary>
         public static void Validate(JsonElement parameters, string toolName, Action<string, LogMessageType> log)
         {
@@ -93,7 +93,14 @@ namespace OsEngine.MCP.Modules
                 {
                     if (!KindMatchesKinds(allowedKinds, property.Value))
                     {
-                        typeProblems.Add("Property '" + SanitizeName(property.Name) + "' must be " + allowedKinds
+                        string[] kinds = allowedKinds.Split('|');
+                        string expected = ExpectedWord(kinds[0]);
+                        for (int i = 1; i < kinds.Length; i++)
+                        {
+                            expected += " or " + ExpectedWord(kinds[i]);
+                        }
+
+                        typeProblems.Add("Property '" + SanitizeName(property.Name) + "' must be " + expected
                             + ", got " + KindWord(property.Value));
                     }
 
@@ -102,7 +109,7 @@ namespace OsEngine.MCP.Modules
 
                 if (!KindMatchesSchemaType(declaredType, property.Value))
                 {
-                    typeProblems.Add("Property '" + SanitizeName(property.Name) + "' must be " + declaredType
+                    typeProblems.Add("Property '" + SanitizeName(property.Name) + "' must be " + ExpectedWord(declaredType)
                         + ", got " + KindWord(property.Value));
                 }
             }
@@ -143,7 +150,7 @@ namespace OsEngine.MCP.Modules
                 tables[tool.Name] = BuildFieldTable(tool.InputSchema);
             }
 
-            // A missing family tool here means its schema name changed; silent absence would drop the gate.
+            // A missing family tool means its schema name changed; silent absence drops the gate.
             foreach (string toolName in FamilyTools)
             {
                 if (!tables.ContainsKey(toolName))
@@ -157,7 +164,7 @@ namespace OsEngine.MCP.Modules
 
         private static Dictionary<string, string> BuildFieldTable(object inputSchema)
         {
-            // Exactly one nesting level is read; nested properties are out of this validator's scope.
+            // Exactly one nesting level is read; nested properties are out of this scope.
             using JsonDocument schemaDoc = JsonDocument.Parse(JsonSerializer.Serialize(inputSchema));
 
             Dictionary<string, string> table = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -186,6 +193,20 @@ namespace OsEngine.MCP.Modules
         #endregion
 
         #region Kind checks
+
+        // Reader-shaped expectation text with article: the pinned refusal form of the pair reader.
+        private static string ExpectedWord(string schemaType)
+        {
+            switch (schemaType)
+            {
+                case "integer":
+                case "array":
+                case "object":
+                    return "an " + schemaType;
+                default:
+                    return "a " + schemaType;
+            }
+        }
 
         private static bool KindMatchesSchemaType(string declaredType, JsonElement value)
         {
@@ -219,7 +240,7 @@ namespace OsEngine.MCP.Modules
             return false;
         }
 
-        // Integer means a number representable as Int64; JsonValueKind does not split number formats.
+        // Integer means a number representable as Int64; JsonValueKind does not split formats.
         private static bool IsIntegerNumber(JsonElement value)
         {
             return value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out long _);
