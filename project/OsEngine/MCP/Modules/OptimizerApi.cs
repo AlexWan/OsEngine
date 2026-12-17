@@ -156,7 +156,7 @@ namespace OsEngine.MCP.Modules
                         break;
 
                     case "optimizer_params_get":
-                        response.Result = GetParams();
+                        response.Result = GetParams("optimizer_params_get");
                         break;
 
                     case "optimizer_params_set":
@@ -314,7 +314,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_bot_set",
-                    Description = "Select the robot for optimization. The robot is created immediately; check readiness via optimizer_bot_get (is_loaded)",
+                    Description = "Select the robot for optimization. The robot is created immediately; check readiness via optimizer_bot_get (is_loaded). Must not be called while the optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -343,7 +343,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_bot_tab_set_config",
-                    Description = "Configure a tab of the optimization robot. Simple tab: security_name + time_frame. Screener tab: securities array + time_frame (all internal tabs are rebuilt at once). Required to pass the readiness checks before optimizer_start. IMPORTANT: security names in tester/optimizer storage are data file names WITH extension — use 'SBER.txt', not 'SBER'",
+                    Description = "Configure a tab of the optimization robot. Simple tab: security_name + time_frame. Screener tab: securities array + time_frame (all internal tabs are rebuilt at once). Required to pass the readiness checks before optimizer_start. IMPORTANT: security names in tester/optimizer storage are data file names WITH extension — use 'SBER.txt', not 'SBER'. Must not be called while the optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -409,13 +409,13 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_params_get",
-                    Description = "Get optimization parameter space of the selected robot: values, ranges, step, on/off for optimization",
+                    Description = "Get optimization parameter space of the selected robot: values, ranges, step, on/off for optimization. Must not be called while the optimization is running",
                     InputSchema = new { type = "object", properties = new { }, required = new string[0] }
                 },
                 new McpTool
                 {
                     Name = "optimizer_params_set",
-                    Description = "Change optimization parameters by name: value, start/stop/step, on/off. Strict: any error rejects the whole request",
+                    Description = "Change optimization parameters by name: value, start/stop/step, on/off. Strict: any error rejects the whole request. Must not be called while the optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -446,7 +446,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_params_reset",
-                    Description = "Reset optimization parameters to the robot standard values",
+                    Description = "Reset optimization parameters to the robot standard values. Must not be called while the optimization is running",
                     InputSchema = new { type = "object", properties = new { }, required = new string[0] }
                 },
                 new McpTool
@@ -929,6 +929,8 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("Parameters must be an object");
             }
 
+            EnsureOptimizationIdle("optimizer_bot_set");
+
             OptimizerMaster master = GetMasterRequired();
 
             if (!parameters.TryGetProperty("strategy_name", out JsonElement strategyElement)
@@ -966,13 +968,19 @@ namespace OsEngine.MCP.Modules
             master.StrategyName = strategyName;
             master.IsScript = isScript;
 
+            // The re-check per dispatcher branch rejects a run that started after the entry gate
             if (MainWindow.GetDispatcher.CheckAccess())
             {
+                EnsureOptimizationIdle("optimizer_bot_set");
                 master.CreateBot();
             }
             else
             {
-                MainWindow.GetDispatcher.Invoke(new Action(master.CreateBot));
+                MainWindow.GetDispatcher.Invoke(() =>
+                {
+                    EnsureOptimizationIdle("optimizer_bot_set");
+                    master.CreateBot();
+                });
             }
 
             return GetBot();
@@ -1044,6 +1052,8 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("Parameters must be an object");
             }
 
+            EnsureOptimizationIdle("optimizer_bot_tab_set_config");
+
             McpConfigPayloadValidator.Validate(parameters, "optimizer_bot_tab_set_config", SendLog);
 
             if (!parameters.TryGetProperty("tab_name", out JsonElement tabNameElement)
@@ -1066,15 +1076,21 @@ namespace OsEngine.MCP.Modules
 
             IIBotTab tab = FindAnyBotTab(master, tabName);
 
+            // The re-check per dispatcher branch rejects a run that started after the entry gate
             if (tab.TabType == BotTabType.Simple)
             {
                 if (MainWindow.GetDispatcher.CheckAccess())
                 {
+                    EnsureOptimizationIdle("optimizer_bot_tab_set_config");
                     ApplyBotTabConfig((BotTabSimple)tab, parameters);
                 }
                 else
                 {
-                    MainWindow.GetDispatcher.Invoke(() => ApplyBotTabConfig((BotTabSimple)tab, parameters));
+                    MainWindow.GetDispatcher.Invoke(() =>
+                    {
+                        EnsureOptimizationIdle("optimizer_bot_tab_set_config");
+                        ApplyBotTabConfig((BotTabSimple)tab, parameters);
+                    });
                 }
 
                 return BuildBotTabResponse((BotTabSimple)tab);
@@ -1084,11 +1100,16 @@ namespace OsEngine.MCP.Modules
             {
                 if (MainWindow.GetDispatcher.CheckAccess())
                 {
+                    EnsureOptimizationIdle("optimizer_bot_tab_set_config");
                     ApplyScreenerTabConfig((BotTabScreener)tab, parameters);
                 }
                 else
                 {
-                    MainWindow.GetDispatcher.Invoke(() => ApplyScreenerTabConfig((BotTabScreener)tab, parameters));
+                    MainWindow.GetDispatcher.Invoke(() =>
+                    {
+                        EnsureOptimizationIdle("optimizer_bot_tab_set_config");
+                        ApplyScreenerTabConfig((BotTabScreener)tab, parameters);
+                    });
                 }
 
                 return BuildScreenerTabResponse((BotTabScreener)tab);
@@ -1867,9 +1888,12 @@ namespace OsEngine.MCP.Modules
 
         #region Optimization parameters
 
-        private object GetParams()
+        private object GetParams(string toolName)
         {
             OptimizerMaster master = GetMasterRequired();
+
+            // The Parameters getter rebuilds the shared list, so this read is gated too; internal callers pass their own tool name
+            EnsureOptimizationIdle(toolName ?? "optimizer_params_get");
 
             List<IIStrategyParameter> parameters = master.Parameters;
             List<object> result = new List<object>();
@@ -1979,6 +2003,8 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("parameters is required and must be an array");
             }
 
+            EnsureOptimizationIdle("optimizer_params_set");
+
             OptimizerMaster master = GetMasterRequired();
 
             // Писатель сериализован с геттерами/счётчиком/сейвом (BUG-0386). Замок накрывает ровно
@@ -1987,6 +2013,9 @@ namespace OsEngine.MCP.Modules
             // он зовёт Parameters и пересобирает список из свежего бота внутри сейв-пути
             lock (master.ParametersLock)
             {
+                // Re-check under the lock rejects a run started while this writer was parked on ParametersLock
+                EnsureOptimizationIdle("optimizer_params_set");
+
                 List<IIStrategyParameter> masterParams = master.Parameters;
 
                 if (masterParams == null)
@@ -2035,7 +2064,7 @@ namespace OsEngine.MCP.Modules
 
             master.NotifyParametersChanged();
 
-            return GetParams();
+            return GetParams("optimizer_params_set");
         }
 
         private void ApplyParamValue(IIStrategyParameter parameter, JsonElement item)
@@ -2236,6 +2265,8 @@ namespace OsEngine.MCP.Modules
         {
             OptimizerMaster master = GetMasterRequired();
 
+            EnsureOptimizationIdle("optimizer_params_reset");
+
             if (string.IsNullOrEmpty(master.StrategyName))
             {
                 throw new InvalidOperationException("No optimization robot selected");
@@ -2248,6 +2279,9 @@ namespace OsEngine.MCP.Modules
 
             lock (master.ParametersLock)
             {
+                // Re-check under the lock rejects a run started while this writer was parked on ParametersLock
+                EnsureOptimizationIdle("optimizer_params_reset");
+
                 standardParams = master.ParametersStandard;
 
                 if (standardParams == null)
@@ -2260,7 +2294,7 @@ namespace OsEngine.MCP.Modules
 
             master.NotifyParametersChanged();
 
-            return GetParams();
+            return GetParams("optimizer_params_reset");
         }
 
         #endregion
