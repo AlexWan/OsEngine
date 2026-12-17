@@ -74,7 +74,12 @@ namespace OsEngine.IndicatorMarketDepth.TestStand
 
         private static int RunTestStand(string[] args)
         {
-            StandOptions options = ParseOptions(args);
+            StandOptions? options = ParseOptions(args);
+
+            if (options == null)
+            {
+                return 1;
+            }
 
             List<string> filterTokens = SplitFilterTokens(options.ModuleFilter);
 
@@ -314,7 +319,7 @@ namespace OsEngine.IndicatorMarketDepth.TestStand
             return matched;
         }
 
-        private static StandOptions ParseOptions(string[] args)
+        private static StandOptions? ParseOptions(string[] args)
         {
             StandOptions options = new StandOptions
             {
@@ -348,42 +353,102 @@ namespace OsEngine.IndicatorMarketDepth.TestStand
                 switch (arg)
                 {
                     case "--os-engine-path":
+                        if (i + 1 >= args.Length)
+                        {
+                            Console.WriteLine($"Argument error: option {arg} requires a value.");
+                            return null;
+                        }
                         options.OsEnginePath = args[++i];
                         break;
                     case "--port":
+                        if (i + 1 >= args.Length)
+                        {
+                            Console.WriteLine($"Argument error: option {arg} requires a value.");
+                            return null;
+                        }
                         options.Port = int.Parse(args[++i]);
                         break;
                     case "--api-key":
+                        if (i + 1 >= args.Length)
+                        {
+                            Console.WriteLine($"Argument error: option {arg} requires a value.");
+                            return null;
+                        }
                         options.ApiKey = args[++i];
                         break;
                     case "--timeout":
+                        if (i + 1 >= args.Length)
+                        {
+                            Console.WriteLine($"Argument error: option {arg} requires a value.");
+                            return null;
+                        }
                         options.TimeoutSeconds = int.Parse(args[++i]);
                         break;
                     case "--no-wait":
                         options.NoWait = true;
                         break;
                     case "--module":
+                        if (i + 1 >= args.Length)
+                        {
+                            Console.WriteLine($"Argument error: option {arg} requires a value.");
+                            return null;
+                        }
                         options.ModuleFilter = args[++i];
                         break;
                     case "--indicator":
+                        if (i + 1 >= args.Length)
+                        {
+                            Console.WriteLine($"Argument error: option {arg} requires a value.");
+                            return null;
+                        }
                         options.Indicators = new List<string> { args[++i] };
                         break;
                     case "--security":
+                        if (i + 1 >= args.Length)
+                        {
+                            Console.WriteLine($"Argument error: option {arg} requires a value.");
+                            return null;
+                        }
                         options.Security = args[++i];
                         break;
                     case "--data-from":
+                        if (i + 1 >= args.Length)
+                        {
+                            Console.WriteLine($"Argument error: option {arg} requires a value.");
+                            return null;
+                        }
                         options.DateFrom = DateTime.Parse(args[++i]);
                         break;
                     case "--data-to":
+                        if (i + 1 >= args.Length)
+                        {
+                            Console.WriteLine($"Argument error: option {arg} requires a value.");
+                            return null;
+                        }
                         options.DateTo = DateTime.Parse(args[++i]);
                         break;
                     case "--min-data-days":
+                        if (i + 1 >= args.Length)
+                        {
+                            Console.WriteLine($"Argument error: option {arg} requires a value.");
+                            return null;
+                        }
                         options.MinDataDays = int.Parse(args[++i]);
                         break;
                     case "--robot":
+                        if (i + 1 >= args.Length)
+                        {
+                            Console.WriteLine($"Argument error: option {arg} requires a value.");
+                            return null;
+                        }
                         options.Robot = args[++i];
                         break;
                     case "--params":
+                        if (i + 1 >= args.Length)
+                        {
+                            Console.WriteLine($"Argument error: option {arg} requires a value.");
+                            return null;
+                        }
                         options.Params = args[++i];
                         break;
                 }
