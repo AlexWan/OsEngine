@@ -1619,7 +1619,7 @@ namespace OsEngine.Market.Servers.XT.XTFutures
 
                 if (action.topic == null)
                 {
-                    SendLogMessage("XTFutures private frame without topic: " + FlattenForJournal(MaskPrivateFrameText(message)), LogMessageType.System);
+                    SendLogMessage("XTFutures private frame without topic: " + TruncateForJournal(FlattenForJournal(MaskPrivateFrameText(message)), 350), LogMessageType.System);
                     return;
                 }
 
@@ -1654,7 +1654,7 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                 }
 
                 // Unknown topics must reach the journal: a silent drop hides upstream protocol changes.
-                SendLogMessage("XTFutures private unmatched topic: " + FlattenForJournal(MaskPrivateFrameText(action.topic)) + ", raw: " + FlattenForJournal(MaskPrivateFrameText(message)), LogMessageType.System);
+                SendLogMessage("XTFutures private unmatched topic: " + TruncateForJournal(FlattenForJournal(MaskPrivateFrameText(action.topic)), 350) + ", raw: " + TruncateForJournal(FlattenForJournal(MaskPrivateFrameText(message)), 350), LogMessageType.System);
             }
 
             private void ProcessNotify(string message)
@@ -1672,8 +1672,8 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                     XTFuturesNotifyData notify = response.data;
 
                     // Risk notifications belong in push routing and the error ring; Warning level reaches neither.
-                    SendLogMessage("XTFutures notify " + notify.notifyType + " symbol=" + notify.symbol
-                        + " side=" + notify.positionSide + " type=" + notify.positionType + " size=" + notify.positionSize,
+                    SendLogMessage(FlattenForJournal("XTFutures notify " + notify.notifyType + " symbol=" + notify.symbol
+                        + " side=" + notify.positionSide + " type=" + notify.positionType + " size=" + notify.positionSize),
                         LogMessageType.Error);
                 }
                 catch (Exception error)
@@ -1743,13 +1743,18 @@ namespace OsEngine.Market.Servers.XT.XTFutures
             private static readonly Regex _atCredentialPattern = new Regex("@[^\"',\\s}]+");
 
             // Raw private frames and topic values may embed credentials under either label form.
-            private static string MaskPrivateFrameText(string text)
+            private string MaskPrivateFrameText(string text)
             {
                 if (string.IsNullOrEmpty(text))
                 {
                     return text;
                 }
-                return _atCredentialPattern.Replace(MaskListenKey(text), "@***");
+                string masked = _atCredentialPattern.Replace(MaskListenKey(text), "@***");
+                if (!string.IsNullOrEmpty(_listenKey))
+                {
+                    masked = masked.Replace(_listenKey, "***");
+                }
+                return masked;
             }
 
             // One journal record per frame: raw breaks inside frame text would split the record.
@@ -1760,6 +1765,16 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                     return text;
                 }
                 return text.Replace('\r', ' ').Replace('\n', ' ');
+            }
+
+            // A frame longer than the journal budget keeps its head and the full length stamp.
+            private static string TruncateForJournal(string text, int maxLength)
+            {
+                if (string.IsNullOrEmpty(text) || text.Length <= maxLength)
+                {
+                    return text;
+                }
+                return text.Substring(0, maxLength) + " len=" + text.Length;
             }
 
             private List<MarketDepth> _allDepths = new List<MarketDepth>();
