@@ -751,6 +751,11 @@ namespace OsEngine.MCP.Modules
 
             lock (storage.SourceConfigurationLocker)
             {
+                string activeSetBefore = storage.ActiveSet;
+                string folderBefore = storage.PathToFolder;
+                TesterSourceDataType sourceTypeBefore = storage.SourceDataType;
+                TesterDataType typeTesterDataBefore = storage.TypeTesterData;
+
                 storage.BeginSourceConfiguration();
                 try
                 {
@@ -779,6 +784,15 @@ namespace OsEngine.MCP.Modules
                         && TryParseSingleEnumName<TesterDataType>(typeElement.GetString(), true, out TesterDataType typeTesterData))
                     {
                         storage.TypeTesterData = typeTesterData;
+                    }
+
+                    if (storage.ActiveSet != activeSetBefore
+                        || storage.PathToFolder != folderBefore
+                        || storage.SourceDataType != sourceTypeBefore
+                        || storage.TypeTesterData != typeTesterDataBefore)
+                    {
+                        // Reset precedes EndSourceConfiguration so the triggered reload adopts a fresh window
+                        master.ResetDataPeriods();
                     }
                 }
                 finally
