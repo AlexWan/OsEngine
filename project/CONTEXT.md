@@ -48,6 +48,7 @@
 | Защита / пароли / блокировка | `CONTEXT_SECURITY.md` |
 | Дорожная карта MCP | `TempContext/CONTEXT_MCP_API_DEVELOPMENT.md` |
 | Дивиденды в роботах | `Tests/CONTEXT_DIVIDENDS_UPDATER.md` |
+| Фандинг (Wiki/Funding, MCP, автообновление) | `CONTEXT_MCP_V2.md` · `Tests/FundingUnits/README.md` |
 | Синтетические облигации | `CONTEXT_SYNTHETIC_BOND.md` |
 | Ребалансировщик | `CONTEXT_REBALANCER.md` |
 | Аллокация капитала / кластеризация ботов (HRP) | `CONTEXT_CAPITAL_ALLOCATION.md` |

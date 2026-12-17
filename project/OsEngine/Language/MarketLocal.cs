@@ -4,8 +4,6 @@
 */
 
 
-using System.Security.Policy;
-
 namespace OsEngine.Language
 {
     public class MarketLocal
@@ -2236,6 +2234,26 @@ namespace OsEngine.Language
         public string LabelTabItemTaxes => OsLocalization.ConvertToLocString(
          "Eng: Taxes _" +
          "Ru: Налоги _");
+
+        public string LabelTabItemFunding => OsLocalization.ConvertToLocString(
+         "Eng: Funding _" +
+         "Ru: Фандинг _");
+
+        public string LabelFundingTimeZone => OsLocalization.ConvertToLocString(
+         "Eng:Time zone_" +
+         "Ru:Таймзона_");
+
+        public string LabelFundingOpenBase => OsLocalization.ConvertToLocString(
+         "Eng:Open base_" +
+         "Ru:Открыть базу_");
+
+        public string LabelFundingDownload => OsLocalization.ConvertToLocString(
+         "Eng:Download_" +
+         "Ru:Скачать_");
+
+        public string LabelFundingSecurities => OsLocalization.ConvertToLocString(
+         "Eng:securities_" +
+         "Ru:инструментов_");
 
         public string LabelMarginRegime => OsLocalization.ConvertToLocString(
          "Eng:Regime_" +

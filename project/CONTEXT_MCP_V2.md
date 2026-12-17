@@ -120,6 +120,14 @@
 | `wiki_dividends_get_future` | Ближайшая будущая запись дивидендов (`ticker`, `date`, `refresh`) |
 | `wiki_dividends_get_past` | Ближайшая прошлая запись дивидендов (`ticker`, `date`, `refresh`) |
 | `wiki_dividends_search_by_date` | Поиск дивидендов по дате закрытия реестра (`ticker`, `date`, `refresh`) |
+| `wiki_funding_get_database_status` | Статус локальной базы фандинга `Wiki/Funding` (`exchange`, `refresh`): папка, число бумаг, пропущенные ставки, имена на биржу |
+| `wiki_funding_get_history` | Settled-события фандинга бумаги из локальной базы, без сети (`security_name`, `exchange`, `date_from`, `date_to`, `limit`, `refresh`) |
+| `wiki_funding_get_available_instruments` | Список линейных бессрочных фьючерсов биржи (публичный HTTP, `exchange`, `filter`) |
+| `wiki_funding_download_start` | Запустить фоновую закачку фандинга в `Wiki/Funding` (`exchange`, `securities`/`all`, `mode`, `date_from`, `date_to`) |
+| `wiki_funding_download_status` | Прогресс и результат текущей закачки фандинга |
+| `wiki_funding_download_cancel` | Отменить текущую закачку фандинга |
+| `wiki_funding_autoupdate_get_config` | Конфиг автообновления фандинга по биржам: секции `moex`/`bybit`/`binance`, каждая с `exchange`, `enabled`, `interval_minutes`, `is_running`, `last_run_utc`, `last_inserted`, `last_updated`, `last_success` |
+| `wiki_funding_autoupdate_set_config` | Задать автообновление фандинга для одной биржи (`exchange` обязателен: MOEX/Bybit/Binance; `enabled` и `interval_minutes` опциональны, минимум 1 минута). Возвращает полный по-биржевой конфиг |
 | `data_get_sets` | Список существующих сетов данных OsData |
 | `data_create_set` | Создать сет данных (`name`, `source`, `source_name`, `timeframes`, `date_from`, `date_to`). В `timeframes` можно `"MarketDepthHistory"` — история стакана (только `QscalpMarketDepth`) |
 | `data_delete_set` | Удалить сет данных по имени |
@@ -174,7 +182,10 @@
 | `tester_portfolio_get_config` / `tester_portfolio_set_config` | Стартовый портфель и расчёт портфеля |
 | `tester_start` / `tester_pause` / `tester_fast_forward` / `tester_step_forward` / `tester_stop` | Управление прогоном тестера |
 | `tester_get_status` | Статус тестера: режим, текущее время, начало/конец, fast-forward, прогресс, флаг data_exhausted (true on any pause at data EOF) |
-| `tester_get_report` | Полный отчёт прогона: `date`, `robots` (имя + параметры + источники с бумагой/ТФ/портфелем/комиссией/сопровождением), `data_set`, `tester_settings`, `statistics_full` (в т.ч. `capital_utilization_percent`), `robot_results`, `positions`, `cash_flows` (налоги/маржа/дивиденды) |
+| `tester_get_report` | Полный отчёт прогона: `date`, `robots` (имя + параметры + источники с бумагой/ТФ/портфелем/комиссией/сопровождением), `data_set`, `tester_settings`, `statistics_full` (в т.ч. `capital_utilization_percent`), `robot_results`, `positions`, `cash_flows` (налоги/маржа/дивиденды/фандинг) |
+| `tester_charges_get_config` / `tester_charges_set_config` | Начисления в тестере: `dividends_is_on`, `taxes_is_on`, `margin_regime` |
+| `tester_funding_get_config` / `tester_funding_set_config` | Фандинг тестера: флаги и таймзоны трёх бирж (`moex_is_on`/`bybit_is_on`/`binance_is_on`, `moex_time_zone`/`bybit_time_zone`/`binance_time_zone`) |
+| `tester_funding_get_records` | Снимок начислений фандинга прогона (фильтры по бирже/бумаге/роботу, пагинация, сумма по фильтру) |
 | `system_load_get_current` | Последние точки загруженности системы (RAM, CPU, очереди) |
 | `system_load_get_history` | История точек загруженности по типу (`Ram`, `Cpu`, `Ecq`, `Moq`) |
 | `system_load_get_settings` | Настройки сбора загруженности |

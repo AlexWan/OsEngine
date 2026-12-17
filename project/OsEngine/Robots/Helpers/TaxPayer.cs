@@ -647,7 +647,7 @@ namespace OsEngine.Robots.Helpers
                 return false;
             }
 
-            return securityName.EndsWith("_divs");
+            return securityName.EndsWith("_divs") || securityName.EndsWith("_funding");
         }
 
         private bool IsCommodityFuture(Position position)

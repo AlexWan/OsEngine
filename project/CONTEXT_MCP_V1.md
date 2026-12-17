@@ -38,6 +38,7 @@ OsEngine/MCP/
     WikiIndicatorsApi.cs    // wiki_indicators_list, wiki_indicator_info
     WikiSecuritiesApi.cs    // wiki_securities_*, wiki_securities_mapping_info
     WikiDividendsApi.cs     // wiki_dividends_get_history, wiki_dividends_get_future, wiki_dividends_get_past, wiki_dividends_search_by_date
+    WikiFundingApi.cs       // wiki_funding_get_database_status, wiki_funding_get_history, wiki_funding_get_available_instruments, wiki_funding_download_start/status/cancel, wiki_funding_autoupdate_get/set_config
     OsDataApi.cs            // data_*
     RobotsApi.cs            // bot_* (robot management in any mode with robots)
     SystemLoadApi.cs        // system_load_* (RAM, CPU, ECQ, MOQ via SystemUsageAnalyzeMaster)
@@ -45,7 +46,7 @@ OsEngine/MCP/
     ProxyApi.cs             // proxy_* (proxy router: list, create, delete, settings, status, ping)
     OptimizerApi.cs         // optimizer_* (OptimizerMaster: data, bot, params, phases, execution, report)
     EncryptionApi.cs        // encryption_* (глобальный шифрователь паролей серверов: status, unlock, enable, disable)
-    TesterApi.cs            // tester_* configuration
+    TesterApi.cs            // tester_* configuration; tester_charges_get/set_config (dividends_is_on, taxes_is_on, margin_regime); tester_funding_get/set_config + tester_funding_get_records
     McpProtocolApi.cs       // initialize, tools/list, tools/call, notifications/initialized
 ```
 
@@ -226,6 +227,14 @@ JSON-RPC endpoint принимает только методы MCP-проток�
 | `wiki_dividends_get_future` | Ближайшая будущая запись дивидендов российской акции из `Wiki/Dividends/{ticker}.md`. Параметры: `ticker` (обязательный), `date` (dd.MM.yyyy, по умолчанию сегодня), `refresh`. Возвращает одну запись с `registry_close_date >= date` или `null` |
 | `wiki_dividends_get_past` | Ближайшая прошлая запись дивидендов российской акции из `Wiki/Dividends/{ticker}.md`. Параметры: `ticker` (обязательный), `date` (dd.MM.yyyy, по умолчанию сегодня), `refresh`. Возвращает одну запись с `registry_close_date <= date` или `null` |
 | `wiki_dividends_search_by_date` | Поиск дивидендов по конкретной дате закрытия реестра. Параметры: `ticker`, `date` (dd.MM.yyyy, обязательный), `refresh` |
+| `wiki_funding_get_database_status` | Статус локальной базы фандинга `Wiki/Funding` (общая на процесс). Параметры: `exchange` (MOEX/Bybit/Binance, по умолчанию все три), `refresh`. Возвращает папку, число бумаг, число пропущенных ставок и имена на биржу |
+| `wiki_funding_get_history` | Settled-события фандинга бумаги из локальной базы, без сети. Параметры: `security_name` (обязательный), `exchange` (обязательный), `date_from`, `date_to`, `limit` (default 500, max 5000), `refresh`. Пустая бумага → `count: 0`, не ошибка |
+| `wiki_funding_get_available_instruments` | Список линейных бессрочных фьючерсов биржи (публичный HTTP). Параметры: `exchange` (обязательный), `filter` |
+| `wiki_funding_download_start` | Запустить фоновую закачку фандинга в `Wiki/Funding`. Параметры: `exchange` (обязательный), `securities` (массив) или `all`, `mode` (Incremental/Range/Full), `date_from`/`date_to` (обязательны для Range) |
+| `wiki_funding_download_status` | Прогресс и результат текущей закачки фандинга (`is_running`, `done`, `total`, `percent`, `inserted`, `updated`, `no_data`) |
+| `wiki_funding_download_cancel` | Отменить текущую закачку фандинга (`was_running`) |
+| `wiki_funding_autoupdate_get_config` | Конфиг автообновления фандинга по биржам: секции `moex`/`bybit`/`binance`, каждая с `exchange`, `enabled`, `interval_minutes`, `is_running`, `last_run_utc`, `last_inserted`, `last_updated`, `last_success` |
+| `wiki_funding_autoupdate_set_config` | Задать автообновление фандинга для одной биржи. Параметр `exchange` обязателен (MOEX/Bybit/Binance); поля `enabled` и `interval_minutes` опциональны; интервал — в минутах, минимум 1. Автообновление докачивает (Incremental) все скачанные инструменты заданной биржи |
 | `data_get_sets` | Список существующих сетов данных OsData |
 | `data_create_set` | Создать новый сет данных. Параметры: `name`, `source` (тип сервера), `source_name` (имя активного экземпляра), `timeframes` (массив строк), `date_from`, `date_to`. В ответе возвращает фактически активные таймфреймы сета |
 | `data_delete_set` | Удалить сет данных по имени |
