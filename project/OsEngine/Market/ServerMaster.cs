@@ -512,6 +512,7 @@ namespace OsEngine.Market
                 serverTypes.Add(ServerType.Binance);
                 serverTypes.Add(ServerType.BinanceFutures);
                 serverTypes.Add(ServerType.BingXFutures);
+                serverTypes.Add(ServerType.BingXSpot);
                 serverTypes.Add(ServerType.BitfinexSpot);
                 serverTypes.Add(ServerType.BitfinexFutures);
                 serverTypes.Add(ServerType.HTXFutures);
