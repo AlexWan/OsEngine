@@ -568,6 +568,13 @@ namespace OsEngine
                 return;
             }
 
+            if (Logging.StartupCrashGuard.IsNetworkUnobserved(e.Exception))
+            { // a fire-and-forget network failure is operational noise for a reconnecting engine
+                e.SetObserved();
+                ServerMaster.SendNewLogMessage(_startProgram + "  Unobserved network exception suppressed." + " TASK " + e.Exception, Logging.LogMessageType.Warning);
+                return;
+            }
+
             string sig = Logging.CrashReportThrottle.Signature(e.Exception, "TASK");
             if (PrimeSettingsMaster.ReportCriticalErrors != false && !Logging.CrashReportThrottle.Shared.ShouldReport(sig)) return;
 
