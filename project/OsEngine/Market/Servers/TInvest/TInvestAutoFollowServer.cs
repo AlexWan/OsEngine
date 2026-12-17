@@ -130,16 +130,24 @@ namespace OsEngine.Market.Servers.TInvest
             try
             {
                 // останавливаем чтение всех потоков рыночных данных
-                if (_marketDataStreams != null)
+                List<MarketDataStreamWrapper> streamsToStop;
+
+                lock (_marketDataStreamsListLocker)
                 {
-                    for (int i = 0; i < _marketDataStreams.Count; i++)
+                    streamsToStop = _marketDataStreams;
+                    _marketDataStreams = new List<MarketDataStreamWrapper>();
+                }
+
+                if (streamsToStop != null)
+                {
+                    for (int i = 0; i < streamsToStop.Count; i++)
                     {
                         try
                         {
-                            if (_marketDataStreams[i].StreamClient != null)
+                            if (streamsToStop[i].StreamClient != null)
                             {
-                                _marketDataStreams[i].StreamClient.RequestStream.CompleteAsync().Wait();
-                                _marketDataStreams[i].StreamClient.Dispose();
+                                streamsToStop[i].StreamClient.RequestStream.CompleteAsync().Wait();
+                                streamsToStop[i].StreamClient.Dispose();
                             }
                         }
                         catch
@@ -147,8 +155,6 @@ namespace OsEngine.Market.Servers.TInvest
                             // ignore
                         }
                     }
-
-                    _marketDataStreams.Clear();
                 }
 
                 if (_securityStreamMap != null)
@@ -276,12 +282,18 @@ namespace OsEngine.Market.Servers.TInvest
                     }
 
                     MarketDataStreamWrapper lostStream = null;
+                    List<MarketDataStreamWrapper> streamsToCheck;
 
-                    if (_marketDataStreams != null)
+                    lock (_marketDataStreamsListLocker)
                     {
-                        for (int i = 0; i < _marketDataStreams.Count; i++)
+                        streamsToCheck = _marketDataStreams;
+                    }
+
+                    if (streamsToCheck != null)
+                    {
+                        for (int i = 0; i < streamsToCheck.Count; i++)
                         {
-                            MarketDataStreamWrapper stream = _marketDataStreams[i];
+                            MarketDataStreamWrapper stream = streamsToCheck[i];
 
                             if (stream.LastMessageTime.AddMinutes(3) < DateTime.UtcNow
                                 || stream.IsConnected == false)
@@ -1686,7 +1698,11 @@ namespace OsEngine.Market.Servers.TInvest
                 _marketDataStreamClient = new MarketDataStreamService.MarketDataStreamServiceClient(_channel);
                 _instrumentsClient = new InstrumentsService.InstrumentsServiceClient(_channel);
 
-                _marketDataStreams = new List<MarketDataStreamWrapper>();
+                lock (_marketDataStreamsListLocker)
+                {
+                    _marketDataStreams = new List<MarketDataStreamWrapper>();
+                }
+
                 _securityStreamMap = new ConcurrentDictionary<string, MarketDataStreamWrapper>();
 
                 ServerStatus = ServerConnectStatus.Connect;
@@ -1893,7 +1909,12 @@ namespace OsEngine.Market.Servers.TInvest
         // лимиты Т-Инвест на подписки: до 100 топиков на стрим, до 100 запросов на подписку в минуту
         private RateGate _rateGateSubscribe = new RateGate(1, TimeSpan.FromMilliseconds(650));
 
+        // In-place Add runs under _marketDataStreamLocker only; reference swaps hold this locker.
+        // No in-place shrink: a snapshot index walk stays in range against growth under x64 TSO.
+        // This locker is never nested into _marketDataStreamLocker and never held over network IO.
         private List<MarketDataStreamWrapper> _marketDataStreams = new List<MarketDataStreamWrapper>();
+
+        private readonly object _marketDataStreamsListLocker = new object();
 
         private ConcurrentDictionary<string, MarketDataStreamWrapper> _securityStreamMap =
             new ConcurrentDictionary<string, MarketDataStreamWrapper>();
@@ -2070,6 +2091,8 @@ namespace OsEngine.Market.Servers.TInvest
             {
                 lock (_marketDataStreamLocker)
                 {
+                    List<MarketDataStreamWrapper> streamsToUnsubscribe = _marketDataStreams;
+
                     if (_securityStreamMap.ContainsKey(security.NameId) == false)
                     {
                         return;
@@ -2090,9 +2113,9 @@ namespace OsEngine.Market.Servers.TInvest
 
                     _securityStreamMap.TryRemove(security.NameId, out _);
 
-                    for (int i = 0; i < _marketDataStreams.Count; i++)
+                    for (int i = 0; i < streamsToUnsubscribe.Count; i++)
                     {
-                        MarketDataStreamWrapper stream = _marketDataStreams[i];
+                        MarketDataStreamWrapper stream = streamsToUnsubscribe[i];
 
                         for (int j = stream.Subscriptions.Count - 1; j >= 0; j--)
                         {
