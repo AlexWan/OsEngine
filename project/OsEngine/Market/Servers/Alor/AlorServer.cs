@@ -1060,7 +1060,8 @@ namespace OsEngine.Market.Servers.Alor
                     break;
                 }
 
-                DateTime realStart = ConvertToDateTimeFromUnixFromSeconds(history.next);
+                // The next cursor is an epoch instant; keep it UTC so the round-trip encodes unchanged.
+                DateTime realStart = ConvertToDateTimeFromUnixFromSeconds(history.next, false);
 
                 startTime = realStart;
                 endTimeReal = realStart.Add(additionTime);
