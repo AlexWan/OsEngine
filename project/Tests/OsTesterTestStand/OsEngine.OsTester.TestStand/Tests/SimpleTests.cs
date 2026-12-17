@@ -328,7 +328,7 @@ namespace OsEngine.OsTester.TestStand.Tests
                 bot_id = botId,
                 tab_name = tabName,
                 server_type = "Tester",
-                server_name = "Tester",
+                server_full_name = "Tester",
                 portfolio_name = "GodMode",
                 emulator_is_on = true,
                 security_name = security,

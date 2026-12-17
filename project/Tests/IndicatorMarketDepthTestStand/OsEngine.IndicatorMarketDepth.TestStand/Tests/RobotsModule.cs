@@ -228,7 +228,7 @@ namespace OsEngine.IndicatorMarketDepth.TestStand.Tests
                 bot_id = botId,
                 tab_name = tabName,
                 server_type = "Tester",
-                server_name = "Tester",
+                server_full_name = "Tester",
                 portfolio_name = "GodMode",
                 emulator_is_on = true,
                 candle_market_data_type = "MarketDepth",

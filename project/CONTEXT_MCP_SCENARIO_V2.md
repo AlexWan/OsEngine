@@ -290,7 +290,7 @@ data: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"notic
 4. Проверить, что бумаги загрузились: `osengine_tester_get_securities` (имена с `.txt`).
 5. `osengine_bot_create` `{"strategy_name":"TwoTimeFramesBot"}` → вернёт `{"name":"TwoTimeFramesBot","number":N}`. Дальше используй **это точное имя** (или `number`) как `bot_id` — без суффикса `_1`.
 6. `osengine_bot_get_sources` `{"bot_id":"TwoTimeFramesBot"}` → имя вкладки (вкладок может быть несколько — настраивать все).
-7. Настроить **каждую** вкладку: `osengine_bot_set_config_tab_simple` `{"bot_id":"...","tab_name":"...","server_type":"Tester","server_name":"Tester","portfolio_name":"GodMode","emulator_is_on":true,"security_name":"SBER.txt","time_frame":"Min30"}`.
+7. Настроить **каждую** вкладку: `osengine_bot_set_config_tab_simple` `{"bot_id":"...","tab_name":"...","server_type":"Tester","server_full_name":"Tester","portfolio_name":"GodMode","emulator_is_on":true,"security_name":"SBER.txt","time_frame":"Min30"}`.
 8. Включить робота (в тестере безопасно — заявки виртуальные): `osengine_bot_set_params` `{"bot_id":"...","parameters":{"Regime":"On"}}`.
 9. **Перед стартом подождать 5–10 c** (подключение бумаг; в логе тестера «Инструмент … успешно подключен»). Ранний старт отклоняется ошибкой «идёт процедура подключения бумаг в торги» — просто повторить старт.
 10. `osengine_tester_start` `{"fast_forward":true}`.
@@ -354,7 +354,7 @@ data: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"notic
 3. Настроить реальный коннектор (см. Сценарий 18): `osengine_server_management_activate` → `osengine_server_instance_set_params` (токен) → `osengine_server_instance_connect` → проверить `osengine_server_instance_get_status`/`_get_securities`/`_get_portfolios`. Без этого шага дальше не идём.
 4. `osengine_bot_create` `{"strategy_name":"TwoTimeFramesBot"}` → `bot_id`.
 5. `osengine_bot_get_sources` `{"bot_id":"..."}` → имя вкладки.
-6. Настроить **каждую** вкладку. Simple: `osengine_bot_set_config_tab_simple` `{"bot_id":"...","tab_name":"...","server_type":"TInvest","server_name":"TInvest","portfolio_name":"<портфель из шага 3>","emulator_is_on":true,"security_name":"SBER","time_frame":"Min30"}`. Screener — бумаги массивом `securities`.
+6. Настроить **каждую** вкладку. Simple: `osengine_bot_set_config_tab_simple` `{"bot_id":"...","tab_name":"...","server_type":"TInvest","server_full_name":"TInvest","portfolio_name":"<портфель из шага 3>","emulator_is_on":true,"security_name":"SBER","time_frame":"Min30"}`. Screener — бумаги массивом `securities`.
    **`emulator_is_on`:** `true` — заявки виртуальные (данные реальные, исполнение эмулируется вкладкой); `false` — реальные заявки на счёт. Для первой проверки — `true`; переход на `false` — только по явному решению пользователя вместе с `Regime: On`.
 7. (Опц.) Сопровождение позиции: `osengine_bot_set_position_support` `{"bot_id":"...","tab_name":"...","stop_is_on":true,"stop_distance":30,"profit_is_on":true,"profit_distance":15}`.
 8. `osengine_bot_set_params` `{"bot_id":"...","parameters":{"PC length":21,"Regime":"Off"}}` → проверить `osengine_bot_get_params`.

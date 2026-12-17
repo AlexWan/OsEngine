@@ -462,6 +462,8 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("Parameters must be an object");
             }
 
+            McpConfigPayloadValidator.Validate(parameters, "tester_data_set_config", SendLog);
+
             lock (server.SourceConfigurationLocker)
             {
                 server.BeginSourceConfiguration();
@@ -600,6 +602,8 @@ namespace OsEngine.MCP.Modules
             {
                 throw new ArgumentException("Parameters must be an object");
             }
+
+            McpConfigPayloadValidator.Validate(parameters, "tester_execution_set_config", SendLog);
 
             bool hasOrderExecutionType = false;
             OrderExecutionType parsedOrderExecutionType = default(OrderExecutionType);
@@ -982,6 +986,8 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("Parameters must be an object");
             }
 
+            McpConfigPayloadValidator.Validate(parameters, "tester_portfolio_set_config", SendLog);
+
             bool portfolioChanged = false;
 
             if (parameters.TryGetProperty("start_portfolio", out JsonElement startPortfolioElement)
@@ -1030,6 +1036,8 @@ namespace OsEngine.MCP.Modules
             {
                 throw new ArgumentException("Parameters must be an object");
             }
+
+            McpConfigPayloadValidator.Validate(parameters, "tester_charges_set_config", SendLog);
 
             if (parameters.TryGetProperty("dividends_is_on", out JsonElement dividendsElement)
                 && (dividendsElement.ValueKind == JsonValueKind.True || dividendsElement.ValueKind == JsonValueKind.False))

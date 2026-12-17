@@ -853,7 +853,7 @@ tasklist //FI "IMAGENAME eq OsEngine.exe"
 
 6. Настроить **каждую** вкладку. Simple (сервер и портфель брокера из шага 3):
    ```bash
-   ./mcp_call.sh bot_set_config_tab_simple '{"bot_id":"TwoTimeFramesBot_1","tab_name":"TwoTimeFramesBot_1tab0","server_type":"TInvest","server_name":"TInvest","portfolio_name":"<портфель из шага 3>","emulator_is_on":true,"security_name":"SBER","time_frame":"Min30"}'
+   ./mcp_call.sh bot_set_config_tab_simple '{"bot_id":"TwoTimeFramesBot_1","tab_name":"TwoTimeFramesBot_1tab0","server_type":"TInvest","server_full_name":"TInvest","portfolio_name":"<портфель из шага 3>","emulator_is_on":true,"security_name":"SBER","time_frame":"Min30"}'
    ```
 
    Screener — бумаги массивом:
@@ -1000,7 +1000,7 @@ tasklist //FI "IMAGENAME eq OsEngine.exe"
 
 6. Настроить **каждую** вкладку (сервер `Tester`, портфель `GodMode`):
    ```bash
-   ./mcp_call.sh bot_set_config_tab_simple '{"bot_id":"TwoTimeFramesBot_1","tab_name":"TwoTimeFramesBot_1tab0","server_type":"Tester","server_name":"Tester","portfolio_name":"GodMode","emulator_is_on":true,"security_name":"SBER.txt","time_frame":"Min30"}'
+   ./mcp_call.sh bot_set_config_tab_simple '{"bot_id":"TwoTimeFramesBot_1","tab_name":"TwoTimeFramesBot_1tab0","server_type":"Tester","server_full_name":"Tester","portfolio_name":"GodMode","emulator_is_on":true,"security_name":"SBER.txt","time_frame":"Min30"}'
    ```
 
 7. Включить робота (в тестере это безопасно — заявки виртуальные):
