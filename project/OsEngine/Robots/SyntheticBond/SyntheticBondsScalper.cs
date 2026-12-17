@@ -670,7 +670,7 @@ namespace OsEngine.Robots.SyntheticBond
             decimal actualBase = initialBaseVolume + alignVolumeNet;
             decimal diff = expectedBase - actualBase;
 
-            if (diff >= baseLot)
+            if (diff >= 1m)
             { // докупка базы: доливка в живую позицию, либо новая позиция если нога умерла
                 if (basePos.State == PositionStateType.Open)
                 {
@@ -698,7 +698,7 @@ namespace OsEngine.Robots.SyntheticBond
                     }
                 }
             }
-            else if (diff <= -baseLot)
+            else if (diff <= -1m)
             { // срезание излишка: закрываем позиции, контрпозиции не открываем
                 decimal toClose = -diff;
 
@@ -716,7 +716,7 @@ namespace OsEngine.Robots.SyntheticBond
                     toClose -= closeV;
                 }
 
-                if (toClose >= baseLot
+                if (toClose >= 1m
                     && alignPos != null
                     && alignPos.OpenVolume > 0)
                 {
@@ -731,7 +731,7 @@ namespace OsEngine.Robots.SyntheticBond
                     toClose -= closeV;
                 }
 
-                if (toClose >= baseLot)
+                if (toClose >= 1m)
                 {
                     LogFull(logTag + ": WARN cannot close excess base " + toClose
                         + ", pair from " + entryTime.ToString("HH:mm:ss"));
