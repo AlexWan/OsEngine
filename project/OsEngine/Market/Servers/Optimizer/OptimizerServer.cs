@@ -1297,6 +1297,12 @@ namespace OsEngine.Market.Servers.Optimizer
 
             if (order.IsStopOrProfit)
             {
+                if (lastTrade == null)
+                {
+                    // stop cannot trigger on a series without a single tick: silently wait for the first one
+                    return false;
+                }
+
                 int slippage = 0;
                 if (_slippageToStopOrder > 0)
                 {
@@ -1326,7 +1332,7 @@ namespace OsEngine.Market.Servers.Optimizer
 
             if (order.TypeOrder == OrderPriceType.Market)
             {
-                if (order.TimeCreate >= lastTrade.Time)
+                if (order.TimeCreate > lastTrade.Time)
                 {
                     return false;
                 }
@@ -1856,6 +1862,20 @@ namespace OsEngine.Market.Servers.Optimizer
                     lock (_ordersActiveLocker)
                     {
                         executedOnSubmission = CheckOrdersInCandleTest(orderOnBoard, security.LastCandle);
+
+                        if (executedOnSubmission)
+                        {
+                            OrdersActive.Remove(orderOnBoard);
+                        }
+                    }
+                }
+                else if (security.DataType == SecurityTesterDataType.Tick)
+                {
+                    // the tick-test scans and mutates OrdersActive. Keep test + removal atomic under the lock
+                    bool executedOnSubmission;
+                    lock (_ordersActiveLocker)
+                    {
+                        executedOnSubmission = CheckOrdersInTickTest(orderOnBoard, security.LastTrade, true, security.IsNewDayTrade);
 
                         if (executedOnSubmission)
                         {
