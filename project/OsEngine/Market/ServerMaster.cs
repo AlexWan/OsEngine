@@ -516,6 +516,7 @@ namespace OsEngine.Market
                 serverTypes.Add(ServerType.BitfinexSpot);
                 serverTypes.Add(ServerType.BitfinexFutures);
                 serverTypes.Add(ServerType.HTXFutures);
+                serverTypes.Add(ServerType.HTXSpot);
                 serverTypes.Add(ServerType.HTXSwap);
                 serverTypes.Add(ServerType.Bybit);
                 serverTypes.Add(ServerType.Woo);
