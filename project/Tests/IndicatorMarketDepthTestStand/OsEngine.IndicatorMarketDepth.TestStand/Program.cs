@@ -16,7 +16,7 @@ namespace OsEngine.IndicatorMarketDepth.TestStand
     {
         private static readonly List<string> _moduleCatalog = new List<string>();
 
-        private static int _matchedModules = 0;
+        private static readonly HashSet<string> _matchedTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         private static string _moduleFilter = string.Empty;
 
@@ -76,6 +76,20 @@ namespace OsEngine.IndicatorMarketDepth.TestStand
         {
             StandOptions options = ParseOptions(args);
 
+            List<string> filterTokens = SplitFilterTokens(options.ModuleFilter);
+
+            if (string.IsNullOrEmpty(options.ModuleFilter) == false && filterTokens.Count == 0)
+            {
+                Console.WriteLine("Module filter error: module filter contains no module names.");
+                return 1;
+            }
+
+            if (string.IsNullOrEmpty(options.Robot) && FilterRequestsModule(filterTokens, "Smoke"))
+            {
+                Console.WriteLine("Module filter error: module 'Smoke' requires --robot <StrategyName>.");
+                return 1;
+            }
+
             if (!File.Exists(options.OsEnginePath))
             {
                 throw new FileNotFoundException($"OsEngine.exe not found: {options.OsEnginePath}");
@@ -117,7 +131,7 @@ namespace OsEngine.IndicatorMarketDepth.TestStand
         private static void RunAllTests(TestContext context, StandOptions options)
         {
             _moduleFilter = options.ModuleFilter ?? string.Empty;
-            _matchedModules = 0;
+            _matchedTokens.Clear();
 
             RunModule(context, 1, "Data", () => new DataPreparation(context).PrepareSet());
 
@@ -143,14 +157,66 @@ namespace OsEngine.IndicatorMarketDepth.TestStand
                 number++;
             }
 
-            if (_moduleFilter.Length > 0 && _matchedModules == 0)
+            if (_moduleFilter.Length > 0)
             {
-                Console.WriteLine($"No modules matched filter '{_moduleFilter}'. Available modules:");
-                foreach (string entry in _moduleCatalog)
+                List<string> unmatched = new List<string>();
+                HashSet<string> reported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (string token in SplitFilterTokens(_moduleFilter))
                 {
-                    Console.WriteLine(entry);
+                    if (_matchedTokens.Contains(token) == false && reported.Add(token))
+                    {
+                        unmatched.Add(token);
+                    }
+                }
+
+                if (unmatched.Count > 0)
+                {
+                    Console.WriteLine($"Module filter error: no module matched: {string.Join(", ", unmatched)}. Available modules:");
+
+                    foreach (string entry in _moduleCatalog)
+                    {
+                        Console.WriteLine(entry);
+                    }
+
+                    context.RecordFail("ModuleFilter", "Filter", "no module matched: " + string.Join(", ", unmatched));
                 }
             }
+        }
+
+        private static List<string> SplitFilterTokens(string filter)
+        {
+            List<string> tokens = new List<string>();
+
+            if (string.IsNullOrEmpty(filter))
+            {
+                return tokens;
+            }
+
+            foreach (string raw in filter.Split(','))
+            {
+                string token = raw.Trim();
+
+                if (token.Length > 0)
+                {
+                    tokens.Add(token);
+                }
+            }
+
+            return tokens;
+        }
+
+        private static bool FilterRequestsModule(List<string> tokens, string name)
+        {
+            foreach (string token in tokens)
+            {
+                if (string.Equals(token, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static Dictionary<string, object> ParseBotParams(string raw)
@@ -207,7 +273,6 @@ namespace OsEngine.IndicatorMarketDepth.TestStand
                 return;
             }
 
-            _matchedModules++;
             Console.WriteLine($"[Module {number}] {name}");
 
             try
@@ -223,31 +288,30 @@ namespace OsEngine.IndicatorMarketDepth.TestStand
 
         private static bool ModuleMatches(string filter, int number, string name)
         {
-            string[] tokens = filter.Split(',');
+            bool matched = false;
 
-            foreach (string rawToken in tokens)
+            foreach (string token in SplitFilterTokens(filter))
             {
-                string token = rawToken.Trim();
-
-                if (token.Length == 0)
-                {
-                    continue;
-                }
+                bool hit;
 
                 if (int.TryParse(token, out int moduleNumber))
                 {
-                    if (moduleNumber == number)
-                    {
-                        return true;
-                    }
+                    hit = moduleNumber == number;
                 }
-                else if (string.Equals(name, token, StringComparison.OrdinalIgnoreCase))
+                else
                 {
-                    return true;
+                    hit = string.Equals(name, token, StringComparison.OrdinalIgnoreCase);
+                }
+
+                if (hit)
+                {
+                    // Unmatched reporting reads every match back from _matchedTokens; an early stop would lose tokens.
+                    _matchedTokens.Add(token);
+                    matched = true;
                 }
             }
 
-            return false;
+            return matched;
         }
 
         private static StandOptions ParseOptions(string[] args)

@@ -61,7 +61,7 @@
 
 ### 4.3 Модуль `Smoke` — smoke-тест торгового робота
 
-Запускается через `--robot <StrategyName>`. Деплоит реального торгового робота в тестере на стаканных данных и проверяет работоспособность:
+Запускается через `--robot <StrategyName>`. Требуется торговый робот; сэмпл-роботы (`HhfSpreadBot`, `HhfSpreadScreener`) не подходят — сделок у них не будет. `Regime=On` выставляет сам модуль. Деплоит реального торгового робота в тестере на стаканных данных и проверяет работоспособность:
 
 1. `bot_create` по имени стратегии;
 2. `bot_get_sources` — автоопределение типа таба (`Simple`/`Screener`);
@@ -96,10 +96,10 @@ cd Tests/IndicatorMarketDepthTestStand/OsEngine.IndicatorMarketDepth.TestStand/b
 ./OsEngine.IndicatorMarketDepth.TestStand.exe --module DepthVolume
 ./OsEngine.IndicatorMarketDepth.TestStand.exe --module RobotLayer
 ./OsEngine.IndicatorMarketDepth.TestStand.exe --module ScreenerLayer
-./OsEngine.IndicatorMarketDepth.TestStand.exe --robot HhfSpreadBot --module 1,Smoke
+./OsEngine.IndicatorMarketDepth.TestStand.exe --robot HhfOfiBot --module 1,Smoke --params "ImbalanceThreshold=0.5,ImpulsePercent=60"
 ./OsEngine.IndicatorMarketDepth.TestStand.exe --security SBER --data-from 2026-09-21 --data-to 2026-09-30
 ```
 
-Параметры командной строки: `--os-engine-path`, `--port`, `--api-key`, `--timeout`, `--module`, `--indicator`, `--robot`, `--security`, `--data-from`, `--data-to`, `--min-data-days`, `--no-wait`.
+Параметры командной строки: `--os-engine-path`, `--port`, `--api-key`, `--timeout`, `--module`, `--indicator`, `--robot`, `--params "k=v,k2=v2"`, `--security`, `--data-from`, `--data-to`, `--min-data-days`, `--no-wait`.
 
 Запуск стенда MCP — только с явного разрешения пользователя (как и другие стенды MCP). Итог — ненулевой код выхода при фейлах.
