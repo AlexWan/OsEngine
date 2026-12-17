@@ -98,6 +98,7 @@ namespace OsEngine.OsOptimizer
             _master.ParametersChangedEvent += _master_ParametersChangedEvent;
 
             CheckBoxCacheIndicatorsIsOn.Content = OsLocalization.Optimizer.Label73;
+            LabelHangingTestTimeout.Content = OsLocalization.Optimizer.Label74;
             CheckBoxCacheIndicatorsIsOn.IsChecked = _master.CacheIndicatorsIsOn;
             CheckBoxCacheIndicatorsIsOn.Checked += CheckBoxCacheIndicatorsIsOn_Checked;
             CheckBoxCacheIndicatorsIsOn.Unchecked += CheckBoxCacheIndicatorsIsOn_Checked;

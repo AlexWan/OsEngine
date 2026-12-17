@@ -483,6 +483,10 @@ namespace OsEngine.Language
            "Eng:Cache indicators_" +
            "Ru:Кэшировать индикаторы_");
 
+        public string Label74 => OsLocalization.ConvertToLocString(
+           "Eng:Hung test timeout, s_" +
+           "Ru:Таймаут зависшего теста, с_");
+
         public string LabelReportTitle => OsLocalization.ConvertToLocString(
            "Eng:Optimizer Report_" +
            "Ru:Отчёт оптимизатора_");
