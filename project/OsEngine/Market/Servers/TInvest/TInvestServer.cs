@@ -1056,7 +1056,7 @@ namespace OsEngine.Market.Servers.TInvest
 
                     if (_securitiesWorking.Count > 0)
                     {
-                        SendLogMessage(OsLocalization.Market.Label287 + " " + _securitiesWorking.Count, LogMessageType.System);
+                        SendLogMessage(OsLocalization.Market.Label287 + ": " + _securitiesWorking.Count, LogMessageType.System);
 
                         SendCurrentSecurities();
 
