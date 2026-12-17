@@ -295,8 +295,8 @@ JSON-RPC endpoint принимает только методы MCP-проток�
 | `optimizer_bot_get` / `optimizer_bot_set` | Текущий робот оптимизации / выбор робота (создаётся сразу, `is_loaded`) |
 | `optimizer_trade_settings_get` / `optimizer_trade_settings_set` | Комиссия, тип исполнения, проскальзывания, стартовый депозит |
 | `optimizer_position_support_get` / `optimizer_position_support_set` | Общее сопровождение позиций для прогонов (`BotManualControl`) |
-| `optimizer_phases_get` / `optimizer_phases_set` | Фазы walk-forward и их пересчёт (`ReloadFazes`) |
-| `optimizer_filters_get` / `optimizer_filters_set` | Фильтры отсева между фазами (значение + вкл/выкл каждого) |
+| `optimizer_phases_get` / `optimizer_phases_set` | Фазы walk-forward и их пересчёт (`ReloadFazes`). `optimizer_phases_set` нельзя во время работы |
+| `optimizer_filters_get` / `optimizer_filters_set` | Фильтры отсева между фазами (значение + вкл/выкл каждого). `optimizer_filters_set` нельзя во время работы |
 | `optimizer_params_get` / `optimizer_params_set` / `optimizer_params_reset` | Пространство параметров: значения, диапазоны, on/off, сброс на стандартные. Для числовых параметров `value` эквивалентно колонке «По умолчанию» грида оптимизатора: записывается и в Value, и в Defolt, и именно оно используется в прогоне для зафиксированных (on=false) параметров. В отчётах `optimizer_get_report` `value` — фактическое значение прогона |
 | `optimizer_get_pass_count` | Предполагаемое число прогонов (нельзя во время работы) |
 | `optimizer_get_threads` / `optimizer_set_threads` | Число потоков оптимизации (1..256) |

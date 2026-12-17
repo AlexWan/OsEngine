@@ -45,6 +45,9 @@ namespace OsEngine.MCP.Modules
 
         private TimeSpan? _timeToEnd;
 
+        // UI-thread hop of the phase rebuild, replaceable for headless tests
+        private static Action<Action> UiRebuildDispatcher = action => MainWindow.GetDispatcher.Invoke(action);
+
         #endregion
 
         #region Events
@@ -624,7 +627,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_phases_set",
-                    Description = "Set optimization phases settings and rebuild the phase list. All fields are optional",
+                    Description = "Set optimization phases settings and rebuild the phase list. All fields are optional. Must not be called while the optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -648,7 +651,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_filters_set",
-                    Description = "Set walk-forward filtration settings. All fields are optional",
+                    Description = "Set walk-forward filtration settings. All fields are optional. Must not be called while the optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -1763,6 +1766,8 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("Parameters must be an object");
             }
 
+            EnsureOptimizationIdle("optimizer_phases_set");
+
             OptimizerMaster master = GetMasterRequired();
 
             if (parameters.TryGetProperty("time_start", out JsonElement timeStartElement)
@@ -1800,14 +1805,7 @@ namespace OsEngine.MCP.Modules
                 master.LastInSample = lastElement.GetBoolean();
             }
 
-            if (MainWindow.GetDispatcher.CheckAccess())
-            {
-                master.ReloadFazes();
-            }
-            else
-            {
-                MainWindow.GetDispatcher.Invoke(new Action(master.ReloadFazes));
-            }
+            RebuildFazesOnUiThread("optimizer_phases_set", master);
 
             return GetPhases();
         }
@@ -1838,6 +1836,8 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("Parameters must be an object");
             }
 
+            EnsureOptimizationIdle("optimizer_filters_set");
+
             OptimizerMaster master = GetMasterRequired();
 
             ApplyDecimalField(parameters, "filter_profit_value", value => master.FilterProfitValue = value);
@@ -1858,14 +1858,7 @@ namespace OsEngine.MCP.Modules
 
             ApplyBoolField(parameters, "filter_deals_count_is_on", value => master.FilterDealsCountIsOn = value);
 
-            if (MainWindow.GetDispatcher.CheckAccess())
-            {
-                master.ReloadFazes();
-            }
-            else
-            {
-                MainWindow.GetDispatcher.Invoke(new Action(master.ReloadFazes));
-            }
+            RebuildFazesOnUiThread("optimizer_filters_set", master);
 
             return GetFilters();
         }
@@ -2949,6 +2942,28 @@ namespace OsEngine.MCP.Modules
             }
 
             return OptimizerMaster.Master;
+        }
+
+        private void EnsureOptimizationIdle(string toolName)
+        {
+            OptimizerMaster master = GetMasterRequired();
+
+            // _optimizerExecutor is non-null in production (assigned in OptimizerMaster ctor before Master publication); guard only serves headless harness without executor seed
+            if (master._optimizerExecutor != null && master._optimizerExecutor.IsRunning)
+            {
+                throw new InvalidOperationException(
+                    toolName + " must not be called while the optimization is running");
+            }
+        }
+
+        // The re-check inside the dispatcher action rejects a run that started between the entry gate and the rebuild
+        private void RebuildFazesOnUiThread(string toolName, OptimizerMaster master)
+        {
+            UiRebuildDispatcher(() =>
+            {
+                EnsureOptimizationIdle(toolName);
+                master.ReloadFazes();
+            });
         }
 
         private void SendLog(string message, LogMessageType type)
