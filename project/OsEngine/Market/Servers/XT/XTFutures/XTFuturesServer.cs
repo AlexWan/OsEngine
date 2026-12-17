@@ -1619,7 +1619,7 @@ namespace OsEngine.Market.Servers.XT.XTFutures
 
                 if (action.topic == null)
                 {
-                    SendLogMessage("XTFutures private frame without topic: " + MaskListenKey(message), LogMessageType.System);
+                    SendLogMessage("XTFutures private frame without topic: " + FlattenForJournal(MaskPrivateFrameText(message)), LogMessageType.System);
                     return;
                 }
 
@@ -1654,7 +1654,7 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                 }
 
                 // Unknown topics must reach the journal: a silent drop hides upstream protocol changes.
-                SendLogMessage("XTFutures private unmatched topic: " + action.topic + ", raw: " + MaskListenKey(message), LogMessageType.System);
+                SendLogMessage("XTFutures private unmatched topic: " + FlattenForJournal(MaskPrivateFrameText(action.topic)) + ", raw: " + FlattenForJournal(MaskPrivateFrameText(message)), LogMessageType.System);
             }
 
             private void ProcessNotify(string message)
@@ -1737,6 +1737,29 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                     return msg;
                 }
                 return _ackListenKeyPattern.Replace(msg, "$1***");
+            }
+
+            // Label-less credential form name@secret (subscribe topics) carries the key without any listenKey label.
+            private static readonly Regex _atCredentialPattern = new Regex("@[^\"',\\s}]+");
+
+            // Raw private frames and topic values may embed credentials under either label form.
+            private static string MaskPrivateFrameText(string text)
+            {
+                if (string.IsNullOrEmpty(text))
+                {
+                    return text;
+                }
+                return _atCredentialPattern.Replace(MaskListenKey(text), "@***");
+            }
+
+            // One journal record per frame: raw breaks inside frame text would split the record.
+            private static string FlattenForJournal(string text)
+            {
+                if (string.IsNullOrEmpty(text))
+                {
+                    return text;
+                }
+                return text.Replace('\r', ' ').Replace('\n', ' ');
             }
 
             private List<MarketDepth> _allDepths = new List<MarketDepth>();
