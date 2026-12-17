@@ -376,8 +376,7 @@ namespace OsEngine.OsOptimizer
                 return;
             }
 
-            TimeStart = timeStart;
-            TimeEnd = timeEnd;
+            ApplyStorageTimeRange(timeStart, timeEnd);
         }
 
         private void _storage_SecuritiesChangeEvent(List<Security> securities)
@@ -392,8 +391,52 @@ namespace OsEngine.OsOptimizer
                 NewSecurityEvent(securities);
             }
 
-            TimeStart = Storage.TimeStart;
-            TimeEnd = Storage.TimeEnd;
+            ApplyStorageTimeRange(Storage.TimeStart, Storage.TimeEnd);
+        }
+
+        // Storage range reports data availability; a user-picked window must survive dataset reloads.
+        private void ApplyStorageTimeRange(DateTime rangeStart, DateTime rangeEnd)
+        {
+            DateTime oldStart = TimeStart;
+            DateTime oldEnd = TimeEnd;
+
+            if (oldStart == DateTime.MinValue || oldEnd == DateTime.MinValue)
+            {
+                TimeStart = rangeStart;
+                TimeEnd = rangeEnd;
+                return;
+            }
+
+            DateTime newStart = oldStart < rangeStart ? rangeStart : oldStart;
+            DateTime newEnd = oldEnd > rangeEnd ? rangeEnd : oldEnd;
+
+            if (newStart > newEnd)
+            {
+                // A per-side clamp would invert the window, so only the full data range is valid
+                SendLogMessage($"Optimizer dates: window {oldStart:yyyy-MM-dd}..{oldEnd:yyyy-MM-dd} is outside data range {rangeStart:yyyy-MM-dd}..{rangeEnd:yyyy-MM-dd}, data range adopted", LogMessageType.System);
+                TimeStart = rangeStart;
+                TimeEnd = rangeEnd;
+                return;
+            }
+
+            if (newStart == oldStart && newEnd == oldEnd)
+            {
+                return;
+            }
+
+            SendLogMessage($"Optimizer dates: window {oldStart:yyyy-MM-dd}..{oldEnd:yyyy-MM-dd} clamped to data range {rangeStart:yyyy-MM-dd}..{rangeEnd:yyyy-MM-dd}", LogMessageType.System);
+            TimeStart = newStart;
+            TimeEnd = newEnd;
+        }
+
+        // MinValue pair is the engine "not set" marker; the next storage reload adopts the real range.
+        public void ResetDataPeriods()
+        {
+            if (TimeStart != DateTime.MinValue || TimeEnd != DateTime.MinValue)
+            {
+                TimeStart = DateTime.MinValue;
+                TimeEnd = DateTime.MinValue;
+            }
         }
 
         public event Action<List<Security>> NewSecurityEvent;
