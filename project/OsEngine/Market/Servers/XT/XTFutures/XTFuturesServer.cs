@@ -1571,7 +1571,7 @@ namespace OsEngine.Market.Servers.XT.XTFutures
 
                         if (action.topic.Equals("trade"))
                         {
-                            //UpdateMyTrade(message);
+                            UpdateMyTrade(message);
                             continue;
                         }
 
@@ -2209,6 +2209,35 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                 }
             }
 
+            // Survives reconnect by design: force-poll after reconnect re-delivers fills already emitted over WS.
+            private readonly HashSet<string> _myTradeKeys = new HashSet<string>();
+
+            private readonly Queue<string> _myTradeKeyOrder = new Queue<string>();
+
+            private const int MyTradeKeysFifoBound = 10000;
+
+            private bool TryRegisterMyTradeKey(string key)
+            {
+                lock (_myTradeKeys)
+                {
+                    if (_myTradeKeys.Contains(key))
+                    {
+                        return false;
+                    }
+
+                    _myTradeKeys.Add(key);
+                    _myTradeKeyOrder.Enqueue(key);
+
+                    if (_myTradeKeyOrder.Count > MyTradeKeysFifoBound)
+                    {
+                        string evicted = _myTradeKeyOrder.Dequeue();
+                        _myTradeKeys.Remove(evicted);
+                    }
+
+                    return true;
+                }
+            }
+
             private void UpdateMyTrade(string message)
             {
                 try
@@ -2220,15 +2249,49 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                         return;
                     }
 
+                    if (string.IsNullOrEmpty(response.data.orderId) || string.IsNullOrEmpty(response.data.timestamp))
+                    {
+                        SendLogMessage("UpdateMyTrade error: missing orderId or timestamp", LogMessageType.Error);
+                        return;
+                    }
+
+                    // Unknown security has no volume multiplier. Skipping leaves the key free for later re-delivery.
+                    List<Security> dictionary = _listSecurities;
+                    bool securityKnown = false;
+                    if (dictionary != null)
+                    {
+                        for (int i = 0; i < dictionary.Count; i++)
+                        {
+                            if (dictionary[i] != null && dictionary[i].Name == response.data.symbol)
+                            {
+                                securityKnown = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!securityKnown)
+                    {
+                        SendLogMessage("UpdateMyTrade skipped, security is not in the dictionary yet: " + response.data.symbol, LogMessageType.Warning);
+                        return;
+                    }
+
+                    string tradeKey = response.data.orderId + "_" + response.data.timestamp;
+
                     MyTrade myTrade = new MyTrade();
 
                     myTrade.Time = TimeManager.GetDateTimeFromTimeStamp(Convert.ToInt64(response.data.timestamp));
                     myTrade.NumberOrderParent = response.data.orderId;
-                    myTrade.NumberTrade = Convert.ToInt64(response.data.clientOrderId).ToString();
+                    myTrade.NumberTrade = tradeKey;
                     myTrade.Price = response.data.price.ToDecimal();
                     myTrade.SecurityNameCode = response.data.symbol;
                     myTrade.Volume = response.data.quantity.ToDecimal() * GetVolume(myTrade.SecurityNameCode);
-                    myTrade.Side = response.data.orderSide == "BUY" ? Side.Buy : Side.Sell;
+                    myTrade.Side = string.Equals(response.data.orderSide, "BUY", StringComparison.OrdinalIgnoreCase) ? Side.Buy : Side.Sell;
+
+                    // A failed mapping must not consume the key: the REST re-delivery of the same fill stays possible.
+                    if (!TryRegisterMyTradeKey(tradeKey))
+                    {
+                        return;
+                    }
 
                     MyTradeEvent?.Invoke(myTrade);
                 }
@@ -2947,6 +3010,15 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                                 trade.Volume = data.quantity.ToDecimal() * GetVolume(trade.SecurityNameCode);
                                 trade.Time = TimeManager.GetDateTimeFromTimeStamp(Convert.ToInt64(data.timestamp));
                                 trade.Side = string.Equals(data.orderSide, "BUY", StringComparison.OrdinalIgnoreCase) ? Side.Buy : Side.Sell;
+
+                                if (!string.IsNullOrEmpty(data.orderId) && !string.IsNullOrEmpty(data.timestamp))
+                                {
+                                    string restTradeKey = data.orderId + "_" + data.timestamp;
+                                    if (!TryRegisterMyTradeKey(restTradeKey))
+                                    {
+                                        continue;
+                                    }
+                                }
 
                                 MyTradeEvent?.Invoke(trade);
                             }
