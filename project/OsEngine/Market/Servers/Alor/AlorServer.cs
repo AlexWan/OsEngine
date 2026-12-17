@@ -315,6 +315,76 @@ namespace OsEngine.Market.Servers.Alor
             return security.NameId + "|" + security.Name + "|" + security.NameClass;
         }
 
+        // MOEX fallback keeps pre-SPBX request shapes byte-identical when exchange is absent or unknown.
+        private string GetExchangeForSecurity(Security security)
+        {
+            if (security == null)
+            {
+                return "MOEX";
+            }
+
+            string exchange = (security.Exchange ?? string.Empty).Trim().ToUpperInvariant();
+
+            if (exchange.Length == 0)
+            {
+                return "MOEX";
+            }
+
+            if (exchange != "MOEX" && exchange != "SPBX")
+            {
+                SendLogMessage("Unknown Alor exchange in security data, using MOEX. Value: " + exchange
+                    + " Security: " + security.Name, LogMessageType.Error);
+                return "MOEX";
+            }
+
+            return exchange;
+        }
+
+        // Local snapshot read: GetSecurities rebinds the field, one pass must see one consistent list.
+        private string GetExchangeBySecurityName(string securityName)
+        {
+            if (string.IsNullOrEmpty(securityName))
+            {
+                return null;
+            }
+
+            List<Security> securities = _securities;
+
+            if (securities == null)
+            {
+                return null;
+            }
+
+            Security found = null;
+            int matches = 0;
+
+            for (int i = 0; i < securities.Count; i++)
+            {
+                if (securities[i] != null && securities[i].Name == securityName)
+                {
+                    matches++;
+
+                    if (found == null)
+                    {
+                        found = securities[i];
+                    }
+                }
+            }
+
+            if (found == null)
+            {
+                return null;
+            }
+
+            if (matches > 1)
+            {
+                SendLogMessage("Duplicate security name in Alor directory, first entry wins. Name: " + securityName
+                    + " Matches: " + matches, LogMessageType.Warning);
+            }
+
+            return GetExchangeForSecurity(found);
+        }
+
         private void UpdateSec(string endPoint)
         {
             //curl - X GET "https://api.alor.ru/md/v2/Securities/MOEX?format=Simple&market=FOND&includeOld=false" - H "accept: application/json"
@@ -1021,7 +1091,7 @@ namespace OsEngine.Market.Servers.Alor
             // curl -X GET "https://api.alor.ru/md/v2/history?symbol=SBER&exchange=MOEX&tf=60&from=1549000661&to=1550060661&format=Simple" -H "accept: application/json"
 
             string endPoint = "md/v2/history?symbol=" + security.Name;
-            endPoint += "&exchange=MOEX";
+            endPoint += "&exchange=" + GetExchangeForSecurity(security);
 
             //Начало отрезка времени (UTC) в формате Unix Time Seconds
 
@@ -1164,7 +1234,7 @@ namespace OsEngine.Market.Servers.Alor
         {
             // /md/v2/Securities/MOEX/SBER/alltrades/history?instrumentGroup=TQBR&from=1593430060&to=1593430560&limit=100&offset=10&format=Simple
 
-            string endPoint = "/md/v2/Securities/MOEX/" + security.Name;
+            string endPoint = "/md/v2/Securities/" + GetExchangeForSecurity(security) + "/" + security.Name;
             endPoint += "/alltrades/history?";
 
             endPoint += "instrumentGroup=" + security.NameFull.Split('_')[security.NameFull.Split('_').Length - 1];
@@ -1748,8 +1818,11 @@ namespace OsEngine.Market.Servers.Alor
 
                 //curl - X GET "https://apidev.alor.ru/md/v2/Securities/MOEX/LKOH/alltrades?format=Simple&from=1593430060&to=1593430560&fromId=7796897024&toId=7796897280&take=10" - H "accept: application/json"
 
+                string subExchange = GetExchangeBySecurityName(security.Name) ?? "MOEX";
+
                 RequestSocketSubscribeTrades subObjTrades = new RequestSocketSubscribeTrades();
                 subObjTrades.code = security.Name;
+                subObjTrades.exchange = subExchange;
                 subObjTrades.guid = GetGuid();
                 subObjTrades.token = _apiTokenReal;
 
@@ -1767,6 +1840,7 @@ namespace OsEngine.Market.Servers.Alor
 
                 RequestSocketSubscribeMarketDepth subObjMarketDepth = new RequestSocketSubscribeMarketDepth();
                 subObjMarketDepth.code = security.Name;
+                subObjMarketDepth.exchange = subExchange;
                 subObjMarketDepth.guid = GetGuid();
                 subObjMarketDepth.token = _apiTokenReal;
 
@@ -2681,6 +2755,7 @@ namespace OsEngine.Market.Servers.Alor
             requestObj.comment = order.NumberUser.ToString();
             requestObj.instrument = new instrumentAlor();
             requestObj.instrument.symbol = order.SecurityNameCode;
+            requestObj.instrument.exchange = GetExchangeBySecurityName(order.SecurityNameCode) ?? "MOEX";
             requestObj.user = new User();
             requestObj.user.portfolio = order.PortfolioNumber.Split('_')[0];
             requestObj.timeInForce = ConvertOrderLifeTime(order.OrderTypeTime, order.LimitsMakerOnly);
@@ -2705,6 +2780,7 @@ namespace OsEngine.Market.Servers.Alor
             requestObj.comment = order.NumberUser.ToString();
             requestObj.instrument = new instrumentAlor();
             requestObj.instrument.symbol = order.SecurityNameCode;
+            requestObj.instrument.exchange = GetExchangeBySecurityName(order.SecurityNameCode) ?? "MOEX";
             requestObj.user = new User();
             requestObj.user.portfolio = order.PortfolioNumber.Split('_')[0];
 
@@ -2879,7 +2955,9 @@ namespace OsEngine.Market.Servers.Alor
 
                 string portfolio = order.PortfolioNumber.Split('_')[0];
 
+                // DELETE warptrans orders/{id} is MOEX-only (enum [MOEX]); SPBX cancels need /commandapi/orders.
                 string exchange = "MOEX";
+
                 string endPoint
                     = $"/commandapi/warptrans/TRADE/v2/client/orders/{order.NumberMarket}?portfolio={portfolio}&exchange={exchange}&stop=false&jsonResponse=true&format=Simple";
 
