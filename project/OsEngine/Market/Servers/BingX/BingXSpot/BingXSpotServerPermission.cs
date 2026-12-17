@@ -104,7 +104,7 @@ namespace OsEngine.Market.Servers.BingX.BingXSpot
 
         public bool DataFeedTfMarketDepthCanLoad
         {
-            get { return false; }
+            get { return true; }
         }
 
         #endregion
