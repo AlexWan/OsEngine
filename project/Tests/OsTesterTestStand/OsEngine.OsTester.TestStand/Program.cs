@@ -3,10 +3,8 @@
  * Ваши права на использование кода регулируются данной лицензией http://o-s-a.net/doc/license_simple_engine.pdf
  */
 
-using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Text;
 using OsEngine.OsTester.TestStand.Tests;
 
@@ -166,6 +164,9 @@ namespace OsEngine.OsTester.TestStand
 
             // 9. BotTabPair — настройка пары через MCP (FEATURE-0141).
             RunModule(context, 9, "Pair", () => new PairTests(context).RunAll());
+
+            // 10. Funding — настройки фандинга тестера и проверка начислений из Wiki/Funding.
+            RunModule(context, 10, "Funding", () => new FundingTests(context).RunAll());
 
             if (_moduleFilter.Length > 0 && _matchedModules == 0)
             {

@@ -124,6 +124,127 @@
                                 <Button Name="ButtonHelpTaxes" Content="?" Grid.Row="0" HorizontalAlignment="Right" Margin="0,10,11,0" VerticalAlignment="Top" Width="30" Height="23"/>
                             </Grid>
                         </TabItem>
+                        <TabItem Name="LabelTabItemFunding" Header="Funding" FontSize="14">
+                            <TabControl>
+                                <TabItem Name="LabelTabItemFundingMoex" Header="MOEX">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="36"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="24"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="*"/>
+                                            <RowDefinition Height="32"/>
+                                        </Grid.RowDefinitions>
+                                        <CheckBox Name="CheckBoxFundingMoexIsOn" Grid.Row="0" Content="Is On" Margin="10,8,0,0" HorizontalAlignment="Left" Width="150" Height="23" VerticalAlignment="Top"/>
+                                        <Label Name="LabelFundingMoexTimeZone" Grid.Row="0" Content="Time zone" Margin="170,10,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="0"/>
+                                        <ComboBox Name="ComboBoxFundingMoexTimeZone" Grid.Row="0" Margin="245,8,0,0" HorizontalAlignment="Left" Width="140" Height="23" VerticalAlignment="Top"/>
+                                        <Button Name="ButtonDownloadFundingMoex" Grid.Row="0" Content="Download" HorizontalAlignment="Right" Margin="0,6,138,0" VerticalAlignment="Top" Width="120"/>
+                                        <Button Name="ButtonOpenFundingMoex" Grid.Row="0" Content="Open base" HorizontalAlignment="Right" Margin="0,6,12,0" VerticalAlignment="Top" Width="120"/>
+                                        <CheckBox Name="CheckBoxFundingMoexAutoUpdate" Grid.Row="1" Content="Auto-update" Margin="10,4,0,0" HorizontalAlignment="Left" Width="150" VerticalAlignment="Center"/>
+                                        <Label Name="LabelFundingMoexInterval" Grid.Row="1" Content="Interval:" Margin="170,4,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="0"/>
+                                        <TextBox Name="TextBoxFundingMoexInterval" Grid.Row="1" Margin="245,4,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Width="55" Height="23"/>
+                                        <Label Name="LabelFundingMoexIntervalUnit" Grid.Row="1" Content="min" Margin="308,4,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="0"/>
+                                        <Label Name="LabelFundingMoexStatus" Grid.Row="2" Content="" Margin="10,2,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="0"/>
+                                        <Label Name="LabelFundingMoexProgress" Grid.Row="2" Content="" Margin="200,2,10,0" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="0"/>
+                                        <Grid Grid.Row="3" Margin="10,2,10,2">
+                                            <Label Name="LabelFundingMoexFilterSec" Content="Security" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="0"/>
+                                            <ComboBox Name="ComboBoxFundingMoexFilterSec" HorizontalAlignment="Left" Margin="62,0,0,0" VerticalAlignment="Center" Width="150" Height="23"/>
+                                            <Label Name="LabelFundingMoexFilterBot" Content="Bot" HorizontalAlignment="Left" Margin="224,0,0,0" VerticalAlignment="Center" Padding="0"/>
+                                            <ComboBox Name="ComboBoxFundingMoexFilterBot" HorizontalAlignment="Left" Margin="252,0,0,0" VerticalAlignment="Center" Width="180" Height="23"/>
+                                        </Grid>
+                                        <WindowsFormsHost Name="HostFundingMoex" Grid.Row="4" Margin="10,2,10,2"/>
+                                        <Grid Grid.Row="5" Margin="10,2,10,4">
+                                            <Button Name="ButtonFundingMoexFirst" Content="&lt;&lt;" HorizontalAlignment="Left" Width="28" Height="22" VerticalAlignment="Center"/>
+                                            <Button Name="ButtonFundingMoexPrev" Content="&lt;" HorizontalAlignment="Left" Margin="32,0,0,0" Width="28" Height="22" VerticalAlignment="Center"/>
+                                            <Label Name="LabelFundingMoexPage" Content="1 / 1" HorizontalAlignment="Left" Margin="68,0,0,0" VerticalAlignment="Center" Padding="0"/>
+                                            <Button Name="ButtonFundingMoexNext" Content="&gt;" HorizontalAlignment="Left" Margin="118,0,0,0" Width="28" Height="22" VerticalAlignment="Center"/>
+                                            <Button Name="ButtonFundingMoexLast" Content="&gt;&gt;" HorizontalAlignment="Left" Margin="150,0,0,0" Width="28" Height="22" VerticalAlignment="Center"/>
+                                            <ComboBox Name="ComboBoxFundingMoexPageSize" HorizontalAlignment="Left" Margin="190,0,0,0" Width="70" Height="23" VerticalAlignment="Center"/>
+                                            <Label Name="LabelFundingMoexSummary" Content="" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="0"/>
+                                        </Grid>
+                                    </Grid>
+                                </TabItem>
+                                <TabItem Name="LabelTabItemFundingBybit" Header="Bybit">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="36"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="24"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="*"/>
+                                            <RowDefinition Height="32"/>
+                                        </Grid.RowDefinitions>
+                                        <CheckBox Name="CheckBoxFundingBybitIsOn" Grid.Row="0" Content="Is On" Margin="10,8,0,0" HorizontalAlignment="Left" Width="150" Height="23" VerticalAlignment="Top"/>
+                                        <Label Name="LabelFundingBybitTimeZone" Grid.Row="0" Content="Time zone" Margin="170,10,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="0"/>
+                                        <ComboBox Name="ComboBoxFundingBybitTimeZone" Grid.Row="0" Margin="245,8,0,0" HorizontalAlignment="Left" Width="140" Height="23" VerticalAlignment="Top"/>
+                                        <Button Name="ButtonDownloadFundingBybit" Grid.Row="0" Content="Download" HorizontalAlignment="Right" Margin="0,6,138,0" VerticalAlignment="Top" Width="120"/>
+                                        <Button Name="ButtonOpenFundingBybit" Grid.Row="0" Content="Open base" HorizontalAlignment="Right" Margin="0,6,12,0" VerticalAlignment="Top" Width="120"/>
+                                        <CheckBox Name="CheckBoxFundingBybitAutoUpdate" Grid.Row="1" Content="Auto-update" Margin="10,4,0,0" HorizontalAlignment="Left" Width="150" VerticalAlignment="Center"/>
+                                        <Label Name="LabelFundingBybitInterval" Grid.Row="1" Content="Interval:" Margin="170,4,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="0"/>
+                                        <TextBox Name="TextBoxFundingBybitInterval" Grid.Row="1" Margin="245,4,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Width="55" Height="23"/>
+                                        <Label Name="LabelFundingBybitIntervalUnit" Grid.Row="1" Content="min" Margin="308,4,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="0"/>
+                                        <Label Name="LabelFundingBybitStatus" Grid.Row="2" Content="" Margin="10,2,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="0"/>
+                                        <Label Name="LabelFundingBybitProgress" Grid.Row="2" Content="" Margin="200,2,10,0" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="0"/>
+                                        <Grid Grid.Row="3" Margin="10,2,10,2">
+                                            <Label Name="LabelFundingBybitFilterSec" Content="Security" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="0"/>
+                                            <ComboBox Name="ComboBoxFundingBybitFilterSec" HorizontalAlignment="Left" Margin="62,0,0,0" VerticalAlignment="Center" Width="150" Height="23"/>
+                                            <Label Name="LabelFundingBybitFilterBot" Content="Bot" HorizontalAlignment="Left" Margin="224,0,0,0" VerticalAlignment="Center" Padding="0"/>
+                                            <ComboBox Name="ComboBoxFundingBybitFilterBot" HorizontalAlignment="Left" Margin="252,0,0,0" VerticalAlignment="Center" Width="180" Height="23"/>
+                                        </Grid>
+                                        <WindowsFormsHost Name="HostFundingBybit" Grid.Row="4" Margin="10,2,10,2"/>
+                                        <Grid Grid.Row="5" Margin="10,2,10,4">
+                                            <Button Name="ButtonFundingBybitFirst" Content="&lt;&lt;" HorizontalAlignment="Left" Width="28" Height="22" VerticalAlignment="Center"/>
+                                            <Button Name="ButtonFundingBybitPrev" Content="&lt;" HorizontalAlignment="Left" Margin="32,0,0,0" Width="28" Height="22" VerticalAlignment="Center"/>
+                                            <Label Name="LabelFundingBybitPage" Content="1 / 1" HorizontalAlignment="Left" Margin="68,0,0,0" VerticalAlignment="Center" Padding="0"/>
+                                            <Button Name="ButtonFundingBybitNext" Content="&gt;" HorizontalAlignment="Left" Margin="118,0,0,0" Width="28" Height="22" VerticalAlignment="Center"/>
+                                            <Button Name="ButtonFundingBybitLast" Content="&gt;&gt;" HorizontalAlignment="Left" Margin="150,0,0,0" Width="28" Height="22" VerticalAlignment="Center"/>
+                                            <ComboBox Name="ComboBoxFundingBybitPageSize" HorizontalAlignment="Left" Margin="190,0,0,0" Width="70" Height="23" VerticalAlignment="Center"/>
+                                            <Label Name="LabelFundingBybitSummary" Content="" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="0"/>
+                                        </Grid>
+                                    </Grid>
+                                </TabItem>
+                                <TabItem Name="LabelTabItemFundingBinance" Header="Binance">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="36"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="24"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="*"/>
+                                            <RowDefinition Height="32"/>
+                                        </Grid.RowDefinitions>
+                                        <CheckBox Name="CheckBoxFundingBinanceIsOn" Grid.Row="0" Content="Is On" Margin="10,8,0,0" HorizontalAlignment="Left" Width="150" Height="23" VerticalAlignment="Top"/>
+                                        <Label Name="LabelFundingBinanceTimeZone" Grid.Row="0" Content="Time zone" Margin="170,10,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="0"/>
+                                        <ComboBox Name="ComboBoxFundingBinanceTimeZone" Grid.Row="0" Margin="245,8,0,0" HorizontalAlignment="Left" Width="140" Height="23" VerticalAlignment="Top"/>
+                                        <Button Name="ButtonDownloadFundingBinance" Grid.Row="0" Content="Download" HorizontalAlignment="Right" Margin="0,6,138,0" VerticalAlignment="Top" Width="120"/>
+                                        <Button Name="ButtonOpenFundingBinance" Grid.Row="0" Content="Open base" HorizontalAlignment="Right" Margin="0,6,12,0" VerticalAlignment="Top" Width="120"/>
+                                        <CheckBox Name="CheckBoxFundingBinanceAutoUpdate" Grid.Row="1" Content="Auto-update" Margin="10,4,0,0" HorizontalAlignment="Left" Width="150" VerticalAlignment="Center"/>
+                                        <Label Name="LabelFundingBinanceInterval" Grid.Row="1" Content="Interval:" Margin="170,4,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="0"/>
+                                        <TextBox Name="TextBoxFundingBinanceInterval" Grid.Row="1" Margin="245,4,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Width="55" Height="23"/>
+                                        <Label Name="LabelFundingBinanceIntervalUnit" Grid.Row="1" Content="min" Margin="308,4,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="0"/>
+                                        <Label Name="LabelFundingBinanceStatus" Grid.Row="2" Content="" Margin="10,2,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="0"/>
+                                        <Label Name="LabelFundingBinanceProgress" Grid.Row="2" Content="" Margin="200,2,10,0" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="0"/>
+                                        <Grid Grid.Row="3" Margin="10,2,10,2">
+                                            <Label Name="LabelFundingBinanceFilterSec" Content="Security" HorizontalAlignment="Left" VerticalAlignment="Center" Padding="0"/>
+                                            <ComboBox Name="ComboBoxFundingBinanceFilterSec" HorizontalAlignment="Left" Margin="62,0,0,0" VerticalAlignment="Center" Width="150" Height="23"/>
+                                            <Label Name="LabelFundingBinanceFilterBot" Content="Bot" HorizontalAlignment="Left" Margin="224,0,0,0" VerticalAlignment="Center" Padding="0"/>
+                                            <ComboBox Name="ComboBoxFundingBinanceFilterBot" HorizontalAlignment="Left" Margin="252,0,0,0" VerticalAlignment="Center" Width="180" Height="23"/>
+                                        </Grid>
+                                        <WindowsFormsHost Name="HostFundingBinance" Grid.Row="4" Margin="10,2,10,2"/>
+                                        <Grid Grid.Row="5" Margin="10,2,10,4">
+                                            <Button Name="ButtonFundingBinanceFirst" Content="&lt;&lt;" HorizontalAlignment="Left" Width="28" Height="22" VerticalAlignment="Center"/>
+                                            <Button Name="ButtonFundingBinancePrev" Content="&lt;" HorizontalAlignment="Left" Margin="32,0,0,0" Width="28" Height="22" VerticalAlignment="Center"/>
+                                            <Label Name="LabelFundingBinancePage" Content="1 / 1" HorizontalAlignment="Left" Margin="68,0,0,0" VerticalAlignment="Center" Padding="0"/>
+                                            <Button Name="ButtonFundingBinanceNext" Content="&gt;" HorizontalAlignment="Left" Margin="118,0,0,0" Width="28" Height="22" VerticalAlignment="Center"/>
+                                            <Button Name="ButtonFundingBinanceLast" Content="&gt;&gt;" HorizontalAlignment="Left" Margin="150,0,0,0" Width="28" Height="22" VerticalAlignment="Center"/>
+                                            <ComboBox Name="ComboBoxFundingBinancePageSize" HorizontalAlignment="Left" Margin="190,0,0,0" Width="70" Height="23" VerticalAlignment="Center"/>
+                                            <Label Name="LabelFundingBinanceSummary" Content="" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="0"/>
+                                        </Grid>
+                                    </Grid>
+                                </TabItem>
+                            </TabControl>
+                        </TabItem>
                     </TabControl>
                 </Grid>
             </TabItem>

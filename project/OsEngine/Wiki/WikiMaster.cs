@@ -26,6 +26,7 @@ namespace OsEngine.Wiki
 
         private static readonly WikiDividendsApi DividendsApi = new WikiDividendsApi();
         private static readonly WikiSecuritiesApi SecuritiesApi = new WikiSecuritiesApi();
+        private static readonly WikiFundingApi FundingApi = new WikiFundingApi();
 
         private static readonly object _updateLock = new object();
         private static bool _isUpdating;
@@ -461,6 +462,161 @@ namespace OsEngine.Wiki
 
         #endregion
 
+        #region Funding
+
+        /// <summary>
+        /// Get settled funding history of a security from the local base (Wiki/Funding).
+        /// Returns an empty result on error.
+        /// </summary>
+        public static WikiFundingHistory GetFundingHistory(string securityName, string exchange, DateTime? dateFrom = null, DateTime? dateTo = null, int limit = 500)
+        {
+            securityName = NormalizeTicker(securityName);
+
+            try
+            {
+                Dictionary<string, object> parameters = new Dictionary<string, object>
+                {
+                    { "security_name", securityName },
+                    { "exchange", exchange },
+                    { "limit", limit },
+                    { "refresh", false }
+                };
+
+                if (dateFrom.HasValue)
+                {
+                    parameters["date_from"] = dateFrom.Value.ToString("O");
+                }
+
+                if (dateTo.HasValue)
+                {
+                    parameters["date_to"] = dateTo.Value.ToString("O");
+                }
+
+                return CallFundingApi<WikiFundingHistory>("wiki_funding_get_history", parameters);
+            }
+            catch (Exception error)
+            {
+                ServerMaster.SendNewLogMessage($"WikiMaster.GetFundingHistory({securityName}, {exchange}) error: {error}", LogMessageType.Error);
+                return new WikiFundingHistory
+                {
+                    exchange = exchange ?? string.Empty,
+                    security_name = securityName ?? string.Empty,
+                    currency = string.Empty,
+                    count = 0,
+                    events = new List<WikiFundingEvent>()
+                };
+            }
+        }
+
+        /// <summary>
+        /// Computes the average settled funding rate over the last events of a security.
+        /// Skips events without a rate (MOEX) and Binance "Special" events, and only considers
+        /// events not later than asOfUtc. Returns has_value=false when there are fewer valid events
+        /// than minCount. The rate is the raw stored rate (fraction, not percent).
+        /// Считает среднюю settled-ставку фандинга по последним событиям инструмента. Пропускает события
+        /// без ставки (MOEX) и Binance "Special", учитывает только события не позже asOfUtc.
+        /// has_value=false при меньшем числе валидных событий, чем minCount. Ставка — сырая (доля, не процент).
+        /// </summary>
+        public static WikiFundingAverage GetFundingAverageRate(string securityName, string exchange, int count, int minCount, DateTime? asOfUtc = null)
+        {
+            securityName = NormalizeTicker(securityName);
+
+            try
+            {
+                int limit = Math.Max(count, minCount);
+
+                WikiFundingHistory history = GetFundingHistory(securityName, exchange, null, asOfUtc, limit);
+
+                WikiFundingAverage result = new WikiFundingAverage
+                {
+                    exchange = exchange ?? string.Empty,
+                    security_name = securityName ?? string.Empty,
+                    average_rate = 0,
+                    average_rate_percent = 0,
+                    count = 0,
+                    has_value = false,
+                    last_event_time_utc = string.Empty
+                };
+
+                if (history == null || history.events == null || history.events.Count == 0)
+                {
+                    return result;
+                }
+
+                List<decimal> values = new List<decimal>();
+                int validCount = 0;
+                string lastEventTimeUtc = string.Empty;
+
+                for (int i = history.events.Count - 1; i >= 0; i--)
+                {
+                    WikiFundingEvent fundingEvent = history.events[i];
+
+                    if (fundingEvent == null || fundingEvent.funding_rate == null)
+                    {
+                        continue;
+                    }
+
+                    if (fundingEvent.rate_type == "Special")
+                    {
+                        continue;
+                    }
+
+                    if (validCount == 0)
+                    {
+                        lastEventTimeUtc = fundingEvent.event_time_utc;
+                    }
+
+                    validCount++;
+
+                    if (values.Count < count)
+                    {
+                        values.Add(fundingEvent.funding_rate.Value);
+                    }
+
+                    if (values.Count >= count && validCount >= minCount)
+                    {
+                        break;
+                    }
+                }
+
+                if (validCount < minCount || values.Count == 0)
+                {
+                    return result;
+                }
+
+                decimal sum = 0;
+
+                for (int i = 0; i < values.Count; i++)
+                {
+                    sum += values[i];
+                }
+
+                result.average_rate = sum / values.Count;
+                result.average_rate_percent = result.average_rate * 100;
+                result.count = values.Count;
+                result.has_value = true;
+                result.last_event_time_utc = lastEventTimeUtc;
+
+                return result;
+            }
+            catch (Exception error)
+            {
+                ServerMaster.SendNewLogMessage($"WikiMaster.GetFundingAverageRate({securityName}, {exchange}) error: {error}", LogMessageType.Error);
+                return new WikiFundingAverage
+                {
+                    exchange = exchange ?? string.Empty,
+                    security_name = securityName ?? string.Empty,
+                    average_rate = 0,
+                    average_rate_percent = 0,
+                    count = 0,
+                    has_value = false,
+                    last_event_time_utc = string.Empty
+                };
+            }
+        }
+
+        #endregion
+
         #region Private methods
 
         private static T CallDividendsApi<T>(string method, Dictionary<string, object> parameters)
@@ -491,6 +647,12 @@ namespace OsEngine.Wiki
             return DeserializeResult<T>(response);
         }
 
+        private static T CallFundingApi<T>(string method, Dictionary<string, object> parameters)
+        {
+            McpJsonRpcResponse response = ExecuteApiCall(FundingApi, method, parameters);
+            return DeserializeResult<T>(response);
+        }
+
         private static McpJsonRpcResponse ExecuteApiCall(WikiDividendsApi api, string method, Dictionary<string, object> parameters)
         {
             using JsonDocument document = JsonDocument.Parse(JsonSerializer.Serialize(parameters));
@@ -514,6 +676,28 @@ namespace OsEngine.Wiki
         }
 
         private static McpJsonRpcResponse ExecuteApiCall(WikiSecuritiesApi api, string method, Dictionary<string, object> parameters)
+        {
+            using JsonDocument document = JsonDocument.Parse(JsonSerializer.Serialize(parameters));
+
+            McpJsonRpcRequest request = new McpJsonRpcRequest
+            {
+                JsonRpc = "2.0",
+                Method = method,
+                Params = document.RootElement,
+                Id = Guid.NewGuid().ToString()
+            };
+
+            McpJsonRpcResponse response = api.Handle(request);
+
+            if (response.Error != null)
+            {
+                throw new InvalidOperationException($"WikiMaster call '{method}' failed: {response.Error.Message}");
+            }
+
+            return response;
+        }
+
+        private static McpJsonRpcResponse ExecuteApiCall(WikiFundingApi api, string method, Dictionary<string, object> parameters)
         {
             using JsonDocument document = JsonDocument.Parse(JsonSerializer.Serialize(parameters));
 
@@ -610,6 +794,41 @@ namespace OsEngine.Wiki
         public string registry_close_date { get; set; }
         public decimal dividend_amount { get; set; }
         public decimal dividend_yield { get; set; }
+    }
+
+    #endregion
+
+    #region Funding models
+
+    public class WikiFundingHistory
+    {
+        public string exchange { get; set; }
+        public string security_name { get; set; }
+        public string currency { get; set; }
+        public int count { get; set; }
+        public List<WikiFundingEvent> events { get; set; }
+    }
+
+    public class WikiFundingEvent
+    {
+        public string event_time_utc { get; set; }
+        public string trade_date { get; set; }
+        public decimal swap_rate { get; set; }
+        public decimal? settle_price { get; set; }
+        public decimal? funding_rate { get; set; }
+        public decimal? mark_price { get; set; }
+        public string rate_type { get; set; }
+    }
+
+    public class WikiFundingAverage
+    {
+        public string exchange { get; set; }
+        public string security_name { get; set; }
+        public decimal average_rate { get; set; }
+        public decimal average_rate_percent { get; set; }
+        public int count { get; set; }
+        public bool has_value { get; set; }
+        public string last_event_time_utc { get; set; }
     }
 
     #endregion

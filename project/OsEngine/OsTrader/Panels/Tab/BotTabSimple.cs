@@ -8041,14 +8041,16 @@ namespace OsEngine.OsTrader.Panels.Tab
                             + ", " + OsLocalization.Trader.Label409 + ": " + NameStrategy + "\n"
                             + position.PositionSpecification, LogMessageType.Trade);
 
-                            if(position.SecurityName.EndsWith("_divs") == false)
+                            if(position.SecurityName.EndsWith("_divs") == false
+                                && position.SecurityName.EndsWith("_funding") == false)
                             {
                                 ((TesterServer)_connector.MyServer).AddProfit(profit);
                             }
                         }
                         else if (_connector.ServerType == ServerType.Optimizer)
                         {
-                            if (position.SecurityName.EndsWith("_divs") == false)
+                            if (position.SecurityName.EndsWith("_divs") == false
+                                && position.SecurityName.EndsWith("_funding") == false)
                             {
                                 ((OptimizerServer)_connector.MyServer).AddProfit(profit);
                             }

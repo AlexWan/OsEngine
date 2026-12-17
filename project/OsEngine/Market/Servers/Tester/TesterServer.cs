@@ -4,15 +4,14 @@
 */
 
 using OsEngine.Entity;
-using OsEngine.Journal;
 using OsEngine.Language;
 using OsEngine.Logging;
 using OsEngine.Market.Connectors;
+using OsEngine.Market.FundingLayer;
 using OsEngine.Market.Servers.Entity;
 using OsEngine.OsData.BinaryEntity;
 using OsEngine.OsTrader;
 using OsEngine.OsTrader.Panels;
-using OsEngine.OsTrader.Iceberg;
 using OsEngine.OsTrader.Panels.Tab;
 using OsEngine.OsTrader.Panels.Tab.Internal;
 using OsEngine.Wiki;
@@ -76,6 +75,13 @@ namespace OsEngine.Market.Servers.Tester
             DividendPayments = new List<DividendInfo>();
             _processedDividendKeys = new HashSet<string>();
             _pendingDividendPayments = new List<PendingDividendPayment>();
+
+            _fundingAccrual = new FundingAccrual(
+                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Wiki", "Funding"),
+                _fundingSettings, StartProgram.IsTester,
+                () => SourceDataType == TesterSourceDataType.Set ? ActiveSet : null);
+            _fundingAccrual.LogMessageEvent += SendLogMessage;
+            _fundingAccrual.RecordsChangedEvent += _fundingAccrual_RecordsChangedEvent;
 
             MarginPayments = new List<ChargeInfo>();
             TaxPayments = new List<ChargeInfo>();
@@ -194,6 +200,46 @@ namespace OsEngine.Market.Servers.Tester
         }
         private bool _dividendsIsOn;
 
+        private FundingAccrual _fundingAccrual;
+
+        private readonly FundingSettings _fundingSettings = new FundingSettings();
+
+        public bool FundingMoexIsOn
+        {
+            get { return _fundingSettings.MoexIsOn; }
+            set { if (value == _fundingSettings.MoexIsOn) return; _fundingSettings.MoexIsOn = value; Save(); }
+        }
+
+        public bool FundingBybitIsOn
+        {
+            get { return _fundingSettings.BybitIsOn; }
+            set { if (value == _fundingSettings.BybitIsOn) return; _fundingSettings.BybitIsOn = value; Save(); }
+        }
+
+        public bool FundingBinanceIsOn
+        {
+            get { return _fundingSettings.BinanceIsOn; }
+            set { if (value == _fundingSettings.BinanceIsOn) return; _fundingSettings.BinanceIsOn = value; Save(); }
+        }
+
+        public string FundingMoexTimeZoneId
+        {
+            get { return _fundingSettings.MoexTimeZoneId; }
+            set { if (value == _fundingSettings.MoexTimeZoneId) return; _fundingSettings.MoexTimeZoneId = value; Save(); }
+        }
+
+        public string FundingBybitTimeZoneId
+        {
+            get { return _fundingSettings.BybitTimeZoneId; }
+            set { if (value == _fundingSettings.BybitTimeZoneId) return; _fundingSettings.BybitTimeZoneId = value; Save(); }
+        }
+
+        public string FundingBinanceTimeZoneId
+        {
+            get { return _fundingSettings.BinanceTimeZoneId; }
+            set { if (value == _fundingSettings.BinanceTimeZoneId) return; _fundingSettings.BinanceTimeZoneId = value; Save(); }
+        }
+
         public List<DividendInfo> DividendPayments { get; private set; }
 
         private HashSet<string> _processedDividendKeys;
@@ -287,7 +333,37 @@ namespace OsEngine.Market.Servers.Tester
                     {
                         _taxesIsOn = Convert.ToBoolean(reader.ReadLine());
                     }
-                    
+
+                    if (reader.EndOfStream == false)
+                    {
+                        _fundingSettings.MoexIsOn = Convert.ToBoolean(reader.ReadLine());
+                    }
+
+                    if (reader.EndOfStream == false)
+                    {
+                        _fundingSettings.BybitIsOn = Convert.ToBoolean(reader.ReadLine());
+                    }
+
+                    if (reader.EndOfStream == false)
+                    {
+                        _fundingSettings.BinanceIsOn = Convert.ToBoolean(reader.ReadLine());
+                    }
+
+                    if (reader.EndOfStream == false)
+                    {
+                        _fundingSettings.MoexTimeZoneId = reader.ReadLine();
+                    }
+
+                    if (reader.EndOfStream == false)
+                    {
+                        _fundingSettings.BybitTimeZoneId = reader.ReadLine();
+                    }
+
+                    if (reader.EndOfStream == false)
+                    {
+                        _fundingSettings.BinanceTimeZoneId = reader.ReadLine();
+                    }
+
                     reader.Close();
                 }
             }
@@ -324,6 +400,12 @@ namespace OsEngine.Market.Servers.Tester
                     writer.WriteLine(_dividendsIsOn);
                     writer.WriteLine(_marginRegime);
                     writer.WriteLine(_taxesIsOn);
+                    writer.WriteLine(_fundingSettings.MoexIsOn);
+                    writer.WriteLine(_fundingSettings.BybitIsOn);
+                    writer.WriteLine(_fundingSettings.BinanceIsOn);
+                    writer.WriteLine(_fundingSettings.MoexTimeZoneId);
+                    writer.WriteLine(_fundingSettings.BybitTimeZoneId);
+                    writer.WriteLine(_fundingSettings.BinanceTimeZoneId);
 
                     writer.Close();
                 }
@@ -990,6 +1072,8 @@ namespace OsEngine.Market.Servers.Tester
                 _lastCheckMarginDay = DateTime.MinValue;
                 _lastTaxYear = 0;
 
+                _fundingAccrual?.Reset();
+
                 Thread.Sleep(2000);
 
                 if (TestingStartEvent != null)
@@ -1270,6 +1354,7 @@ namespace OsEngine.Market.Servers.Tester
                         CheckOrders();
                         CheckDividends(TimeNow);
                         CheckMarginAndTaxes(TimeNow);
+                        CheckFunding(TimeNow);
                     }
                 }
                 catch (Exception error)
@@ -3364,6 +3449,52 @@ namespace OsEngine.Market.Servers.Tester
         }
 
         public event Action<List<Portfolio>> PortfoliosChangeEvent;
+
+        #endregion
+
+        #region Funding
+
+        public event Action FundingRecordsChangedEvent;
+
+        public List<OsEngine.Market.FundingLayer.Shared.FundingAccrualRecord> GetFundingRecordsSnapshot()
+        {
+            if (_fundingAccrual == null)
+            {
+                return new List<OsEngine.Market.FundingLayer.Shared.FundingAccrualRecord>();
+            }
+
+            return _fundingAccrual.GetRecordsSnapshot();
+        }
+
+        private void _fundingAccrual_RecordsChangedEvent()
+        {
+            if (FundingRecordsChangedEvent != null)
+            {
+                FundingRecordsChangedEvent();
+            }
+        }
+
+        private void CheckFunding(DateTime currentServerTime)
+        {
+            try
+            {
+                if (_fundingAccrual == null)
+                {
+                    return;
+                }
+
+                if (OsTraderMaster.Master == null || OsTraderMaster.Master.PanelsArray == null)
+                {
+                    return;
+                }
+
+                _fundingAccrual.Process(currentServerTime, OsTraderMaster.Master.PanelsArray, AddProfit);
+            }
+            catch (Exception error)
+            {
+                SendLogMessage("CheckFunding error: " + error, LogMessageType.Error);
+            }
+        }
 
         #endregion
 

@@ -15,14 +15,20 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Forms;
 using System.Windows.Forms.DataVisualization.Charting;
+using System.Windows.Forms.Integration;
 using System.Windows.Threading;
 using OsEngine.Charts;
 using OsEngine.Entity;
 using OsEngine.Language;
 using OsEngine.Layout;
 using OsEngine.Logging;
+using OsEngine.Market.FundingLayer;
+using OsEngine.Market.FundingLayer.Binance;
+using OsEngine.Market.FundingLayer.Bybit;
+using OsEngine.Market.FundingLayer.Moex;
+using OsEngine.Market.FundingLayer.Shared;
+using OsEngine.Themes;
 using OsEngine.Wiki;
-using Color = System.Drawing.Color;
 
 namespace OsEngine.Market.Servers.Tester
 {
@@ -221,6 +227,8 @@ namespace OsEngine.Market.Servers.Tester
 
             CheckBoxTaxesIsOn.IsChecked = _server.TaxesIsOn;
             CheckBoxTaxesIsOn.Click += CheckBoxTaxesIsOn_Click;
+
+            InitFundingTabs();
 
             ButtonHelpDividends.Click += ButtonHelpDividends_Click;
             ButtonHelpMargin.Click += ButtonHelpMargin_Click;
@@ -449,12 +457,14 @@ namespace OsEngine.Market.Servers.Tester
                     _server.TestRegimeChangeEvent -= _server_TestRegimeChangeEvent;
                     _server.TestingFastEvent -= _server_TestingFastEvent;
                     _server.DividendPaymentsChangedEvent -= _server_DividendPaymentsChangedEvent;
+                    _server.FundingRecordsChangedEvent -= _server_FundingRecordsChangedEvent;
                     _server.MarginPaymentsChangedEvent -= _server_MarginPaymentsChangedEvent;
                     _server.TaxPaymentsChangedEvent -= _server_TaxPaymentsChangedEvent;
                     _server.LoadSecurityEvent -= _server_LoadSecurityEvent;
                 }
 
                 DeleteMarginAndTaxGrids();
+                DeleteFundingGrids();
 
                 DeleteSecuritiesGrid();
                 DeleteClearingGrid();
@@ -2300,6 +2310,963 @@ namespace OsEngine.Market.Servers.Tester
 
         #endregion
 
+        #region Funding
+
+        private WikiFundingDownloadUi _fundingDownloadUi;
+
+        private void InitFundingTabs()
+        {
+            LabelTabItemFunding.Header = OsLocalization.Market.LabelTabItemFunding;
+
+            CheckBoxFundingMoexIsOn.Content = OsLocalization.Market.LabelDividendsIsOn;
+            CheckBoxFundingBybitIsOn.Content = OsLocalization.Market.LabelDividendsIsOn;
+            CheckBoxFundingBinanceIsOn.Content = OsLocalization.Market.LabelDividendsIsOn;
+
+            LabelFundingMoexTimeZone.Content = OsLocalization.Market.LabelFundingTimeZone;
+            LabelFundingBybitTimeZone.Content = OsLocalization.Market.LabelFundingTimeZone;
+            LabelFundingBinanceTimeZone.Content = OsLocalization.Market.LabelFundingTimeZone;
+
+            ButtonOpenFundingMoex.Content = OsLocalization.Market.LabelFundingOpenBase;
+            ButtonOpenFundingBybit.Content = OsLocalization.Market.LabelFundingOpenBase;
+            ButtonOpenFundingBinance.Content = OsLocalization.Market.LabelFundingOpenBase;
+
+            ButtonDownloadFundingMoex.Content = OsLocalization.Market.LabelFundingDownload;
+            ButtonDownloadFundingBybit.Content = OsLocalization.Market.LabelFundingDownload;
+            ButtonDownloadFundingBinance.Content = OsLocalization.Market.LabelFundingDownload;
+
+            CheckBoxFundingMoexAutoUpdate.Content = OsLocalization.ConvertToLocString("Eng:Auto-update_Ru:Автообновление_");
+            CheckBoxFundingBybitAutoUpdate.Content = OsLocalization.ConvertToLocString("Eng:Auto-update_Ru:Автообновление_");
+            CheckBoxFundingBinanceAutoUpdate.Content = OsLocalization.ConvertToLocString("Eng:Auto-update_Ru:Автообновление_");
+
+            LabelFundingMoexInterval.Content = OsLocalization.ConvertToLocString("Eng:Interval_Ru:Интервал_") + ":";
+            LabelFundingBybitInterval.Content = OsLocalization.ConvertToLocString("Eng:Interval_Ru:Интервал_") + ":";
+            LabelFundingBinanceInterval.Content = OsLocalization.ConvertToLocString("Eng:Interval_Ru:Интервал_") + ":";
+
+            LabelFundingMoexIntervalUnit.Content = OsLocalization.ConvertToLocString("Eng:min_Ru:мин_");
+            LabelFundingBybitIntervalUnit.Content = OsLocalization.ConvertToLocString("Eng:min_Ru:мин_");
+            LabelFundingBinanceIntervalUnit.Content = OsLocalization.ConvertToLocString("Eng:min_Ru:мин_");
+
+            ButtonOpenFundingMoex.Click += ButtonOpenFundingMoex_Click;
+            ButtonOpenFundingBybit.Click += ButtonOpenFundingBybit_Click;
+            ButtonOpenFundingBinance.Click += ButtonOpenFundingBinance_Click;
+            ButtonDownloadFundingMoex.Click += ButtonDownloadFundingMoex_Click;
+            ButtonDownloadFundingBybit.Click += ButtonDownloadFundingBybit_Click;
+            ButtonDownloadFundingBinance.Click += ButtonDownloadFundingBinance_Click;
+
+            InitFundingTab(CheckBoxFundingMoexIsOn, ComboBoxFundingMoexTimeZone,
+                _server.FundingMoexIsOn, _server.FundingMoexTimeZoneId,
+                CheckBoxFundingMoexIsOn_Click, ComboBoxFundingMoexTimeZone_SelectionChanged);
+
+            InitFundingTab(CheckBoxFundingBybitIsOn, ComboBoxFundingBybitTimeZone,
+                _server.FundingBybitIsOn, _server.FundingBybitTimeZoneId,
+                CheckBoxFundingBybitIsOn_Click, ComboBoxFundingBybitTimeZone_SelectionChanged);
+
+            InitFundingTab(CheckBoxFundingBinanceIsOn, ComboBoxFundingBinanceTimeZone,
+                _server.FundingBinanceIsOn, _server.FundingBinanceTimeZoneId,
+                CheckBoxFundingBinanceIsOn_Click, ComboBoxFundingBinanceTimeZone_SelectionChanged);
+
+            InitFundingAutoUpdateTab(FundingExchange.Moex, CheckBoxFundingMoexAutoUpdate, TextBoxFundingMoexInterval, LabelFundingMoexInterval, LabelFundingMoexIntervalUnit);
+            InitFundingAutoUpdateTab(FundingExchange.Bybit, CheckBoxFundingBybitAutoUpdate, TextBoxFundingBybitInterval, LabelFundingBybitInterval, LabelFundingBybitIntervalUnit);
+            InitFundingAutoUpdateTab(FundingExchange.Binance, CheckBoxFundingBinanceAutoUpdate, TextBoxFundingBinanceInterval, LabelFundingBinanceInterval, LabelFundingBinanceIntervalUnit);
+
+            FundingUpdateMaster.ProgressChangedEvent += FundingJobManager_ProgressChangedEvent;
+            FundingUpdateMaster.FinishedEvent += FundingJobManager_FinishedEvent;
+            FundingUpdateMaster.LogMessageEvent += FundingJobManager_LogMessageEvent;
+
+            _fundingGridMoex = new FundingGridController(FundingExchange.Moex,
+                HostFundingMoex, ComboBoxFundingMoexFilterSec, ComboBoxFundingMoexFilterBot,
+                ButtonFundingMoexFirst, ButtonFundingMoexPrev, ButtonFundingMoexNext, ButtonFundingMoexLast,
+                LabelFundingMoexPage, ComboBoxFundingMoexPageSize, LabelFundingMoexSummary,
+                LabelFundingMoexFilterSec, LabelFundingMoexFilterBot, _currentCulture, GetFundingRecordsSafe);
+
+            _fundingGridBybit = new FundingGridController(FundingExchange.Bybit,
+                HostFundingBybit, ComboBoxFundingBybitFilterSec, ComboBoxFundingBybitFilterBot,
+                ButtonFundingBybitFirst, ButtonFundingBybitPrev, ButtonFundingBybitNext, ButtonFundingBybitLast,
+                LabelFundingBybitPage, ComboBoxFundingBybitPageSize, LabelFundingBybitSummary,
+                LabelFundingBybitFilterSec, LabelFundingBybitFilterBot, _currentCulture, GetFundingRecordsSafe);
+
+            _fundingGridBinance = new FundingGridController(FundingExchange.Binance,
+                HostFundingBinance, ComboBoxFundingBinanceFilterSec, ComboBoxFundingBinanceFilterBot,
+                ButtonFundingBinanceFirst, ButtonFundingBinancePrev, ButtonFundingBinanceNext, ButtonFundingBinanceLast,
+                LabelFundingBinancePage, ComboBoxFundingBinancePageSize, LabelFundingBinanceSummary,
+                LabelFundingBinanceFilterSec, LabelFundingBinanceFilterBot, _currentCulture, GetFundingRecordsSafe);
+
+            _server.FundingRecordsChangedEvent += _server_FundingRecordsChangedEvent;
+
+            RefreshFundingStatus(FundingExchange.Moex);
+            RefreshFundingStatus(FundingExchange.Bybit);
+            RefreshFundingStatus(FundingExchange.Binance);
+
+            if (FundingUpdateMaster.IsRunning)
+            {
+                SetProgressText(FundingUpdateMaster.CurrentExchange,
+                    FundingUpdateMaster.Done, FundingUpdateMaster.Total, false);
+            }
+
+            PaintFundingGrids();
+        }
+
+        private void InitFundingTab(System.Windows.Controls.CheckBox checkBox, System.Windows.Controls.ComboBox comboBox, bool isOn, string timeZoneId,
+            RoutedEventHandler checkHandler, SelectionChangedEventHandler comboHandler)
+        {
+            checkBox.IsChecked = isOn;
+            checkBox.Click += checkHandler;
+
+            FundingTimeZoneHelper.FillComboBox(comboBox, timeZoneId);
+            comboBox.SelectionChanged += comboHandler;
+        }
+
+        private void InitFundingAutoUpdateTab(FundingExchange exchange, System.Windows.Controls.CheckBox checkBox, System.Windows.Controls.TextBox textBox, System.Windows.Controls.Label labelInterval, System.Windows.Controls.Label labelUnit)
+        {
+            checkBox.Tag = exchange;
+            textBox.Tag = exchange;
+
+            checkBox.IsChecked = FundingAutoUpdateMaster.IsEnabled(exchange);
+            textBox.Text = FundingAutoUpdateMaster.GetIntervalMinutes(exchange).ToString();
+
+            bool enabled = FundingAutoUpdateMaster.IsEnabled(exchange);
+            labelInterval.IsEnabled = enabled;
+            textBox.IsEnabled = enabled;
+            labelUnit.IsEnabled = enabled;
+
+            checkBox.Checked += CheckBoxFundingAutoUpdate_Changed;
+            checkBox.Unchecked += CheckBoxFundingAutoUpdate_Changed;
+            textBox.TextChanged += TextBoxFundingInterval_TextChanged;
+        }
+
+        private void CheckBoxFundingAutoUpdate_Changed(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                System.Windows.Controls.CheckBox checkBox = (System.Windows.Controls.CheckBox)sender;
+                FundingExchange exchange = (FundingExchange)checkBox.Tag;
+                ApplyFundingAutoUpdate(exchange);
+            }
+            catch (Exception error) { _server.SendLogMessage(error.ToString(), LogMessageType.Error); }
+        }
+
+        private void TextBoxFundingInterval_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        {
+            try
+            {
+                System.Windows.Controls.TextBox textBox = (System.Windows.Controls.TextBox)sender;
+                FundingExchange exchange = (FundingExchange)textBox.Tag;
+                ApplyFundingAutoUpdate(exchange);
+            }
+            catch (Exception error) { _server.SendLogMessage(error.ToString(), LogMessageType.Error); }
+        }
+
+        private void ApplyFundingAutoUpdate(FundingExchange exchange)
+        {
+            System.Windows.Controls.CheckBox checkBox = GetFundingAutoUpdateCheckBox(exchange);
+            System.Windows.Controls.TextBox textBox = GetFundingAutoUpdateTextBox(exchange);
+
+            bool enabled = checkBox.IsChecked == true;
+
+            int interval;
+            if (int.TryParse(textBox.Text, out interval) == false || interval < 1)
+            {
+                interval = 60;
+            }
+
+            GetFundingAutoUpdateLabelInterval(exchange).IsEnabled = enabled;
+            textBox.IsEnabled = enabled;
+            GetFundingAutoUpdateLabelUnit(exchange).IsEnabled = enabled;
+
+            FundingAutoUpdateMaster.SetConfig(exchange, enabled, interval);
+        }
+
+        private System.Windows.Controls.CheckBox GetFundingAutoUpdateCheckBox(FundingExchange exchange)
+        {
+            if (exchange == FundingExchange.Moex) return CheckBoxFundingMoexAutoUpdate;
+            if (exchange == FundingExchange.Bybit) return CheckBoxFundingBybitAutoUpdate;
+            return CheckBoxFundingBinanceAutoUpdate;
+        }
+
+        private System.Windows.Controls.TextBox GetFundingAutoUpdateTextBox(FundingExchange exchange)
+        {
+            if (exchange == FundingExchange.Moex) return TextBoxFundingMoexInterval;
+            if (exchange == FundingExchange.Bybit) return TextBoxFundingBybitInterval;
+            return TextBoxFundingBinanceInterval;
+        }
+
+        private System.Windows.Controls.Label GetFundingAutoUpdateLabelInterval(FundingExchange exchange)
+        {
+            if (exchange == FundingExchange.Moex) return LabelFundingMoexInterval;
+            if (exchange == FundingExchange.Bybit) return LabelFundingBybitInterval;
+            return LabelFundingBinanceInterval;
+        }
+
+        private System.Windows.Controls.Label GetFundingAutoUpdateLabelUnit(FundingExchange exchange)
+        {
+            if (exchange == FundingExchange.Moex) return LabelFundingMoexIntervalUnit;
+            if (exchange == FundingExchange.Bybit) return LabelFundingBybitIntervalUnit;
+            return LabelFundingBinanceIntervalUnit;
+        }
+
+        private void CheckBoxFundingMoexIsOn_Click(object sender, RoutedEventArgs e)
+        {
+            try { _server.FundingMoexIsOn = CheckBoxFundingMoexIsOn.IsChecked.Value; }
+            catch (Exception error) { _server.SendLogMessage(error.ToString(), LogMessageType.Error); }
+        }
+
+        private void CheckBoxFundingBybitIsOn_Click(object sender, RoutedEventArgs e)
+        {
+            try { _server.FundingBybitIsOn = CheckBoxFundingBybitIsOn.IsChecked.Value; }
+            catch (Exception error) { _server.SendLogMessage(error.ToString(), LogMessageType.Error); }
+        }
+
+        private void CheckBoxFundingBinanceIsOn_Click(object sender, RoutedEventArgs e)
+        {
+            try { _server.FundingBinanceIsOn = CheckBoxFundingBinanceIsOn.IsChecked.Value; }
+            catch (Exception error) { _server.SendLogMessage(error.ToString(), LogMessageType.Error); }
+        }
+
+        private void ComboBoxFundingMoexTimeZone_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            try
+            {
+                string timeZoneId;
+                if (FundingTimeZoneHelper.TryGetSelectedId(ComboBoxFundingMoexTimeZone, out timeZoneId))
+                {
+                    _server.FundingMoexTimeZoneId = timeZoneId;
+                }
+            }
+            catch (Exception error) { _server.SendLogMessage(error.ToString(), LogMessageType.Error); }
+        }
+
+        private void ComboBoxFundingBybitTimeZone_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            try
+            {
+                string timeZoneId;
+                if (FundingTimeZoneHelper.TryGetSelectedId(ComboBoxFundingBybitTimeZone, out timeZoneId))
+                {
+                    _server.FundingBybitTimeZoneId = timeZoneId;
+                }
+            }
+            catch (Exception error) { _server.SendLogMessage(error.ToString(), LogMessageType.Error); }
+        }
+
+        private void ComboBoxFundingBinanceTimeZone_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            try
+            {
+                string timeZoneId;
+                if (FundingTimeZoneHelper.TryGetSelectedId(ComboBoxFundingBinanceTimeZone, out timeZoneId))
+                {
+                    _server.FundingBinanceTimeZoneId = timeZoneId;
+                }
+            }
+            catch (Exception error) { _server.SendLogMessage(error.ToString(), LogMessageType.Error); }
+        }
+
+        private void ButtonOpenFundingMoex_Click(object sender, RoutedEventArgs e)
+        {
+            try { OpenFundingFolder(FundingExchange.Moex); }
+            catch (Exception error) { _server.SendLogMessage(error.ToString(), LogMessageType.Error); }
+        }
+
+        private void ButtonOpenFundingBybit_Click(object sender, RoutedEventArgs e)
+        {
+            try { OpenFundingFolder(FundingExchange.Bybit); }
+            catch (Exception error) { _server.SendLogMessage(error.ToString(), LogMessageType.Error); }
+        }
+
+        private void ButtonOpenFundingBinance_Click(object sender, RoutedEventArgs e)
+        {
+            try { OpenFundingFolder(FundingExchange.Binance); }
+            catch (Exception error) { _server.SendLogMessage(error.ToString(), LogMessageType.Error); }
+        }
+
+        private void ButtonDownloadFundingMoex_Click(object sender, RoutedEventArgs e)
+        {
+            try { ShowFundingDownloadDialog(FundingExchange.Moex); }
+            catch (Exception error) { _server.SendLogMessage(error.ToString(), LogMessageType.Error); }
+        }
+
+        private void ButtonDownloadFundingBybit_Click(object sender, RoutedEventArgs e)
+        {
+            try { ShowFundingDownloadDialog(FundingExchange.Bybit); }
+            catch (Exception error) { _server.SendLogMessage(error.ToString(), LogMessageType.Error); }
+        }
+
+        private void ButtonDownloadFundingBinance_Click(object sender, RoutedEventArgs e)
+        {
+            try { ShowFundingDownloadDialog(FundingExchange.Binance); }
+            catch (Exception error) { _server.SendLogMessage(error.ToString(), LogMessageType.Error); }
+        }
+
+        private void OpenFundingFolder(FundingExchange exchange)
+        {
+            string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Wiki", "Funding", ExchangeFolderName(exchange));
+
+            if (Directory.Exists(folder) == false)
+            {
+                Directory.CreateDirectory(folder);
+            }
+
+            Process.Start("explorer.exe", folder);
+        }
+
+        private string ExchangeFolderName(FundingExchange exchange)
+        {
+            switch (exchange)
+            {
+                case FundingExchange.Moex: return "MoexDataServer";
+                case FundingExchange.Bybit: return "Bybit";
+                case FundingExchange.Binance: return "BinanceFutures";
+            }
+
+            return "";
+        }
+
+        private void ShowFundingDownloadDialog(FundingExchange exchange)
+        {
+            if (FundingUpdateMaster.IsRunning)
+            {
+                return;
+            }
+
+            _fundingDownloadUi = new WikiFundingDownloadUi(exchange);
+            _fundingDownloadUi.DownloadRequestedEvent += FundingDownloadUi_DownloadRequested;
+            _fundingDownloadUi.Closed += FundingDownloadUi_Closed;
+            _fundingDownloadUi.Show();
+        }
+
+        private void FundingDownloadUi_DownloadRequested(List<FundingUpdateRequest> requests)
+        {
+            if (requests != null && requests.Count > 0)
+            {
+                FundingUpdateMaster.Start(requests);
+            }
+        }
+
+        private void FundingDownloadUi_Closed(object sender, EventArgs e)
+        {
+            if (_fundingDownloadUi != null)
+            {
+                _fundingDownloadUi.DownloadRequestedEvent -= FundingDownloadUi_DownloadRequested;
+                _fundingDownloadUi.Closed -= FundingDownloadUi_Closed;
+                _fundingDownloadUi = null;
+            }
+        }
+
+        private void FundingJobManager_LogMessageEvent(string message, LogMessageType type)
+        {
+            _server.SendLogMessage(message, type);
+        }
+
+        private void FundingJobManager_ProgressChangedEvent(int done, int total)
+        {
+            try
+            {
+                if (Dispatcher.CheckAccess() == false)
+                {
+                    Dispatcher.Invoke(new Action(delegate { SetProgressText(FundingUpdateMaster.CurrentExchange, done, total, false); }));
+                    return;
+                }
+
+                SetProgressText(FundingUpdateMaster.CurrentExchange, done, total, false);
+            }
+            catch (Exception error)
+            {
+                _server.SendLogMessage(error.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void FundingJobManager_FinishedEvent(FundingUpdateResult result)
+        {
+            try
+            {
+                if (result != null && result.NoData.Count > 0)
+                {
+                    string names = string.Join(", ", result.NoData);
+                    _server.SendLogMessage(result.NoData.Count + " " + OsLocalization.ConvertToLocString("Eng:securities have no funding data_Ru:бумаг без данных фандинга_") + ": " + names, LogMessageType.System);
+                }
+
+                if (Dispatcher.CheckAccess() == false)
+                {
+                    Dispatcher.Invoke(new Action(delegate
+                    {
+                        RefreshFundingStatus(FundingUpdateMaster.CurrentExchange);
+                        SetProgressText(FundingUpdateMaster.CurrentExchange, FundingUpdateMaster.Total, FundingUpdateMaster.Total, true);
+                    }));
+                    return;
+                }
+
+                RefreshFundingStatus(FundingUpdateMaster.CurrentExchange);
+                SetProgressText(FundingUpdateMaster.CurrentExchange, FundingUpdateMaster.Total, FundingUpdateMaster.Total, true);
+            }
+            catch (Exception error)
+            {
+                _server.SendLogMessage(error.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void SetProgressText(FundingExchange exchange, int done, int total, bool finished)
+        {
+            System.Windows.Controls.Label label = null;
+
+            switch (exchange)
+            {
+                case FundingExchange.Moex: label = LabelFundingMoexProgress; break;
+                case FundingExchange.Bybit: label = LabelFundingBybitProgress; break;
+                case FundingExchange.Binance: label = LabelFundingBinanceProgress; break;
+            }
+
+            if (label != null)
+            {
+                string text = done + "/" + total;
+
+                if (finished)
+                {
+                    text += " (" + OsLocalization.ConvertToLocString("Eng:done_Ru:готово_") + ")";
+                }
+
+                label.Content = text;
+            }
+        }
+
+        private void RefreshFundingStatus(FundingExchange exchange)
+        {
+            string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Wiki", "Funding");
+            int count = 0;
+
+            switch (exchange)
+            {
+                case FundingExchange.Moex: count = new MoexFundingStore(root).GetSecurityNames().Count; break;
+                case FundingExchange.Bybit: count = new BybitFundingStore(root).GetSecurityNames().Count; break;
+                case FundingExchange.Binance: count = new BinanceFundingStore(root).GetSecurityNames().Count; break;
+            }
+
+            string text = count + " " + OsLocalization.Market.LabelFundingSecurities;
+
+            switch (exchange)
+            {
+                case FundingExchange.Moex: LabelFundingMoexStatus.Content = text; break;
+                case FundingExchange.Bybit: LabelFundingBybitStatus.Content = text; break;
+                case FundingExchange.Binance: LabelFundingBinanceStatus.Content = text; break;
+            }
+        }
+
+        private FundingGridController _fundingGridMoex;
+
+        private FundingGridController _fundingGridBybit;
+
+        private FundingGridController _fundingGridBinance;
+
+        private bool _needToRePaintFundingGrid;
+
+        private void _server_FundingRecordsChangedEvent()
+        {
+            _needToRePaintFundingGrid = true;
+        }
+
+        private void PaintFundingGrids()
+        {
+            if (_server == null || _uiIsClosed)
+            {
+                return;
+            }
+
+            if (Dispatcher.CheckAccess() == false)
+            {
+                Dispatcher.Invoke(new Action(PaintFundingGrids));
+                return;
+            }
+
+            List<FundingAccrualRecord> records = _server.GetFundingRecordsSnapshot();
+
+            if (_fundingGridMoex != null) _fundingGridMoex.Refresh(records);
+            if (_fundingGridBybit != null) _fundingGridBybit.Refresh(records);
+            if (_fundingGridBinance != null) _fundingGridBinance.Refresh(records);
+        }
+
+        private void DeleteFundingGrids()
+        {
+            FundingUpdateMaster.ProgressChangedEvent -= FundingJobManager_ProgressChangedEvent;
+            FundingUpdateMaster.FinishedEvent -= FundingJobManager_FinishedEvent;
+            FundingUpdateMaster.LogMessageEvent -= FundingJobManager_LogMessageEvent;
+
+            if (_fundingDownloadUi != null)
+            {
+                _fundingDownloadUi.DownloadRequestedEvent -= FundingDownloadUi_DownloadRequested;
+                _fundingDownloadUi.Closed -= FundingDownloadUi_Closed;
+                _fundingDownloadUi.Close();
+                _fundingDownloadUi = null;
+            }
+
+            CheckBoxFundingMoexIsOn.Click -= CheckBoxFundingMoexIsOn_Click;
+            CheckBoxFundingBybitIsOn.Click -= CheckBoxFundingBybitIsOn_Click;
+            CheckBoxFundingBinanceIsOn.Click -= CheckBoxFundingBinanceIsOn_Click;
+            ComboBoxFundingMoexTimeZone.SelectionChanged -= ComboBoxFundingMoexTimeZone_SelectionChanged;
+            ComboBoxFundingBybitTimeZone.SelectionChanged -= ComboBoxFundingBybitTimeZone_SelectionChanged;
+            ComboBoxFundingBinanceTimeZone.SelectionChanged -= ComboBoxFundingBinanceTimeZone_SelectionChanged;
+            ButtonOpenFundingMoex.Click -= ButtonOpenFundingMoex_Click;
+            ButtonOpenFundingBybit.Click -= ButtonOpenFundingBybit_Click;
+            ButtonOpenFundingBinance.Click -= ButtonOpenFundingBinance_Click;
+            ButtonDownloadFundingMoex.Click -= ButtonDownloadFundingMoex_Click;
+            ButtonDownloadFundingBybit.Click -= ButtonDownloadFundingBybit_Click;
+            ButtonDownloadFundingBinance.Click -= ButtonDownloadFundingBinance_Click;
+
+            CheckBoxFundingMoexAutoUpdate.Checked -= CheckBoxFundingAutoUpdate_Changed;
+            CheckBoxFundingMoexAutoUpdate.Unchecked -= CheckBoxFundingAutoUpdate_Changed;
+            TextBoxFundingMoexInterval.TextChanged -= TextBoxFundingInterval_TextChanged;
+            CheckBoxFundingBybitAutoUpdate.Checked -= CheckBoxFundingAutoUpdate_Changed;
+            CheckBoxFundingBybitAutoUpdate.Unchecked -= CheckBoxFundingAutoUpdate_Changed;
+            TextBoxFundingBybitInterval.TextChanged -= TextBoxFundingInterval_TextChanged;
+            CheckBoxFundingBinanceAutoUpdate.Checked -= CheckBoxFundingAutoUpdate_Changed;
+            CheckBoxFundingBinanceAutoUpdate.Unchecked -= CheckBoxFundingAutoUpdate_Changed;
+            TextBoxFundingBinanceInterval.TextChanged -= TextBoxFundingInterval_TextChanged;
+
+            if (_fundingGridMoex != null) { _fundingGridMoex.Dispose(); _fundingGridMoex = null; }
+            if (_fundingGridBybit != null) { _fundingGridBybit.Dispose(); _fundingGridBybit = null; }
+            if (_fundingGridBinance != null) { _fundingGridBinance.Dispose(); _fundingGridBinance = null; }
+        }
+
+        private List<FundingAccrualRecord> GetFundingRecordsSafe()
+        {
+            if (_server == null || _uiIsClosed)
+            {
+                return new List<FundingAccrualRecord>();
+            }
+
+            return _server.GetFundingRecordsSnapshot();
+        }
+
+        private sealed class FundingGridController
+        {
+            private const string AllFilter = "All";
+
+            private readonly FundingExchange _exchange;
+
+            private readonly WindowsFormsHost _host;
+
+            private readonly System.Windows.Controls.ComboBox _comboSec;
+
+            private readonly System.Windows.Controls.ComboBox _comboBot;
+
+            private readonly System.Windows.Controls.Button _buttonFirst;
+
+            private readonly System.Windows.Controls.Button _buttonPrev;
+
+            private readonly System.Windows.Controls.Button _buttonNext;
+
+            private readonly System.Windows.Controls.Button _buttonLast;
+
+            private readonly System.Windows.Controls.Label _labelPage;
+
+            private readonly System.Windows.Controls.ComboBox _comboPageSize;
+
+            private readonly System.Windows.Controls.Label _labelSummary;
+
+            private readonly CultureInfo _culture;
+
+            private readonly Func<List<FundingAccrualRecord>> _getRecords;
+
+            private DataGridView _grid;
+
+            private int _currentPage;
+
+            private int _pageSize = 100;
+
+            private bool _updatingFilters;
+
+            public FundingGridController(FundingExchange exchange,
+                WindowsFormsHost host,
+                System.Windows.Controls.ComboBox comboSec,
+                System.Windows.Controls.ComboBox comboBot,
+                System.Windows.Controls.Button buttonFirst,
+                System.Windows.Controls.Button buttonPrev,
+                System.Windows.Controls.Button buttonNext,
+                System.Windows.Controls.Button buttonLast,
+                System.Windows.Controls.Label labelPage,
+                System.Windows.Controls.ComboBox comboPageSize,
+                System.Windows.Controls.Label labelSummary,
+                System.Windows.Controls.Label labelFilterSec,
+                System.Windows.Controls.Label labelFilterBot,
+                CultureInfo culture,
+                Func<List<FundingAccrualRecord>> getRecords)
+            {
+                _exchange = exchange;
+                _host = host;
+                _comboSec = comboSec;
+                _comboBot = comboBot;
+                _buttonFirst = buttonFirst;
+                _buttonPrev = buttonPrev;
+                _buttonNext = buttonNext;
+                _buttonLast = buttonLast;
+                _labelPage = labelPage;
+                _comboPageSize = comboPageSize;
+                _labelSummary = labelSummary;
+                _culture = culture;
+                _getRecords = getRecords;
+
+                labelFilterSec.Content = OsLocalization.ConvertToLocString("Eng:Security_Ru:Бумага_");
+                labelFilterBot.Content = OsLocalization.ConvertToLocString("Eng:Bot_Ru:Бот_");
+
+                CreateGrid();
+                InitFilterCombo(_comboSec);
+                InitFilterCombo(_comboBot);
+
+                _comboPageSize.Items.Add(100);
+                _comboPageSize.Items.Add(500);
+                _comboPageSize.Items.Add(1000);
+                _comboPageSize.SelectedItem = 100;
+
+                _comboSec.SelectionChanged += Filter_SelectionChanged;
+                _comboBot.SelectionChanged += Filter_SelectionChanged;
+                _comboPageSize.SelectionChanged += PageSize_SelectionChanged;
+                _buttonFirst.Click += ButtonFirst_Click;
+                _buttonPrev.Click += ButtonPrev_Click;
+                _buttonNext.Click += ButtonNext_Click;
+                _buttonLast.Click += ButtonLast_Click;
+            }
+
+            public void Dispose()
+            {
+                _comboSec.SelectionChanged -= Filter_SelectionChanged;
+                _comboBot.SelectionChanged -= Filter_SelectionChanged;
+                _comboPageSize.SelectionChanged -= PageSize_SelectionChanged;
+                _buttonFirst.Click -= ButtonFirst_Click;
+                _buttonPrev.Click -= ButtonPrev_Click;
+                _buttonNext.Click -= ButtonNext_Click;
+                _buttonLast.Click -= ButtonLast_Click;
+
+                if (_grid != null)
+                {
+                    _grid.DataError -= Grid_DataError;
+                    DataGridFactory.ClearLinks(_grid);
+                    _grid.Rows.Clear();
+                    _grid.Columns.Clear();
+                    _grid.DataSource = null;
+                    _host.Child = null;
+                    _grid.Dispose();
+                    _grid = null;
+                }
+            }
+
+            public void Refresh(List<FundingAccrualRecord> allRecords)
+            {
+                if (_grid == null)
+                {
+                    return;
+                }
+
+                if (_host.Dispatcher.CheckAccess() == false)
+                {
+                    _host.Dispatcher.Invoke(new Action(delegate { Refresh(allRecords); }));
+                    return;
+                }
+
+                try
+                {
+                    // Detach grid from host before mutating rows (same pattern as JournalUi2 PaintOpen/ClosePositionGrid),
+                    // so a closing ComboBox popup does not leave the WindowsFormsHost child hidden.
+                    _host.Child = null;
+
+                    List<FundingAccrualRecord> forExchange = new List<FundingAccrualRecord>();
+
+                    for (int i = 0; i < allRecords.Count; i++)
+                    {
+                        if (allRecords[i].Exchange == _exchange)
+                        {
+                            forExchange.Add(allRecords[i]);
+                        }
+                    }
+
+                    string selectedSec = UpdateFilterItems(_comboSec, forExchange, true);
+                    string selectedBot = UpdateFilterItems(_comboBot, forExchange, false);
+
+                    List<FundingAccrualRecord> filtered = new List<FundingAccrualRecord>();
+                    decimal sum = 0;
+
+                    for (int i = forExchange.Count - 1; i >= 0; i--)
+                    {
+                        FundingAccrualRecord record = forExchange[i];
+
+                        if (selectedSec != AllFilter && record.SecurityName != selectedSec)
+                        {
+                            continue;
+                        }
+
+                        if (selectedBot != AllFilter && record.BotName != selectedBot)
+                        {
+                            continue;
+                        }
+
+                        filtered.Add(record);
+                        sum += record.Amount;
+                    }
+
+                    int totalPages = filtered.Count == 0 ? 1 : (filtered.Count + _pageSize - 1) / _pageSize;
+
+                    if (_currentPage > totalPages - 1)
+                    {
+                        _currentPage = totalPages - 1;
+                    }
+
+                    if (_currentPage < 0)
+                    {
+                        _currentPage = 0;
+                    }
+
+                    _grid.Rows.Clear();
+
+                    int start = _currentPage * _pageSize;
+                    int end = Math.Min(start + _pageSize, filtered.Count);
+
+                    System.Drawing.Color positiveColor = ThemeManager.GetColorWinForms("MarketDepthBidColor");
+                    System.Drawing.Color negativeColor = ThemeManager.GetColorWinForms("MarketDepthAskColor");
+
+                    List<DataGridViewRow> rows = new List<DataGridViewRow>(Math.Max(0, end - start));
+
+                    for (int i = start; i < end; i++)
+                    {
+                        FundingAccrualRecord record = filtered[i];
+                        DataGridViewRow row = new DataGridViewRow();
+
+                        AddCell(row, record.EventTime.ToString("dd.MM.yyyy HH:mm", _culture));
+                        AddCell(row, record.SecurityName);
+                        AddCell(row, record.BotName);
+                        AddCell(row, record.Direction.ToString());
+                        AddCell(row, record.Volume.ToStringWithNoEndZero());
+                        AddCell(row, record.Price.ToStringWithNoEndZero());
+
+                        string rateText = record.Rate != null
+                            ? (record.Rate.Value * 100).ToStringWithNoEndZero() + "%"
+                            : "swap " + record.SwapRate.ToStringWithNoEndZero();
+                        AddCell(row, rateText);
+
+                        int amountCellIndex = row.Cells.Count;
+                        AddCell(row, (record.Amount > 0 ? "+" : "") + record.Amount.ToStringWithNoEndZero() + " " + record.Currency);
+                        row.Cells[amountCellIndex].Style.ForeColor = record.Amount > 0 ? positiveColor : negativeColor;
+
+                        rows.Add(row);
+                    }
+
+                    if (rows.Count > 0)
+                    {
+                        _grid.Rows.AddRange(rows.ToArray());
+                    }
+
+                    _labelPage.Content = (_currentPage + 1) + " / " + totalPages;
+                    _buttonFirst.IsEnabled = _currentPage > 0;
+                    _buttonPrev.IsEnabled = _currentPage > 0;
+                    _buttonNext.IsEnabled = _currentPage < totalPages - 1;
+                    _buttonLast.IsEnabled = _currentPage < totalPages - 1;
+
+                    string currency = filtered.Count > 0 ? filtered[0].Currency : (_exchange == FundingExchange.Moex ? "RUB" : "USDT");
+                    _labelSummary.Content = OsLocalization.ConvertToLocString("Eng:Events_Ru:Событий_") + ": " + filtered.Count
+                        + " | " + OsLocalization.ConvertToLocString("Eng:Sum_Ru:Сумма_") + ": "
+                        + (sum > 0 ? "+" : "") + sum.ToStringWithNoEndZero() + " " + currency;
+                }
+                catch (Exception error)
+                {
+                    ServerMaster.SendNewLogMessage("FundingGridController.Refresh error: " + error, LogMessageType.Error);
+                }
+                finally
+                {
+                    if (_grid != null && _host != null)
+                    {
+                        _host.Child = _grid;
+                    }
+                }
+            }
+
+            private void CreateGrid()
+            {
+                _grid = DataGridFactory.GetDataGridView(DataGridViewSelectionMode.FullRowSelect, DataGridViewAutoSizeRowsMode.None);
+                _grid.ScrollBars = ScrollBars.Vertical;
+                _grid.Dock = DockStyle.Fill;
+                _grid.AllowUserToAddRows = false;
+                _grid.AllowUserToDeleteRows = false;
+                _grid.ReadOnly = true;
+
+                AddColumn(OsLocalization.ConvertToLocString("Eng:Time_Ru:Время_"), 115);
+                AddColumn(OsLocalization.ConvertToLocString("Eng:Security_Ru:Бумага_"), 105);
+                AddColumn(OsLocalization.ConvertToLocString("Eng:Bot_Ru:Бот_"), 110);
+                AddColumn(OsLocalization.ConvertToLocString("Eng:Side_Ru:Сторона_"), 55);
+                AddColumn(OsLocalization.ConvertToLocString("Eng:Volume_Ru:Объём_"), 85);
+                AddColumn(OsLocalization.ConvertToLocString("Eng:Price_Ru:Цена_"), 85);
+                AddColumn(OsLocalization.ConvertToLocString("Eng:Rate_Ru:Ставка_"), 75);
+                AddColumn(OsLocalization.ConvertToLocString("Eng:Amount_Ru:Сумма_"), 110);
+
+                _grid.DataError += Grid_DataError;
+                _host.Child = _grid;
+            }
+
+            private void AddColumn(string header, int width)
+            {
+                DataGridViewTextBoxColumn column = new DataGridViewTextBoxColumn();
+                column.HeaderText = header;
+                column.Width = width;
+                column.ReadOnly = true;
+                column.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+                column.FillWeight = width;
+                _grid.Columns.Add(column);
+            }
+
+            private static void AddCell(DataGridViewRow row, string value)
+            {
+                DataGridViewTextBoxCell cell = new DataGridViewTextBoxCell();
+                cell.Value = value;
+                row.Cells.Add(cell);
+            }
+
+            private void InitFilterCombo(System.Windows.Controls.ComboBox combo)
+            {
+                _updatingFilters = true;
+                combo.Items.Clear();
+                combo.Items.Add(AllFilter);
+                combo.SelectedItem = AllFilter;
+                _updatingFilters = false;
+            }
+
+            private string UpdateFilterItems(System.Windows.Controls.ComboBox combo, List<FundingAccrualRecord> records, bool bySecurity)
+            {
+                string current = combo.SelectedItem == null ? AllFilter : combo.SelectedItem.ToString();
+                List<string> values = new List<string>();
+
+                for (int i = 0; i < records.Count; i++)
+                {
+                    string value = bySecurity ? records[i].SecurityName : records[i].BotName;
+
+                    if (string.IsNullOrEmpty(value) == false && values.Contains(value) == false)
+                    {
+                        values.Add(value);
+                    }
+                }
+
+                values.Sort();
+
+                if (values.Count == combo.Items.Count - 1)
+                {
+                    bool same = true;
+
+                    for (int i = 0; i < values.Count; i++)
+                    {
+                        if (values[i] != combo.Items[i + 1].ToString())
+                        {
+                            same = false;
+                            break;
+                        }
+                    }
+
+                    if (same)
+                    {
+                        return current;
+                    }
+                }
+
+                _updatingFilters = true;
+                combo.Items.Clear();
+                combo.Items.Add(AllFilter);
+
+                for (int i = 0; i < values.Count; i++)
+                {
+                    combo.Items.Add(values[i]);
+                }
+
+                combo.SelectedItem = values.Contains(current) ? current : AllFilter;
+                _updatingFilters = false;
+
+                return combo.SelectedItem.ToString();
+            }
+
+            private void Filter_SelectionChanged(object sender, SelectionChangedEventArgs e)
+            {
+                try
+                {
+                    if (_updatingFilters)
+                    {
+                        return;
+                    }
+
+                    _currentPage = 0;
+                    Refresh(GetRecordsFromServer());
+                }
+                catch (Exception error)
+                {
+                    ServerMaster.SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                }
+            }
+
+            private void PageSize_SelectionChanged(object sender, SelectionChangedEventArgs e)
+            {
+                try
+                {
+                    if (_updatingFilters || _comboPageSize.SelectedItem == null)
+                    {
+                        return;
+                    }
+
+                    _pageSize = (int)_comboPageSize.SelectedItem;
+                    _currentPage = 0;
+                    Refresh(GetRecordsFromServer());
+                }
+                catch (Exception error)
+                {
+                    ServerMaster.SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                }
+            }
+
+            private void ButtonFirst_Click(object sender, RoutedEventArgs e)
+            {
+                try { _currentPage = 0; Refresh(GetRecordsFromServer()); }
+                catch (Exception error) { ServerMaster.SendNewLogMessage(error.ToString(), LogMessageType.Error); }
+            }
+
+            private void ButtonPrev_Click(object sender, RoutedEventArgs e)
+            {
+                try
+                {
+                    if (_currentPage > 0)
+                    {
+                        _currentPage--;
+                        Refresh(GetRecordsFromServer());
+                    }
+                }
+                catch (Exception error) { ServerMaster.SendNewLogMessage(error.ToString(), LogMessageType.Error); }
+            }
+
+            private void ButtonNext_Click(object sender, RoutedEventArgs e)
+            {
+                try { _currentPage++; Refresh(GetRecordsFromServer()); }
+                catch (Exception error) { ServerMaster.SendNewLogMessage(error.ToString(), LogMessageType.Error); }
+            }
+
+            private void ButtonLast_Click(object sender, RoutedEventArgs e)
+            {
+                try
+                {
+                    _currentPage = int.MaxValue / 2;
+                    Refresh(GetRecordsFromServer());
+                }
+                catch (Exception error) { ServerMaster.SendNewLogMessage(error.ToString(), LogMessageType.Error); }
+            }
+
+            private List<FundingAccrualRecord> GetRecordsFromServer()
+            {
+                return _getRecords == null ? new List<FundingAccrualRecord>() : _getRecords();
+            }
+
+            private void Grid_DataError(object sender, DataGridViewDataErrorEventArgs e)
+            {
+                try
+                {
+                    ServerMaster.SendNewLogMessage(e.ToString(), LogMessageType.Error);
+                }
+                catch (Exception error)
+                {
+                    ServerMaster.SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                }
+            }
+        }
+
+        #endregion
+
         #region Dividends
 
         private DataGridView _gridDividends;
@@ -2513,6 +3480,12 @@ namespace OsEngine.Market.Servers.Tester
                 {
                     _needToRePaintDividendsGrid = false;
                     PaintDividendsGrid();
+                }
+
+                if (_needToRePaintFundingGrid)
+                {
+                    _needToRePaintFundingGrid = false;
+                    PaintFundingGrids();
                 }
 
                 if (_needToRePaintMarginGrid)

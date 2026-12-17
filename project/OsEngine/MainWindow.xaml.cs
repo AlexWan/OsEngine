@@ -10,6 +10,7 @@ using OsEngine.Instructions;
 using OsEngine.Language;
 using OsEngine.Layout;
 using OsEngine.Market;
+using OsEngine.Market.FundingLayer;
 using OsEngine.OsConverter;
 using OsEngine.OsData;
 using OsEngine.OsOptimizer;
@@ -18,7 +19,6 @@ using OsEngine.OsTrader.Gui.BlockInterface;
 using OsEngine.OsTrader.SystemAnalyze;
 using OsEngine.PrimeSettings;
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -147,6 +147,7 @@ namespace OsEngine
             ServerMaster.Activate();
             TrySetRealTimePriority();
             SystemUsageAnalyzeMaster.Activate();
+            FundingAutoUpdateMaster.Initialize();
 
             Thread.CurrentThread.CurrentCulture = OsLocalization.CurCulture;
 

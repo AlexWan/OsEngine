@@ -8,12 +8,13 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
-using OsEngine.Candles;
 using OsEngine.Entity;
 using OsEngine.Logging;
 using OsEngine.Market;
 using OsEngine.Market.Servers;
 using OsEngine.Market.Servers.Tester;
+using OsEngine.Market.FundingLayer;
+using OsEngine.Market.FundingLayer.Shared;
 using OsEngine.Journal.Internal;
 using OsEngine.MCP.Json;
 using OsEngine.OsTrader;
@@ -106,6 +107,18 @@ namespace OsEngine.MCP.Modules
 
                     case "tester_charges_set_config":
                         response.Result = SetChargesConfig(request.Params);
+                        break;
+
+                    case "tester_funding_get_config":
+                        response.Result = GetFundingConfig();
+                        break;
+
+                    case "tester_funding_set_config":
+                        response.Result = SetFundingConfig(request.Params);
+                        break;
+
+                    case "tester_funding_get_records":
+                        response.Result = GetFundingRecords(request.Params);
                         break;
 
                     case "tester_start":
@@ -275,6 +288,49 @@ namespace OsEngine.MCP.Modules
                 },
                 new McpTool
                 {
+                    Name = "tester_funding_get_config",
+                    Description = "Get tester funding configuration (MOEX, Bybit, Binance: enable flags and time zones)",
+                    InputSchema = new { type = "object", properties = new { }, required = new string[0] }
+                },
+                new McpTool
+                {
+                    Name = "tester_funding_set_config",
+                    Description = "Set tester funding configuration. All fields are optional",
+                    InputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            moex_is_on = new { type = "boolean" },
+                            bybit_is_on = new { type = "boolean" },
+                            binance_is_on = new { type = "boolean" },
+                            moex_time_zone = new { type = "string", description = "Russian Standard Time or UTC" },
+                            bybit_time_zone = new { type = "string", description = "Russian Standard Time or UTC" },
+                            binance_time_zone = new { type = "string", description = "Russian Standard Time or UTC" }
+                        },
+                        required = new string[0]
+                    }
+                },
+                new McpTool
+                {
+                    Name = "tester_funding_get_records",
+                    Description = "Get funding accrual records of the current test run (filters by exchange, security and bot, pagination, total sum by filter)",
+                    InputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            exchange = new { type = "string", description = "MOEX, Bybit or Binance" },
+                            security_name = new { type = "string" },
+                            bot_name = new { type = "string" },
+                            limit = new { type = "integer", description = "1..1000, default 100" },
+                            offset = new { type = "integer", description = "default 0" }
+                        },
+                        required = new string[0]
+                    }
+                },
+                new McpTool
+                {
                     Name = "tester_start",
                     Description = "Start tester",
                     InputSchema = new
@@ -320,7 +376,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "tester_get_report",
-                    Description = "Get full test run report: date, robots with parameters and sources, data set, tester settings, overall statistics, per-robot results, positions, and cash flows (taxes, margin, dividends)",
+                    Description = "Get full test run report: date, robots with parameters and sources, data set, tester settings, overall statistics, per-robot results, positions, and cash flows (taxes, margin, dividends, funding)",
                     InputSchema = new { type = "object", properties = new { }, required = new string[0] }
                 }
             };
@@ -1062,6 +1118,261 @@ namespace OsEngine.MCP.Modules
 
         #endregion
 
+        #region Funding
+
+        private object GetFundingConfig()
+        {
+            TesterServer server = GetTesterServerRequired();
+
+            return new
+            {
+                moex_is_on = server.FundingMoexIsOn,
+                bybit_is_on = server.FundingBybitIsOn,
+                binance_is_on = server.FundingBinanceIsOn,
+                moex_time_zone = server.FundingMoexTimeZoneId,
+                bybit_time_zone = server.FundingBybitTimeZoneId,
+                binance_time_zone = server.FundingBinanceTimeZoneId
+            };
+        }
+
+        private object SetFundingConfig(JsonElement parameters)
+        {
+            TesterServer server = GetTesterServerRequired();
+
+            if (parameters.ValueKind != JsonValueKind.Object)
+            {
+                throw new ArgumentException("Parameters must be an object");
+            }
+
+            if (parameters.TryGetProperty("moex_is_on", out JsonElement moexOn)
+                && (moexOn.ValueKind == JsonValueKind.True || moexOn.ValueKind == JsonValueKind.False))
+            {
+                server.FundingMoexIsOn = moexOn.GetBoolean();
+            }
+
+            if (parameters.TryGetProperty("bybit_is_on", out JsonElement bybitOn)
+                && (bybitOn.ValueKind == JsonValueKind.True || bybitOn.ValueKind == JsonValueKind.False))
+            {
+                server.FundingBybitIsOn = bybitOn.GetBoolean();
+            }
+
+            if (parameters.TryGetProperty("binance_is_on", out JsonElement binanceOn)
+                && (binanceOn.ValueKind == JsonValueKind.True || binanceOn.ValueKind == JsonValueKind.False))
+            {
+                server.FundingBinanceIsOn = binanceOn.GetBoolean();
+            }
+
+            if (parameters.TryGetProperty("moex_time_zone", out JsonElement moexTz)
+                && moexTz.ValueKind == JsonValueKind.String)
+            {
+                server.FundingMoexTimeZoneId = ValidateFundingTimeZone(moexTz.GetString());
+            }
+
+            if (parameters.TryGetProperty("bybit_time_zone", out JsonElement bybitTz)
+                && bybitTz.ValueKind == JsonValueKind.String)
+            {
+                server.FundingBybitTimeZoneId = ValidateFundingTimeZone(bybitTz.GetString());
+            }
+
+            if (parameters.TryGetProperty("binance_time_zone", out JsonElement binanceTz)
+                && binanceTz.ValueKind == JsonValueKind.String)
+            {
+                server.FundingBinanceTimeZoneId = ValidateFundingTimeZone(binanceTz.GetString());
+            }
+
+            return GetFundingConfig();
+        }
+
+        private object GetFundingRecords(JsonElement parameters)
+        {
+            TesterServer server = GetTesterServerRequired();
+
+            List<FundingAccrualRecord> all = server.GetFundingRecordsSnapshot();
+
+            FundingExchange exchangeFilter = FundingExchange.None;
+
+            if (parameters.ValueKind == JsonValueKind.Object
+                && parameters.TryGetProperty("exchange", out JsonElement exchangeElement)
+                && exchangeElement.ValueKind == JsonValueKind.String)
+            {
+                exchangeFilter = ParseFundingExchange(exchangeElement.GetString());
+            }
+
+            string securityFilter = null;
+
+            if (parameters.ValueKind == JsonValueKind.Object
+                && parameters.TryGetProperty("security_name", out JsonElement securityElement)
+                && securityElement.ValueKind == JsonValueKind.String)
+            {
+                securityFilter = FundingSecurityResolver.NormalizeSecurityName(securityElement.GetString());
+            }
+
+            string botFilter = null;
+
+            if (parameters.ValueKind == JsonValueKind.Object
+                && parameters.TryGetProperty("bot_name", out JsonElement botElement)
+                && botElement.ValueKind == JsonValueKind.String)
+            {
+                botFilter = botElement.GetString();
+            }
+
+            int limit = 100;
+
+            if (parameters.ValueKind == JsonValueKind.Object
+                && parameters.TryGetProperty("limit", out JsonElement limitElement)
+                && limitElement.ValueKind == JsonValueKind.Number
+                && limitElement.TryGetInt32(out int limitValue))
+            {
+                limit = limitValue;
+            }
+
+            if (limit < 1)
+            {
+                limit = 100;
+            }
+
+            if (limit > 1000)
+            {
+                limit = 1000;
+            }
+
+            int offset = 0;
+
+            if (parameters.ValueKind == JsonValueKind.Object
+                && parameters.TryGetProperty("offset", out JsonElement offsetElement)
+                && offsetElement.ValueKind == JsonValueKind.Number
+                && offsetElement.TryGetInt32(out int offsetValue))
+            {
+                offset = offsetValue;
+            }
+
+            if (offset < 0)
+            {
+                offset = 0;
+            }
+
+            List<FundingAccrualRecord> filtered = new List<FundingAccrualRecord>();
+
+            for (int i = all.Count - 1; i >= 0; i--)
+            {
+                FundingAccrualRecord record = all[i];
+
+                if (exchangeFilter != FundingExchange.None && record.Exchange != exchangeFilter)
+                {
+                    continue;
+                }
+
+                if (string.IsNullOrEmpty(securityFilter) == false && record.SecurityName != securityFilter)
+                {
+                    continue;
+                }
+
+                if (string.IsNullOrEmpty(botFilter) == false && record.BotName != botFilter)
+                {
+                    continue;
+                }
+
+                filtered.Add(record);
+            }
+
+            decimal sum = 0;
+
+            for (int i = 0; i < filtered.Count; i++)
+            {
+                sum += filtered[i].Amount;
+            }
+
+            List<object> page = new List<object>();
+            int end = Math.Min(offset + limit, filtered.Count);
+
+            for (int i = offset; i < end; i++)
+            {
+                page.Add(ToFundingRecordDto(filtered[i]));
+            }
+
+            return new
+            {
+                filtered_count = filtered.Count,
+                filtered_sum = sum,
+                currency = filtered.Count > 0 ? filtered[0].Currency : string.Empty,
+                offset = offset,
+                limit = limit,
+                total_pages = filtered.Count == 0 ? 1 : (filtered.Count + limit - 1) / limit,
+                records = page
+            };
+        }
+
+        private static object ToFundingRecordDto(FundingAccrualRecord record)
+        {
+            return new
+            {
+                sequence = record.Sequence,
+                event_time = record.EventTime.ToString("O"),
+                exchange = FundingExchangeName(record.Exchange),
+                security_name = record.SecurityName,
+                bot_name = record.BotName,
+                direction = record.Direction.ToString(),
+                volume = record.Volume,
+                price = record.Price,
+                rate = record.Rate,
+                swap_rate = record.SwapRate,
+                amount = record.Amount,
+                currency = record.Currency
+            };
+        }
+
+        private static string ValidateFundingTimeZone(string timeZoneId)
+        {
+            if (timeZoneId == FundingTimeZoneHelper.MskTimeZoneId || timeZoneId == FundingTimeZoneHelper.UtcTimeZoneId)
+            {
+                return timeZoneId;
+            }
+
+            throw new ArgumentException($"Unknown time_zone '{timeZoneId}'. Expected: Russian Standard Time, UTC");
+        }
+
+        private static string FundingExchangeName(FundingExchange exchange)
+        {
+            if (exchange == FundingExchange.Moex)
+            {
+                return "MOEX";
+            }
+
+            if (exchange == FundingExchange.Bybit)
+            {
+                return "Bybit";
+            }
+
+            if (exchange == FundingExchange.Binance)
+            {
+                return "Binance";
+            }
+
+            return "None";
+        }
+
+        private static FundingExchange ParseFundingExchange(string value)
+        {
+            if (string.Equals(value, "MOEX", StringComparison.OrdinalIgnoreCase))
+            {
+                return FundingExchange.Moex;
+            }
+
+            if (string.Equals(value, "Bybit", StringComparison.OrdinalIgnoreCase))
+            {
+                return FundingExchange.Bybit;
+            }
+
+            if (string.Equals(value, "Binance", StringComparison.OrdinalIgnoreCase))
+            {
+                return FundingExchange.Binance;
+            }
+
+            return FundingExchange.None;
+        }
+
+        #endregion
+
         #region Report
 
         private object GetReport()
@@ -1435,6 +1746,30 @@ namespace OsEngine.MCP.Modules
                         bot_name = charge.BotName,
                         amount = charge.Sum,
                         comment = charge.Comment
+                    });
+                }
+            }
+
+            List<FundingAccrualRecord> fundingRecords = server.GetFundingRecordsSnapshot();
+
+            if (fundingRecords != null)
+            {
+                for (int i = 0; i < fundingRecords.Count; i++)
+                {
+                    FundingAccrualRecord record = fundingRecords[i];
+                    result.Add(new
+                    {
+                        type = "funding",
+                        time = record.EventTime.ToString("O"),
+                        bot_name = record.BotName,
+                        security_name = record.SecurityName,
+                        exchange = FundingExchangeName(record.Exchange),
+                        direction = record.Direction.ToString(),
+                        volume = record.Volume,
+                        price = record.Price,
+                        rate = record.Rate,
+                        amount = record.Amount,
+                        currency = record.Currency
                     });
                 }
             }

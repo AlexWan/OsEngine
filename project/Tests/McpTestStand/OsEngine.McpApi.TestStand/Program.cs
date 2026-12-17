@@ -3,13 +3,10 @@
  * Ваши права на использование кода регулируются данной лицензией http://o-s-a.net/doc/license_simple.pdf
 */
 
-using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading;
 using Microsoft.Win32.SafeHandles;
 using OsEngine.McpApi.TestStand.Tests;
 
@@ -560,6 +557,16 @@ namespace OsEngine.McpApi.TestStand
                 // Запускает OsEngine перед собой: да, в режиме "-testerlight".
                 // Останавливает OsEngine после себя: да.
                 RunModule(context, 24, "ConfigTabPair", "-testerlight", () => new ConfigTabPairTests(context).RunAll());
+
+                // Модуль: WikiFunding
+                // MCP API: wiki_funding_get_database_status, wiki_funding_get_history,
+                //          wiki_funding_get_available_instruments, wiki_funding_download_start,
+                //          wiki_funding_download_status, wiki_funding_download_cancel.
+                // Контракт инструментов, структура статуса базы, история, список перпов,
+                // валидация параметров и live-скачивание MOEX (Range) с бэкапом/восстановлением JSON.
+                // Запускает OsEngine перед собой: да, без аргументов.
+                // Останавливает OsEngine после себя: да.
+                RunModule(context, 25, "WikiFunding", string.Empty, () => new WikiFundingTests(context).RunAll());
 
                 if (_moduleFilter.Length > 0 && _matchedModules == 0)
                 {

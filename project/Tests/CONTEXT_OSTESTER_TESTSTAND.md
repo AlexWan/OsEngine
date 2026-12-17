@@ -153,13 +153,24 @@
 - **4.9.6.** A-7 ловушка пустого потока: фикстура `events_is_on=false` даёт тройку нулей
   (свечи/события/журнал) при `trades=0` — маркер `EMPTY-STREAM-TRAP` (`NegativeD4`).
 
+### 4.10. Фандинг (Funding)
+
+На временных сетах `McpFunding{Moex|Binance|Bybit}` (перпы, Min30, ноябрь 2026), робот `SmaTrendSample`.
+Проверяет, что тестер применяет фандинг из локальной базы `Wiki/Funding`.
+
+- **4.10.1.** Round-trip настроек `tester_funding_get_config`/`set_config` (флаги трёх бирж + таймзоны `UTC`/`Russian Standard Time`) с восстановлением исходных значений.
+- **4.10.2.** Невалидная таймзона отклоняется ошибкой.
+- **4.10.3.** E2E начисление по трём биржам: скачать фандинг (`wiki_funding_download_start` Range) и свечи перпа через OsData, включить фандинг биржи, прогнать тестер, проверить `tester_funding_get_records` и `type: "funding"` в `cash_flows` (суммы и время сходятся с settled-событиями базы), вернуть настройки.
+
+Факт (16.12.2026): начисления подтверждены на всех трёх биржах, но за два прогона из-за гео-блокировок — без VPN MOEX+Bybit PASS (Binance FAIL: архив `BinanceData` недоступен), с VPN Binance+Bybit PASS (MOEX FAIL: ISS режется). Логика начисления проверена на всех трёх биржах.
+
 ## 5. Как запускать
 
 ```bash
 dotnet run -- [--module/-m NAME] [--set TesterSBER] [--port 6500] [--api-key KEY] [--timeout 60] [--no-wait] [--transport v1|v2]
 ```
 
-- `--module/-m` — фильтр модулей (имя или номер, через запятую). Без флага — все 9 модулей разом.
+- `--module/-m` — фильтр модулей (имя или номер, через запятую). Без флага — все 10 модулей разом.
 - `--set` — имя сета данных (по умолчанию `TesterSBER`).
 - `--port` / `--api-key` — MCP OsEngine (по умолчанию `6500` / `osengine-mcp-default-key`).
 - `--timeout` — таймаут ожидания MCP после запуска OsEngine (сек).
