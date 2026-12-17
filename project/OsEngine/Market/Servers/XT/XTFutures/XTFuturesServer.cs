@@ -1581,64 +1581,104 @@ namespace OsEngine.Market.Servers.XT.XTFutures
 
                         FIFOListWebSocketPrivateMessage.TryDequeue(out string message);
 
-                        if (message == null)
-                        {
-                            continue;
-                        }
-
-                        if (message.Equals("pong"))
-                        {
-                            continue;
-                        }
-
-                        XTFuturesResponseWebSocket<object> action = JsonConvert.DeserializeAnonymousType(message, new XTFuturesResponseWebSocket<object>());
-
-                        if (action == null)
-                        {
-                            continue;
-                        }
-
-                        string ackLine = BuildPrivateAckLogLine(action, out bool isAckError);
-                        if (ackLine != null)
-                        {
-                            SendLogMessage(ackLine, isAckError ? LogMessageType.Error : LogMessageType.System);
-                            continue;
-                        }
-
-                        if (action.topic == null)
-                        {
-                            continue;
-                        }
-
-                        if (action.topic.Equals("order"))
-                        {
-                            UpdateOrder(message);
-                            continue;
-                        }
-
-                        if (action.topic.Equals("balance"))
-                        {
-                            UpdatePortfolio(message);
-                            continue;
-                        }
-
-                        if (action.topic.Equals("trade"))
-                        {
-                            UpdateMyTrade(message);
-                            continue;
-                        }
-
-                        if (action.topic.Equals("position"))
-                        {
-                            UpdatePosition(message);
-                            continue;
-                        }
+                        ProcessPrivateMessage(message);
                     }
                     catch (Exception exception)
                     {
                         Thread.Sleep(2000);
                         SendLogMessage("PrivateMessageReader error: " + exception.ToString(), LogMessageType.Error);
                     }
+                }
+            }
+
+            private void ProcessPrivateMessage(string message)
+            {
+                if (message == null)
+                {
+                    return;
+                }
+
+                if (message.Equals("pong"))
+                {
+                    return;
+                }
+
+                XTFuturesResponseWebSocket<object> action = JsonConvert.DeserializeAnonymousType(message, new XTFuturesResponseWebSocket<object>());
+
+                if (action == null)
+                {
+                    return;
+                }
+
+                string ackLine = BuildPrivateAckLogLine(action, out bool isAckError);
+                if (ackLine != null)
+                {
+                    SendLogMessage(ackLine, isAckError ? LogMessageType.Error : LogMessageType.System);
+                    return;
+                }
+
+                if (action.topic == null)
+                {
+                    SendLogMessage("XTFutures private frame without topic: " + MaskListenKey(message), LogMessageType.System);
+                    return;
+                }
+
+                if (action.topic.Equals("order"))
+                {
+                    UpdateOrder(message);
+                    return;
+                }
+
+                if (action.topic.Equals("balance"))
+                {
+                    UpdatePortfolio(message);
+                    return;
+                }
+
+                if (action.topic.Equals("trade"))
+                {
+                    UpdateMyTrade(message);
+                    return;
+                }
+
+                if (action.topic.Equals("position"))
+                {
+                    UpdatePosition(message);
+                    return;
+                }
+
+                if (action.topic.Equals("notify"))
+                {
+                    ProcessNotify(message);
+                    return;
+                }
+
+                // Unknown topics must reach the journal: a silent drop hides upstream protocol changes.
+                SendLogMessage("XTFutures private unmatched topic: " + action.topic + ", raw: " + MaskListenKey(message), LogMessageType.System);
+            }
+
+            private void ProcessNotify(string message)
+            {
+                try
+                {
+                    XTFuturesResponseWebSocket<XTFuturesNotifyData> response =
+                        JsonConvert.DeserializeObject<XTFuturesResponseWebSocket<XTFuturesNotifyData>>(message);
+
+                    if (response == null || response.data == null)
+                    {
+                        return;
+                    }
+
+                    XTFuturesNotifyData notify = response.data;
+
+                    // Risk notifications belong in push routing and the error ring; Warning level reaches neither.
+                    SendLogMessage("XTFutures notify " + notify.notifyType + " symbol=" + notify.symbol
+                        + " side=" + notify.positionSide + " type=" + notify.positionType + " size=" + notify.positionSize,
+                        LogMessageType.Error);
+                }
+                catch (Exception error)
+                {
+                    SendLogMessage("ProcessNotify error: " + error.ToString(), LogMessageType.Error);
                 }
             }
 
