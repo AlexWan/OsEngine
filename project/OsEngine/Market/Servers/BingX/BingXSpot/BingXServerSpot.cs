@@ -715,11 +715,28 @@ namespace OsEngine.Market.Servers.BinGxSpot
 
         private bool CheckTime(DateTime startTime, DateTime endTime, DateTime actualTime)
         {
-            if (startTime >= endTime ||
-                startTime >= DateTime.UtcNow ||
-                actualTime > endTime ||
-                actualTime > DateTime.UtcNow)
+            // Only the first matching branch logs, so a rejected request yields one Error line.
+            if (startTime >= endTime)
             {
+                SendLogMessage($"GetCandleHistory rejected locally: start time must be before end time. start={startTime:O}, end={endTime:O}, actual={actualTime:O}", LogMessageType.Error);
+                return false;
+            }
+
+            if (startTime >= DateTime.UtcNow)
+            {
+                SendLogMessage($"GetCandleHistory rejected locally: start time is in the future. start={startTime:O}, end={endTime:O}, actual={actualTime:O}", LogMessageType.Error);
+                return false;
+            }
+
+            if (actualTime > endTime)
+            {
+                SendLogMessage($"GetCandleHistory rejected locally: actual time is after end time. start={startTime:O}, end={endTime:O}, actual={actualTime:O}", LogMessageType.Error);
+                return false;
+            }
+
+            if (actualTime > DateTime.UtcNow)
+            {
+                SendLogMessage($"GetCandleHistory rejected locally: actual time is in the future. start={startTime:O}, end={endTime:O}, actual={actualTime:O}", LogMessageType.Error);
                 return false;
             }
 
