@@ -5110,6 +5110,9 @@ namespace OsEngine.Market.Servers.Tester
                 TimeMax = DateTime.MinValue;
             }
 
+            // Loaders stamp the period with archive bounds; the settings file keeps the user window
+            LoadSecurityTestSettings();
+
             NormalizeTestPeriod();
 
             LoadSetSecuritiesTimeFrameSettings();
