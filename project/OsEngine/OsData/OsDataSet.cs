@@ -590,6 +590,33 @@ namespace OsEngine.OsData
             return true;
         }
 
+        public bool HasSecuritiesWithLoaders()
+        {
+            if (SecuritiesLoad == null ||
+                SecuritiesLoad.Count == 0)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < SecuritiesLoad.Count; i++)
+            {
+                SecurityToLoad security = SecuritiesLoad[i];
+
+                if (security == null ||
+                    security.SecLoaders == null)
+                {
+                    continue;
+                }
+
+                if (security.SecLoaders.Count > 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>
         /// Aggregated loading status of the whole set.
         /// If any loader is still loading, the set is Loading.
