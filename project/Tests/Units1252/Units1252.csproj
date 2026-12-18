@@ -1,9 +1,8 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <!-- bug-1252 TZ unit harness. Tests written from the approved TZ, before the fix code.
        RED base: cb6bd7232. Outside OsEngine.sln; never in PR.
-       EngineBin points at the engine build of the branch under test.
-       RED default: wt-bug-1252-red (detached cb6bd7232).
-       GREEN (fix phase): -p:EngineBin=..\..\Worktrees\wt-bug-1252-fix\project\OsEngine\bin\Debug -->
+       The engine is referenced as a project of this worktree (3 levels up), so
+       RED/GREEN is decided by the worktree checkout, same as the bug-1251 harness. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -13,9 +12,8 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>Units1252</AssemblyName>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <EngineBin>$(MSBuildThisFileDirectory)..\..\Worktrees\wt-bug-1252-red\project\OsEngine\bin\Debug</EngineBin>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="OsEngine"><HintPath>$(EngineBin)\OsEngine.dll</HintPath></Reference>
+    <ProjectReference Include="..\..\OsEngine\OsEngine.csproj" />
   </ItemGroup>
 </Project>
