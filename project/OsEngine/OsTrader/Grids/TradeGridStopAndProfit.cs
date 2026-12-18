@@ -210,6 +210,12 @@ namespace OsEngine.OsTrader.Grids
                     continue;
                 }
 
+                // Re-pricing a live order leaves the stale order standing until the layer runs again.
+                if (pos.CloseActive == true)
+                {
+                    grid.MarkProfitLimitRetryPending();
+                }
+
                 pos.ProfitOrderPrice = profitPrice;
             }
         }

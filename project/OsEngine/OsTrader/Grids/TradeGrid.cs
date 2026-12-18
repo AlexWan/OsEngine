@@ -1482,9 +1482,15 @@ namespace OsEngine.OsTrader.Grids
 
         private void CheckStopTradingAfterProfit()
         {
-            if (CanSkipStopAndProfitCycle())
+            // Own token: a UI reader clears the shared dirty flag early and can hide the CloseForced switch.
+            long epochAtEntry = CaptureGridEpoch();
+
+            lock (_middleEntryLock)
             {
-                return;
+                if (_stopCheckProcessedEpoch == epochAtEntry)
+                {
+                    return;
+                }
             }
 
             List<TradeGridLine> linesOpenPoses = GetLinesWithOpenPosition();
@@ -1504,6 +1510,11 @@ namespace OsEngine.OsTrader.Grids
 
                     SendNewLogMessage(message, LogMessageType.Signal);
                 }
+            }
+
+            lock (_middleEntryLock)
+            {
+                _stopCheckProcessedEpoch = epochAtEntry;
             }
         }
 
@@ -2840,6 +2851,8 @@ namespace OsEngine.OsTrader.Grids
 
         private long _spProcessedEpoch;
 
+        private long _stopCheckProcessedEpoch;
+
         private bool _profitLimitPendingRetry;
 
         internal void InvalidateGridState()
@@ -2865,6 +2878,11 @@ namespace OsEngine.OsTrader.Grids
             {
                 _spProcessedEpoch = epoch;
             }
+        }
+
+        internal void MarkProfitLimitRetryPending()
+        {
+            _profitLimitPendingRetry = true;
         }
 
         internal bool CanSkipStopAndProfitCycle()
@@ -2951,7 +2969,7 @@ namespace OsEngine.OsTrader.Grids
                     decimal result = CalculateMiddleEntryPrice();
 
                     _middleEntryPriceCache = result;
-                    _middleEntryPriceDirty = false;
+                    _middleEntryPriceDirty = epochAtStart != _gridEpoch;
                     _middleEntryEpoch = epochAtStart;
 
                     return result;
