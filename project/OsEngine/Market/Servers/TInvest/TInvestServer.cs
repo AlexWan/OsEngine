@@ -62,7 +62,7 @@ namespace OsEngine.Market.Servers.TInvest
             ServerParameterBool filterOutDealerData = CreateParameterBoolean(OsLocalization.Market.FilterOutDealerData, true);
             filterOutDealerData.Comment = OsLocalization.Market.FilterOutDealerDataDescription;
 
-            ServerParameterBool ignoreMorningAuction = CreateParameterBoolean(OsLocalization.Market.IgnoreMorningAuctionTrades, true);
+            ServerParameterBool ignoreMorningAuction = CreateParameterBoolean(OsLocalization.Market.IgnoreMorningAuctionTrades, false);
             ignoreMorningAuction.Comment = OsLocalization.Market.IgnoreMorningAuctionTradesDescription;
 
             ServerParameterBool fullLog = CreateParameterBoolean(OsLocalization.Market.FullLogConnector, false);
@@ -814,7 +814,7 @@ namespace OsEngine.Market.Servers.TInvest
         private bool _useOther = false;
 
         private bool _filterOutDealerData; // отфильтровать данные дилера (внутренняя ликвидность Т-Инвест, торги выходного дня)
-        private bool _ignoreMorningAuctionTrades; // ignore trades before 7:00 MSK for stocks and before 9:00 for futures
+        private bool _ignoreMorningAuctionTrades; // when the parameter is enabled, discards live trades before 7:00 MSK for all security types
         private bool _fullLog; // полное логирование ордеров и трейдов
         private string _accessToken;
 
