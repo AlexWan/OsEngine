@@ -489,6 +489,82 @@ namespace OsEngine.Market
         }
 
         /// <summary>
+        /// Серверные типы, добавляемые в список источников OsData помимо пермишенов.
+        /// </summary>
+        private static readonly HashSet<ServerType> OsDataForcedIncluded = new HashSet<ServerType>()
+        {
+            // MoexFixFastSpot: легаси-строка прежнего ручного списка. Пермишены все false,
+            // GetCandleDataToSecurity возвращает null (MoexFixFastSpotServer.cs:377), набор
+            // отсекается TF-гейтом CreateSet. Путь удаления — мерж BUG-1247
+            // (PR-стек 1239 -> 1246 -> 1245 + rebase), снятие inclusion вместе с ним.
+            ServerType.MoexFixFastSpot
+        };
+
+        // BingXSpot не исключён: его истинные data-feed пермишены включают тип в список.
+        // Это продуктовая дельта против прежнего ручного списка, совпадает с pending
+        // PR 2645 (BUG-1239); тот PR поглощается этой веткой (supersedes при rebase).
+        /// <summary>
+        /// Серверные типы с истинными data-feed пермишенами, подавляемые в списке OsData
+        /// до отдельной верификации поведения.
+        /// </summary>
+        private static readonly HashSet<ServerType> OsDataForcedExcluded = new HashSet<ServerType>()
+        {
+            // HTXSpot, MexcSpot: пермишены истинны, OsData-поведение коннекторов
+            // не верифицировано. Снятие — только после отдельной верификации.
+            ServerType.HTXSpot,
+            ServerType.MexcSpot
+        };
+
+        /// <summary>
+        /// Есть ли у пермишенов хотя бы один флаг загрузки дата-фида. Явный OR по всем
+        /// 20 флагам IServerPermission, включая DIM DataFeedTfMarketDepthHistoryCanLoad.
+        /// </summary>
+        private static bool AnyDataFeedPermissionCanLoad(IServerPermission permission)
+        {
+            return permission.DataFeedTf1SecondCanLoad
+                || permission.DataFeedTf2SecondCanLoad
+                || permission.DataFeedTf5SecondCanLoad
+                || permission.DataFeedTf10SecondCanLoad
+                || permission.DataFeedTf15SecondCanLoad
+                || permission.DataFeedTf20SecondCanLoad
+                || permission.DataFeedTf30SecondCanLoad
+                || permission.DataFeedTf1MinuteCanLoad
+                || permission.DataFeedTf2MinuteCanLoad
+                || permission.DataFeedTf5MinuteCanLoad
+                || permission.DataFeedTf10MinuteCanLoad
+                || permission.DataFeedTf15MinuteCanLoad
+                || permission.DataFeedTf30MinuteCanLoad
+                || permission.DataFeedTf1HourCanLoad
+                || permission.DataFeedTf2HourCanLoad
+                || permission.DataFeedTf4HourCanLoad
+                || permission.DataFeedTfDayCanLoad
+                || permission.DataFeedTfTickCanLoad
+                || permission.DataFeedTfMarketDepthCanLoad
+                || permission.DataFeedTfMarketDepthHistoryCanLoad;
+        }
+
+        /// <summary>
+        /// Поддерживает ли серверный тип OsData: выводится из data-feed пермишенов
+        /// с явными исключениями OsDataForcedIncluded / OsDataForcedExcluded.
+        /// </summary>
+        public static bool IsServerTypeSupportedByOsData(ServerType type)
+        {
+            if (OsDataForcedExcluded.Contains(type))
+            {
+                return false;
+            }
+
+            if (OsDataForcedIncluded.Contains(type))
+            {
+                return true;
+            }
+
+            IServerPermission permission = GetServerPermission(type);
+
+            return permission != null && AnyDataFeedPermissionCanLoad(permission);
+        }
+
+        /// <summary>
         /// get data server types
         /// </summary>
         public static List<ServerType> ServersTypesToOsData
@@ -497,40 +573,13 @@ namespace OsEngine.Market
             {
                 List<ServerType> serverTypes = new List<ServerType>();
 
-                serverTypes.Add(ServerType.TInvest);
-                serverTypes.Add(ServerType.XTSpot);
-                serverTypes.Add(ServerType.XTFutures);
-                serverTypes.Add(ServerType.Deribit);
-                serverTypes.Add(ServerType.KuCoinSpot);
-                serverTypes.Add(ServerType.Alor);
-                serverTypes.Add(ServerType.Finam);
-                serverTypes.Add(ServerType.FinamGrpc);
-                serverTypes.Add(ServerType.MoexDataServer);
-                serverTypes.Add(ServerType.MfdWeb);
-                serverTypes.Add(ServerType.MoexAlgopack);
-                serverTypes.Add(ServerType.MoexFixFastSpot);
-                serverTypes.Add(ServerType.Binance);
-                serverTypes.Add(ServerType.BinanceFutures);
-                serverTypes.Add(ServerType.BingXFutures);
-                serverTypes.Add(ServerType.BitfinexSpot);
-                serverTypes.Add(ServerType.BitfinexFutures);
-                serverTypes.Add(ServerType.HTXFutures);
-                serverTypes.Add(ServerType.HTXSwap);
-                serverTypes.Add(ServerType.Bybit);
-                serverTypes.Add(ServerType.Woo);
-                serverTypes.Add(ServerType.TraderNet);
-                serverTypes.Add(ServerType.KiteConnect);
-                serverTypes.Add(ServerType.YahooFinance);
-                serverTypes.Add(ServerType.Polygon);
-                serverTypes.Add(ServerType.BinanceData);
-                serverTypes.Add(ServerType.OKXData);
-                serverTypes.Add(ServerType.BybitData);
-                serverTypes.Add(ServerType.GateIoData);
-                serverTypes.Add(ServerType.MetaTrader5);
-                serverTypes.Add(ServerType.QscalpMarketDepth);
-                serverTypes.Add(ServerType.TDataHistory);
-                serverTypes.Add(ServerType.TwelveData);
-                serverTypes.Add(ServerType.BCS);
+                foreach (ServerType type in Enum.GetValues(typeof(ServerType)))
+                {
+                    if (IsServerTypeSupportedByOsData(type))
+                    {
+                        serverTypes.Add(type);
+                    }
+                }
 
                 return serverTypes;
             }
