@@ -197,7 +197,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "tester_get_securities",
-                    Description = "Get securities loaded in the tester server",
+                    Description = "Get securities loaded in the tester server with their specification (lot, price_step, price_step_cost, volume_step, min_trade_amount, decimals, security_type, margins, spec_is_complete)",
                     InputSchema = new { type = "object", properties = new { }, required = new string[0] }
                 },
                 new McpTool
@@ -477,7 +477,18 @@ namespace OsEngine.MCP.Modules
                     securities.Add(new
                     {
                         name = security.Name,
-                        class_name = security.NameClass
+                        class_name = security.NameClass,
+                        lot = security.Lot,
+                        price_step = security.PriceStep,
+                        price_step_cost = security.PriceStepCost,
+                        volume_step = security.VolumeStep,
+                        min_trade_amount = security.MinTradeAmount,
+                        decimals = security.Decimals,
+                        decimals_volume = security.DecimalsVolume,
+                        security_type = security.SecurityType.ToString(),
+                        margin_buy = security.MarginBuy,
+                        margin_sell = security.MarginSell,
+                        spec_is_complete = server.HasCompleteSecuritySpecSettings(security.Name)
                     });
                 }
             }

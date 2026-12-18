@@ -4460,9 +4460,29 @@ namespace OsEngine.Market.Servers.Tester
 
         private List<Security> _securities;
 
+        private readonly HashSet<string> _securitiesWithCompleteSpecSettings = new HashSet<string>(StringComparer.Ordinal);
+
         public List<Security> Securities
         {
             get { return _securities; }
+        }
+
+        /// <summary>
+        /// True when the active set's SecuritiesSettings.txt provided a non-zero
+        /// Lot, PriceStep and PriceStepCost for this security. When false, the
+        /// loader may have inferred PriceStep/PriceStepCost from the data files.
+        /// </summary>
+        public bool HasCompleteSecuritySpecSettings(string securityName)
+        {
+            if (string.IsNullOrEmpty(securityName))
+            {
+                return false;
+            }
+
+            lock (_securitiesWithCompleteSpecSettings)
+            {
+                return _securitiesWithCompleteSpecSettings.Contains(securityName);
+            }
         }
 
         public Security GetSecurityForName(string name, string secClass)
@@ -4534,6 +4554,11 @@ namespace OsEngine.Market.Servers.Tester
 
         private void SetToSecuritiesDopSettings()
         {
+            lock (_securitiesWithCompleteSpecSettings)
+            {
+                _securitiesWithCompleteSpecSettings.Clear();
+            }
+
             string pathToSecuritySettings = GetSecuritiesSettingsPath();
             List<string[]> array = LoadSecurityDopSettings(pathToSecuritySettings);
 
@@ -4624,6 +4649,14 @@ namespace OsEngine.Market.Servers.Tester
                         if (volumeStep != 0)
                         {
                             secu.VolumeStep = volumeStep;
+                        }
+
+                        if (lot != 0 && priceStepCost != 0 && priceStep != 0)
+                        {
+                            lock (_securitiesWithCompleteSpecSettings)
+                            {
+                                _securitiesWithCompleteSpecSettings.Add(secu.Name);
+                            }
                         }
                     }
                 }
