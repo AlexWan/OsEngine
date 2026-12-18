@@ -221,7 +221,7 @@ namespace OsEngine.Logging
         }
 
         /// <summary>
-        /// Allowed use: startup-phase network suppression in this pre-MW guard.
+        /// Allowed use: network suppression in the pre-MW guard and the post-MW unobserved task handler.
         /// True only when every exception-tree leaf is SocketException or HttpRequestException, or a wrapper with a single network inner.
         /// </summary>
         internal static bool IsNetworkUnobserved(Exception error)
