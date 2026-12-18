@@ -582,6 +582,12 @@ namespace OsEngine.MCP.Modules
                 }
             }
 
+            // StartTesting publishes Play without taking the locker: re-check right before the date writes
+            if (parameters.TryGetProperty("date_from", out _) || parameters.TryGetProperty("date_to", out _))
+            {
+                EnsureNoSourceReconfigurationWhileRunning(parameters, server);
+            }
+
             bool datesChanged = false;
 
             DateTime requestedStart = DateTime.MinValue;
@@ -629,7 +635,9 @@ namespace OsEngine.MCP.Modules
             if (!parameters.TryGetProperty("source_type", out _)
                 && !parameters.TryGetProperty("set_name", out _)
                 && !parameters.TryGetProperty("folder_path", out _)
-                && !parameters.TryGetProperty("type_tester_data", out _))
+                && !parameters.TryGetProperty("type_tester_data", out _)
+                && !parameters.TryGetProperty("date_from", out _)
+                && !parameters.TryGetProperty("date_to", out _))
             {
                 return;
             }
