@@ -318,6 +318,9 @@ namespace OsEngine.OsTrader.Grids
             {
                 string[] linesInStr = str.Split('^');
 
+                // Parse into a local list first: a mid-parse failure must leave live lines untouched.
+                List<TradeGridLine> loaded = new List<TradeGridLine>();
+
                 for(int i = 0;i < linesInStr.Length;i++)
                 {
                     string line = linesInStr[i];
@@ -329,8 +332,11 @@ namespace OsEngine.OsTrader.Grids
 
                     TradeGridLine newLine = new TradeGridLine();
                     newLine.SetFromStr(line);
-                    Lines.Add(newLine);
+                    loaded.Add(newLine);
                 }
+
+                Lines.Clear();
+                Lines.AddRange(loaded);
             }
             catch (Exception e)
             {
