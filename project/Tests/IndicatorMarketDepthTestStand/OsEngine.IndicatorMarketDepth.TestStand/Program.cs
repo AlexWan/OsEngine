@@ -451,6 +451,9 @@ namespace OsEngine.IndicatorMarketDepth.TestStand
                         }
                         options.Params = args[++i];
                         break;
+                    default:
+                        Console.WriteLine($"Argument error: unknown option {arg}.");
+                        return null;
                 }
             }
 
