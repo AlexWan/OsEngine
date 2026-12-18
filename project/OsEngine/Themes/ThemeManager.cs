@@ -425,26 +425,31 @@ namespace OsEngine.Themes
 
         /// <summary>
         /// тень свечей на чарте (0 — выключена)
+        /// Отключена глобально: тень Column-серий ведёт к AccessViolation
+        /// в ChartGraphics.FillRectangleShadowAbs при перерисовке.
         /// </summary>
         public static int GetChartCandleShadow()
         {
-            return (int)GetDouble("ChartCandleShadowSize");
+            return 0;
         }
 
         /// <summary>
         /// тень линий индикаторов на чарте (0 — выключена)
+        /// Отключена глобально по той же причине, что и тень серий.
         /// </summary>
         public static int GetChartIndicatorShadow()
         {
-            return (int)GetDouble("ChartIndicatorShadowSize");
+            return 0;
         }
 
         /// <summary>
         /// тень прочих серий на чартах (0 — выключена)
+        /// Отключена глобально: тень Column-серий ведёт к AccessViolation
+        /// в ChartGraphics.FillRectangleShadowAbs при перерисовке.
         /// </summary>
         public static int GetChartSeriesShadow()
         {
-            return (int)GetDouble("ChartSeriesShadowSize");
+            return 0;
         }
 
         /// <summary>
