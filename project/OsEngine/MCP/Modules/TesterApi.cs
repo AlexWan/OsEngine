@@ -203,7 +203,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "tester_data_set_config",
-                    Description = "Set tester data configuration",
+                    Description = "Set tester data configuration. Not while testing is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -531,8 +531,13 @@ namespace OsEngine.MCP.Modules
 
             McpConfigPayloadValidator.Validate(parameters, "tester_data_set_config", SendLog);
 
+            EnsureNoSourceReconfigurationWhileRunning(parameters, server);
+
             lock (server.SourceConfigurationLocker)
             {
+                // A run can start between the entry gate and the locker: re-check before opening the reload window.
+                EnsureNoSourceReconfigurationWhileRunning(parameters, server);
+
                 server.BeginSourceConfiguration();
 
                 try
@@ -610,6 +615,24 @@ namespace OsEngine.MCP.Modules
             }
 
             return GetDataConfig();
+        }
+
+        private static void EnsureNoSourceReconfigurationWhileRunning(JsonElement parameters, TesterServer server)
+        {
+            // Each gated field ends in the deferred reload that kills a running test (TypeTesterData too).
+            if (!parameters.TryGetProperty("source_type", out _)
+                && !parameters.TryGetProperty("set_name", out _)
+                && !parameters.TryGetProperty("folder_path", out _)
+                && !parameters.TryGetProperty("type_tester_data", out _))
+            {
+                return;
+            }
+
+            if (server.TesterRegime == TesterRegime.Play || server.TesterRegime == TesterRegime.PlusOne)
+            {
+                throw new InvalidOperationException(
+                    "Testing is running. Stop the testing before data source reconfiguration");
+            }
         }
 
         private string GetSetDisplayName(string activeSet)
