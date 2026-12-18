@@ -101,7 +101,7 @@ namespace OsEngine.Market.Servers.YahooFinance
 
         public bool DataFeedTf4HourCanLoad
         {
-            get { return false; }
+            get { return true; }
         }
 
         public bool DataFeedTfDayCanLoad
@@ -134,8 +134,8 @@ namespace OsEngine.Market.Servers.YahooFinance
                 TimeFrameSec20IsOn = false,
                 TimeFrameSec30IsOn = false,
                 TimeFrameMin1IsOn = true,
-                TimeFrameMin2IsOn = false,
-                TimeFrameMin3IsOn = true,
+                TimeFrameMin2IsOn = true,
+                TimeFrameMin3IsOn = false,
                 TimeFrameMin5IsOn = true,
                 TimeFrameMin10IsOn = false,
                 TimeFrameMin15IsOn = true,
@@ -143,7 +143,7 @@ namespace OsEngine.Market.Servers.YahooFinance
                 TimeFrameMin30IsOn = true,
                 TimeFrameMin45IsOn = false,
                 TimeFrameHour1IsOn = true,
-                TimeFrameHour2IsOn = true,
+                TimeFrameHour2IsOn = false,
                 TimeFrameHour4IsOn = true,
                 TimeFrameDayIsOn = true
             };
