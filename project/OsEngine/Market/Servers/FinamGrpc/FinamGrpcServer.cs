@@ -3394,6 +3394,21 @@ namespace OsEngine.Market.Servers.FinamGrpc
                         continue;
                     }
 
+                    if (lease.Kind == FinamStreamKind.LatestTrades)
+                    {
+                        // Тишина сделок — норма вне торговой сессии и на неликвидных бумагах.
+                        // Перезапускаем только когда рынок заведомо жив.
+                        if (IsMoscowTradingSession() == false)
+                        {
+                            continue;
+                        }
+
+                        if (MarketDataActiveRecently(now) == false)
+                        {
+                            continue;
+                        }
+                    }
+
                     idle.Add(lease);
                 }
             }
@@ -3428,6 +3443,45 @@ namespace OsEngine.Market.Servers.FinamGrpc
                 default:
                     return 0;
             }
+        }
+
+        // Время последней публичной рыночной активности (Quote/OrderBook/LatestTrades) в UTC-тиках.
+        // Обновляется из reader-потоков; читается супервизором. Interlocked — из-за конкурентных потоков.
+        private long _lastTradeOrMdUtcTicks;
+
+        private void TouchMarketDataActivity()
+        {
+            Interlocked.Exchange(ref _lastTradeOrMdUtcTicks, DateTime.UtcNow.Ticks);
+        }
+
+        private bool MarketDataActiveRecently(DateTime nowUtc)
+        {
+            long ticks = Interlocked.Read(ref _lastTradeOrMdUtcTicks);
+
+            if (ticks == 0)
+            {
+                return false;
+            }
+
+            DateTime lastActivityUtc = new DateTime(ticks, DateTimeKind.Utc);
+            return nowUtc - lastActivityUtc <= TimeSpan.FromMinutes(1);
+        }
+
+        private bool IsMoscowTradingSession()
+        {
+            DateTime moscow = MoscowNow();
+            TimeSpan timeOfDay = moscow.TimeOfDay;
+            bool isWeekend = moscow.DayOfWeek == System.DayOfWeek.Saturday
+                || moscow.DayOfWeek == System.DayOfWeek.Sunday;
+
+            if (isWeekend)
+            {
+                return timeOfDay >= new TimeSpan(9, 50, 0)
+                    && timeOfDay <= new TimeSpan(19, 0, 0);
+            }
+
+            return timeOfDay >= new TimeSpan(6, 50, 0)
+                && timeOfDay <= new TimeSpan(23, 50, 0);
         }
 
         // Defense in depth: a wedged reader never reaches the reader discriminator, so restart the stale JWT stream through the supervisor channel.
@@ -4103,6 +4157,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
                         }
 
                         lease.LastMessageUtc = DateTime.UtcNow;
+                        TouchMarketDataActivity();
                         SubscribeLatestTradesResponse response = call.ResponseStream.Current;
 
                         if (string.IsNullOrEmpty(response.Symbol) == false
@@ -4169,6 +4224,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
                         }
 
                         lease.LastMessageUtc = DateTime.UtcNow;
+                        TouchMarketDataActivity();
                         SubscribeOrderBookResponse response = call.ResponseStream.Current;
 
                         for (int i = 0; i < response.OrderBook.Count; i++)
@@ -4570,6 +4626,7 @@ namespace OsEngine.Market.Servers.FinamGrpc
                         }
 
                         lease.LastMessageUtc = DateTime.UtcNow;
+                        TouchMarketDataActivity();
 
                         if (established == false)
                         {
