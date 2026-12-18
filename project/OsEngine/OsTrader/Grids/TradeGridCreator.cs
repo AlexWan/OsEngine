@@ -314,6 +314,13 @@ namespace OsEngine.OsTrader.Grids
                 return;
             }
 
+            // A separator-only payload carries no lines and must not erase the live set.
+            if(str.Trim('^').Length == 0)
+            {
+                SendNewLogMessage("TradeGridCreator.LoadLines: payload contains no lines. Grid lines untouched.", LogMessageType.Error);
+                return;
+            }
+
             try
             {
                 string[] linesInStr = str.Split('^');
