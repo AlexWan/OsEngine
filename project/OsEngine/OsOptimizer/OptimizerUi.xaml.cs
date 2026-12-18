@@ -134,8 +134,8 @@ namespace OsEngine.OsOptimizer
             DatePickerStart.Language = XmlLanguage.GetLanguage(OsLocalization.CurLocalizationCode);
             DatePickerEnd.Language = XmlLanguage.GetLanguage(OsLocalization.CurLocalizationCode);
 
-            DatePickerStart.SelectedDate = _master.TimeStart;
-            DatePickerEnd.SelectedDate = _master.TimeEnd;
+            DatePickerStart.SelectedDate = PickableDate(_master.TimeStart);
+            DatePickerEnd.SelectedDate = PickableDate(_master.TimeEnd);
 
             TextBoxPercentFiltration.Text = _master.PercentOnFiltration.ToString();
 
@@ -765,6 +765,10 @@ namespace OsEngine.OsOptimizer
 
         private bool _datePickerSyncInProgress;
 
+        // A placeholder period has no displayable date, so the picker stays blank instead of showing 01.01.0001
+        private static DateTime? PickableDate(DateTime value)
+            => OptimizerMaster.IsPlaceholderPeriod(value) ? (DateTime?)null : value;
+
         private void _master_DateTimeStartEndChange()
         {
             if (!DatePickerStart.Dispatcher.CheckAccess())
@@ -777,8 +781,8 @@ namespace OsEngine.OsOptimizer
 
             try
             {
-                DatePickerStart.SelectedDate = _master.TimeStart;
-                DatePickerEnd.SelectedDate = _master.TimeEnd;
+                DatePickerStart.SelectedDate = PickableDate(_master.TimeStart);
+                DatePickerEnd.SelectedDate = PickableDate(_master.TimeEnd);
             }
             finally
             {

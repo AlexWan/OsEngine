@@ -179,8 +179,11 @@ namespace OsEngine.OsOptimizer
                         writer.WriteLine(_filterProfitFactorValue);
                         writer.WriteLine(_filterProfitFactorIsOn);
 
-                        writer.WriteLine(_timeStart.ToString(CultureInfo.InvariantCulture));
-                        writer.WriteLine(_timeEnd.ToString(CultureInfo.InvariantCulture));
+                        // Both unset sides persist as MinValue so every reader of this file treats the window as unset
+                        DateTime startToSave = IsPlaceholderPeriod(_timeStart) ? DateTime.MinValue : _timeStart;
+                        DateTime endToSave = IsPlaceholderPeriod(_timeEnd) ? DateTime.MinValue : _timeEnd;
+                        writer.WriteLine(startToSave.ToString(CultureInfo.InvariantCulture));
+                        writer.WriteLine(endToSave.ToString(CultureInfo.InvariantCulture));
                         writer.WriteLine(_percentOnFiltration);
 
                         writer.WriteLine(_filterDealsCountValue);
@@ -247,8 +250,11 @@ namespace OsEngine.OsOptimizer
                     _filterProfitFactorValue = reader.ReadLine().ToDecimal();
                     _filterProfitFactorIsOn = Convert.ToBoolean(reader.ReadLine());
 
-                    _timeStart = Convert.ToDateTime(reader.ReadLine(), CultureInfo.InvariantCulture);
-                    _timeEnd = Convert.ToDateTime(reader.ReadLine(), CultureInfo.InvariantCulture);
+                    DateTime loadedStart = Convert.ToDateTime(reader.ReadLine(), CultureInfo.InvariantCulture);
+                    DateTime loadedEnd = Convert.ToDateTime(reader.ReadLine(), CultureInfo.InvariantCulture);
+                    // Placeholder disk dates load as unset; a half-pair keeps its real side
+                    _timeStart = IsPlaceholderPeriod(loadedStart) ? DateTime.MinValue : loadedStart;
+                    _timeEnd = IsPlaceholderPeriod(loadedEnd) ? DateTime.MinValue : loadedEnd;
                     _percentOnFiltration = reader.ReadLine().ToDecimal();
 
                     _filterDealsCountValue = Convert.ToInt32(reader.ReadLine());
@@ -394,21 +400,34 @@ namespace OsEngine.OsOptimizer
             ApplyStorageTimeRange(Storage.TimeStart, Storage.TimeEnd);
         }
 
+        // Year sentinels mark "not set" in memory, on disk and in range events; trading dates can not have these years.
+        internal static bool IsPlaceholderPeriod(DateTime value)
+            => value.Year <= 1 || value.Year >= 9999;
+
         // Storage range reports data availability; a user-picked window must survive dataset reloads.
         private void ApplyStorageTimeRange(DateTime rangeStart, DateTime rangeEnd)
         {
+            // A placeholder range carries no availability bounds, so it can neither constrain nor replace a window
+            if (IsPlaceholderPeriod(rangeStart) || IsPlaceholderPeriod(rangeEnd))
+            {
+                return;
+            }
+
             DateTime oldStart = TimeStart;
             DateTime oldEnd = TimeEnd;
 
-            if (oldStart == DateTime.MinValue || oldEnd == DateTime.MinValue)
+            bool startUnset = oldStart == DateTime.MinValue;
+            bool endUnset = oldEnd == DateTime.MinValue;
+
+            if (startUnset && endUnset)
             {
                 TimeStart = rangeStart;
                 TimeEnd = rangeEnd;
                 return;
             }
 
-            DateTime newStart = oldStart < rangeStart ? rangeStart : oldStart;
-            DateTime newEnd = oldEnd > rangeEnd ? rangeEnd : oldEnd;
+            DateTime newStart = startUnset || oldStart < rangeStart ? rangeStart : oldStart;
+            DateTime newEnd = endUnset || oldEnd > rangeEnd ? rangeEnd : oldEnd;
 
             if (newStart > newEnd)
             {
@@ -424,7 +443,16 @@ namespace OsEngine.OsOptimizer
                 return;
             }
 
-            SendLogMessage($"Optimizer dates: window {oldStart:yyyy-MM-dd}..{oldEnd:yyyy-MM-dd} clamped to data range {rangeStart:yyyy-MM-dd}..{rangeEnd:yyyy-MM-dd}", LogMessageType.System);
+            if (!startUnset && newStart != oldStart || !endUnset && newEnd != oldEnd)
+            {
+                SendLogMessage($"Optimizer dates: window {oldStart:yyyy-MM-dd}..{oldEnd:yyyy-MM-dd} clamped to data range {rangeStart:yyyy-MM-dd}..{rangeEnd:yyyy-MM-dd}", LogMessageType.System);
+            }
+            else
+            {
+                // Filling an unset side from the data range is expected progress, not a lost user choice
+                SendLogMessage($"Optimizer dates: window {oldStart:yyyy-MM-dd}..{oldEnd:yyyy-MM-dd} filled from data range {rangeStart:yyyy-MM-dd}..{rangeEnd:yyyy-MM-dd}", LogMessageType.System);
+            }
+
             TimeStart = newStart;
             TimeEnd = newEnd;
         }
