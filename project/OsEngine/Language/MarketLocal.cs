@@ -1195,8 +1195,8 @@ namespace OsEngine.Language
          "Ru:Запущена процедура штатного переподключения. Через минуту связь восстановится. Причина в задержка с ответом от сервера API. Поток _");
 
         public string Label287 => OsLocalization.ConvertToLocString(
-         "Eng:Securities loaded. Count: _" +
-         "Ru:Бумаги для торгов подгружены. Количество: _");
+         "Eng:Securities loaded. Count_" +
+         "Ru:Бумаги для торгов подгружены. Количество_");
 
         public string Label288 => OsLocalization.ConvertToLocString(
         "Eng:An error occurred in the security request method. Reconnect the connector. This is most likely a connection issue with the internet, and everything will be fine. If this happens again, please provide the following error message to the terminal support team _" +
