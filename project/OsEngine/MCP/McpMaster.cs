@@ -792,7 +792,16 @@ namespace OsEngine.MCP
                 try
                 {
                     HttpListenerContext context = await _listener.GetContextAsync();
-                    _ = Task.Run(() => ProcessRequest(context), token);
+
+                    // MCP handlers can block for a long time (for example tester_start waits for
+                    // the tester worker to settle series). Run each request on a dedicated
+                    // long-running thread so a slow call cannot starve the ThreadPool and stop
+                    // status/control requests from being served.
+                    _ = Task.Factory.StartNew(
+                        () => ProcessRequest(context),
+                        CancellationToken.None,
+                        TaskCreationOptions.LongRunning,
+                        TaskScheduler.Default);
                 }
                 catch (Exception error)
                 {
