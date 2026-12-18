@@ -102,12 +102,24 @@ namespace OsEngine.OsTrader.Grids
 
         public List<TradeGridLine> Lines = new List<TradeGridLine>();
 
+        // Поднимается после любого изменения коллекции линий. Владелец сбрасывает кэш состояния.
+        public event Action LinesMutatedEvent;
+
+        private void RaiseLinesMutated()
+        {
+            if (LinesMutatedEvent != null)
+            {
+                LinesMutatedEvent();
+            }
+        }
+
         public void CreateNewGrid(BotTabSimple tab, TradeGridPrimeType gridType)
         {
             // gridType не используется, и это не ошибка: линии одинаковы для обоих типов сеток,
             // разница между MarketMaking и OpenPosition — в торговой логике TradeGrid.Process.
             // Параметр оставлен для обратной совместимости с пользовательскими роботами.
             CreateMarketMakingGrid(tab);
+            RaiseLinesMutated();
         }
 
         public void DeleteGrid()
@@ -116,6 +128,7 @@ namespace OsEngine.OsTrader.Grids
             {
                 Lines.Clear();
             }
+            RaiseLinesMutated();
         }
 
         public void CreateNewLine()
@@ -125,7 +138,7 @@ namespace OsEngine.OsTrader.Grids
             newLine.Side = GridSide;
             newLine.Volume = 0;
             Lines.Add(newLine);
-
+            RaiseLinesMutated();
         }
 
         public void RemoveSelected(List<int> numbers)
@@ -148,6 +161,7 @@ namespace OsEngine.OsTrader.Grids
 
                 Lines.RemoveAt(curNumber);
             }
+            RaiseLinesMutated();
         }
 
         private void CreateMarketMakingGrid(BotTabSimple tab)
@@ -344,6 +358,7 @@ namespace OsEngine.OsTrader.Grids
 
                 Lines.Clear();
                 Lines.AddRange(loaded);
+                RaiseLinesMutated();
             }
             catch (Exception e)
             {
