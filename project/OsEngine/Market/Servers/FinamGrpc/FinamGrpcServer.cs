@@ -3274,6 +3274,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
                             RestartStream(lease);
                         }
 
+                        RestartIdleStreams();
+
                         ForceStaleJwtRenewalRestart();
 
                         bool quoteSyncDue;
@@ -3297,6 +3299,75 @@ namespace OsEngine.Market.Servers.FinamGrpc
             catch (Exception error)
             {
                 SendLogMessage(error.ToString(), LogMessageType.Error);
+            }
+        }
+
+        /// <summary>
+        /// Поток Finam может замолчать без исключения и без закрытия RPC: reader висит в MoveNext,
+        /// ошибки нет, перезапуск не запрашивается — и поток сделок остаётся мёртвым часами.
+        /// Поэтому сами следим за давностью последнего сообщения и переподписываемся.
+        /// </summary>
+        private void RestartIdleStreams()
+        {
+            DateTime now = DateTime.UtcNow;
+            List<FinamStreamLease> idle = new List<FinamStreamLease>();
+
+            lock (_streamLocker)
+            {
+                foreach (KeyValuePair<string, FinamStreamLease> pair in _streams)
+                {
+                    FinamStreamLease lease = pair.Value;
+
+                    if (lease.RestartRequested || lease.LastMessageUtc > now)
+                    {
+                        continue;
+                    }
+
+                    int limit = IdleRestartSeconds(lease.Kind);
+
+                    if (limit <= 0)
+                    {
+                        continue;
+                    }
+
+                    if ((now - lease.LastMessageUtc).TotalSeconds < limit)
+                    {
+                        continue;
+                    }
+
+                    idle.Add(lease);
+                }
+            }
+
+            for (int i = 0; i < idle.Count; i++)
+            {
+                FinamStreamLease lease = idle[i];
+
+                SendLogMessage("Finam stream " + lease.Kind + ":" + lease.Key + " silent for "
+                    + (int)(now - lease.LastMessageUtc).TotalSeconds + " s, resubscribing.",
+                    LogMessageType.System);
+
+                RequestStreamRestart(lease);
+            }
+        }
+
+        private static int IdleRestartSeconds(FinamStreamKind kind)
+        {
+            switch (kind)
+            {
+                // котировки и стакан по ликвидной бумаге идут постоянно; 5 минут тишины — это обрыв
+                case FinamStreamKind.Quote:
+                case FinamStreamKind.OrderBook:
+                    return 300;
+
+                // сделки по неликвидной бумаге могут идти редко, но 5 минут без единой сделки
+                // в основную сессию означают, что подписка отвалилась молча
+                case FinamStreamKind.LatestTrades:
+                    return 300;
+
+                // приватные сделки приходят только по своим исполнениям — тишина нормальна
+                default:
+                    return 0;
             }
         }
 
