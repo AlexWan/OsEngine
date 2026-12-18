@@ -2466,6 +2466,28 @@ namespace OsEngine.Market.Servers.Optimizer
                     _storages.Add(storage);
                     return storage;
                 }
+                if (_typeTesterData == TesterDataType.MarketDepthAllCandleState)
+                {
+                    DataStorage storage =
+                                   _storages.Find(s => s.Security.Name == security.Name &&
+                                                              s.TimeStart == timeStart && s.TimeEnd == timeEnd && s.StorageType == TesterDataType.MarketDepthAllCandleState);
+
+                    if (storage != null)
+                    {
+                        return storage;
+                    }
+                    storage = LoadMarketDepthFromFolder(security, timeStart, timeEnd);
+
+                    if (storage == null)
+                    {
+                        SendLogMessage(OsLocalization.Market.Message29 + security.Name + OsLocalization.Market.Message30 + _typeTesterData, LogMessageType.Error);
+                        return null;
+                    }
+
+                    storage.StorageType = TesterDataType.MarketDepthAllCandleState;
+                    _storages.Add(storage);
+                    return storage;
+                }
 
                 SendLogMessage(OsLocalization.Market.Message29 + security.Name + OsLocalization.Market.Message30 + _typeTesterData, LogMessageType.Error);
                 return null;
