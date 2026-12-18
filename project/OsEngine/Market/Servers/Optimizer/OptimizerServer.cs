@@ -320,6 +320,12 @@ namespace OsEngine.Market.Servers.Optimizer
 
         private long _testEpoch;
 
+        // Internal on purpose: the epoch advances only in TestingStart, so false means no test thread and no armed watchdog.
+        internal bool TestStarted
+        {
+            get { return Volatile.Read(ref _testEpoch) > 0; }
+        }
+
         /// <summary>
         /// Точка прогресса прогона для watchdog. Virtual — чтобы тест-стенд считал
         /// фактические точки; public — чтобы тест читал heartbeat без ожидания N секунд.

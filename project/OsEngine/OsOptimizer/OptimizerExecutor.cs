@@ -528,6 +528,12 @@ namespace OsEngine.OsOptimizer
 
             while (true)
             {
+                if (Volatile.Read(ref _needToStop))
+                {
+                    CompleteStopDrain();
+                    return;
+                }
+
                 bool isAndOfFaze = false; // all parameters passed/все параметры пройдены
 
                 for (int i2 = 0; i2 < optimizeParamCurrent.Count + 1; i2++)
@@ -672,29 +678,28 @@ namespace OsEngine.OsOptimizer
                     break;
                 }
 
-                while (_servers.Count >= _master.ThreadsCount)
+                while (_servers.Count >= _master.ThreadsCount
+                    && !Volatile.Read(ref _needToStop))
                 {
                     Thread.Sleep(1);
                 }
 
                 if (_needToStop)
                 {
-                    while (true)
-                    {
-                        Thread.Sleep(1);
-
-                        if (_servers.Count == 0)
-                        {
-                            break;
-                        }
-                    }
-
+                    CompleteStopDrain();
                     return;
                 }
 
-                while (_botsInTest.Count >= _master.ThreadsCount)
+                while (_botsInTest.Count >= _master.ThreadsCount
+                    && !Volatile.Read(ref _needToStop))
                 {
                     Thread.Sleep(1);
+                }
+
+                if (Volatile.Read(ref _needToStop))
+                {
+                    CompleteStopDrain();
+                    return;
                 }
 
                 //SendLogMessage("BotInSample" ,LogMessageType.System);
@@ -705,9 +710,16 @@ namespace OsEngine.OsOptimizer
             while (true)
             {
                 Thread.Sleep(50);
+
                 if (_servers.Count == 0)
                 {
                     break;
+                }
+
+                if (Volatile.Read(ref _needToStop))
+                {
+                    CompleteStopDrain();
+                    return;
                 }
             }
 
@@ -720,29 +732,36 @@ namespace OsEngine.OsOptimizer
 
             for (int i = 0; i < reportInSample.Reports.Count; i++)
             {
-                while (_servers.Count >= _master.ThreadsCount)
+                if (Volatile.Read(ref _needToStop))
+                {
+                    CompleteStopDrain();
+                    return;
+                }
+
+                while (_servers.Count >= _master.ThreadsCount
+                    && !Volatile.Read(ref _needToStop))
                 {
                     Thread.Sleep(1);
                 }
 
                 if (_needToStop)
                 {
-                    while (true)
-                    {
-                        Thread.Sleep(1);
-                        if (_servers.Count == 0)
-                        {
-                            break;
-                        }
-                    }
-
+                    CompleteStopDrain();
                     return;
                 }
 
-                while (_botsInTest.Count >= _master.ThreadsCount)
+                while (_botsInTest.Count >= _master.ThreadsCount
+                    && !Volatile.Read(ref _needToStop))
                 {
                     Thread.Sleep(1);
                 }
+
+                if (Volatile.Read(ref _needToStop))
+                {
+                    CompleteStopDrain();
+                    return;
+                }
+
                 // SendLogMessage("Bot Out of Sample", LogMessageType.System);
                 StartNewBot(reportInSample.Reports[i].GetParameters(), null, report,
                     reportInSample.Reports[i].BotName.Replace(" InSample", "") + " OutOfSample");
@@ -751,9 +770,16 @@ namespace OsEngine.OsOptimizer
             while (true)
             {
                 Thread.Sleep(1);
+
                 if (_servers.Count == 0)// && _botsInTest.Count == 0)
                 {
                     break;
+                }
+
+                if (Volatile.Read(ref _needToStop))
+                {
+                    CompleteStopDrain();
+                    return;
                 }
             }
         }
@@ -922,7 +948,9 @@ namespace OsEngine.OsOptimizer
             {
                 Thread.Sleep(1);
 
-                if (timeStartWaiting.AddSeconds(2000) < DateTime.Now)
+                bool timedOut = timeStartWaiting.AddSeconds(2000) < DateTime.Now;
+
+                if (timedOut)
                 {
                     string diag = "";
 
@@ -936,7 +964,14 @@ namespace OsEngine.OsOptimizer
                         OsLocalization.Optimizer.Message10 +
                         $" Robot {botName}. Server #{server.NumberServer}." + diag,
                         LogMessageType.Error);
-                    // без удаления сервера дренаж фазы (ожидание _servers.Count==0) не выйдет никогда
+                }
+
+                if (timedOut || Volatile.Read(ref _needToStop))
+                {
+                    // Single exit branch for timeout and stop: destroying the panel closes the old BotPanel leak,
+                    // and without removing the server the phase drain on _servers.Count==0 never ends.
+                    bot.Clear();
+                    bot.Delete();
                     RemoveFailedServer(server);
                     return;
                 }
@@ -963,6 +998,48 @@ namespace OsEngine.OsOptimizer
             }
 
             ServerMaster.RemoveOptimizerServer(server);
+        }
+
+        // Drain _servers to zero after the stop flag is set. TestingEndEvent alone cannot end it:
+        // a silent or pre-TestingStart server never raises it.
+        private void CompleteStopDrain()
+        {
+            while (true)
+            {
+                Thread.Sleep(200);
+
+                List<OptimizerServer> snapshot;
+
+                lock (_serverRemoveLocker)
+                {
+                    snapshot = new List<OptimizerServer>(_servers);
+                }
+
+                if (snapshot.Count == 0)
+                {
+                    return;
+                }
+
+                for (int i = 0; i < snapshot.Count; i++)
+                {
+                    OptimizerServer server = snapshot[i];
+
+                    if (server.TestStarted == false)
+                    {
+                        // Before TestingStart there is no test thread and no armed watchdog, only removal can end the drain
+                        RemoveFailedServer(server);
+                        continue;
+                    }
+
+                    if (server.WatchdogTimeoutSeconds > 0
+                        && (TestingWatchdog.UtcNowProvider() - server.LastTestProgressUtc).TotalSeconds >= server.WatchdogTimeoutSeconds
+                        && server.TryCompleteHangedTest() == false)
+                    {
+                        // Force refused (end already raised or server cleared): wait for that end would spin forever
+                        RemoveFailedServer(server);
+                    }
+                }
+            }
         }
 
         private List<BotPanel> _botsInTest = new List<BotPanel>();
