@@ -3607,16 +3607,41 @@ namespace OsEngine.Market.Servers.Alor
 
         private List<Order> GetAllOrdersFromExchangeByPortfolio(string portfolio)
         {
+            string exchange = "MOEX";
+            if (portfolio.StartsWith("E"))
+            {
+                exchange = "UNITED";
+            }
+
+            List<Order> orders = GetOrdersFromOneExchange(portfolio, exchange);
+
+            // The options flag is read fresh: _useOptions is filled only in GetSecurities, after Connect.
+            bool spbxRequested = ((ServerParameterBool)ServerParameters[8]).Value;
+
+            if (spbxRequested)
+            {
+                List<Order> spbxOrders = GetOrdersFromOneExchange(portfolio, "SPBX");
+
+                if (spbxOrders != null && spbxOrders.Count > 0)
+                {
+                    if (orders == null)
+                    {
+                        orders = new List<Order>();
+                    }
+
+                    orders.AddRange(spbxOrders);
+                }
+            }
+
+            return orders;
+        }
+
+        private List<Order> GetOrdersFromOneExchange(string portfolio, string exchange)
+        {
             _rateGateSendOrder.WaitToProceed();
 
             try
             {
-                string exchange = "MOEX";
-                if (portfolio.StartsWith("E"))
-                {
-                    exchange = "UNITED";
-                }
-
                 string endPoint = $"/md/v2/clients/{exchange}/" + portfolio + "/orders?format=Simple";
 
                 RestRequest requestRest = new RestRequest(endPoint, Method.GET);
