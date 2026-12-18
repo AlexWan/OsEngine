@@ -756,7 +756,7 @@ namespace OsEngine.MCP.Modules
 
             lock (storage.SourceConfigurationLocker)
             {
-                // The re-check rejects a run started between the entry gate and the configuration lock
+                // Advisory fast-fail only; the authoritative mid-run guard is the leaf lock inside ResetDataPeriods
                 EnsureNoSourceReconfigurationWhileRunning(parameters, master);
 
                 string activeSetBefore = storage.ActiveSet;
