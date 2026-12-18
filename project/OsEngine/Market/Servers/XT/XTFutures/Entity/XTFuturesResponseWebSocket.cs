@@ -125,4 +125,14 @@ namespace OsEngine.Market.Servers.XT.XTFutures.Entity
     {
         public string value { get; set; } = string.Empty;
     }
+
+    public class XTFuturesNotifyData
+    {
+        public string symbol { get; set; }
+        public string positionType { get; set; }
+        public string positionSide { get; set; }
+        // Wire sends positionSize as a JSON number; string keeps the logged value verbatim.
+        public string positionSize { get; set; }
+        public string notifyType { get; set; }
+    }
 }
