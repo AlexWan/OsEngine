@@ -1026,13 +1026,16 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
 
         private bool CheckTf(int timeFrameMinutes)
         {
+            // 3m and 1d match the API kline enum; longer API intervals have no permission bit.
             if (timeFrameMinutes == 1 ||
+                timeFrameMinutes == 3 ||
                 timeFrameMinutes == 5 ||
                 timeFrameMinutes == 15 ||
                 timeFrameMinutes == 30 ||
                 timeFrameMinutes == 60 ||
                 timeFrameMinutes == 120 ||
-                timeFrameMinutes == 240)
+                timeFrameMinutes == 240 ||
+                timeFrameMinutes == 1440)
             {
                 return true;
             }
