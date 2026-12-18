@@ -179,9 +179,9 @@ namespace OsEngine.OsOptimizer
                         writer.WriteLine(_filterProfitFactorValue);
                         writer.WriteLine(_filterProfitFactorIsOn);
 
-                        // Unset dates persist as the consistent placeholder pair, never a MinValue/MinValue state
+                        // Both unset sides persist as MinValue so every reader of this file treats the window as unset
                         DateTime startToSave = IsPlaceholderPeriod(_timeStart) ? DateTime.MinValue : _timeStart;
-                        DateTime endToSave = IsPlaceholderPeriod(_timeEnd) ? DateTime.MaxValue : _timeEnd;
+                        DateTime endToSave = IsPlaceholderPeriod(_timeEnd) ? DateTime.MinValue : _timeEnd;
                         writer.WriteLine(startToSave.ToString(CultureInfo.InvariantCulture));
                         writer.WriteLine(endToSave.ToString(CultureInfo.InvariantCulture));
                         writer.WriteLine(_percentOnFiltration);
