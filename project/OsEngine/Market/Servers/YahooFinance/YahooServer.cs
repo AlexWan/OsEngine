@@ -336,6 +336,8 @@ namespace OsEngine.Market.Servers.YahooFinance
                     return endTime.AddDays(-60);
                 case ("1h"):
                     return endTime.AddDays(-730);
+                case ("4h"):
+                    return endTime.AddDays(-730);
                 case ("1d"):
                     return startTime;                
             }
@@ -364,6 +366,7 @@ namespace OsEngine.Market.Servers.YahooFinance
                 timeFrameMinutes == 15 ||
                 timeFrameMinutes == 30 ||
                 timeFrameMinutes == 60 ||
+                timeFrameMinutes == 240 ||
                 timeFrameMinutes == 1440)
             {
                 return true;
