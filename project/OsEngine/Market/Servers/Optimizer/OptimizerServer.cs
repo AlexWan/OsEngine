@@ -843,7 +843,8 @@ namespace OsEngine.Market.Servers.Optimizer
                     securityOpt.Trades = _storages[_storages.Count - 1].Trades;
                     securityOpt.TradeAccess = _storages[_storages.Count - 1].TradeAccess;
                 }
-                else if (_storages[_storages.Count - 1].StorageType == TesterDataType.MarketDepthOnlyReadyCandle)
+                else if (_storages[_storages.Count - 1].StorageType == TesterDataType.MarketDepthOnlyReadyCandle
+                    || _storages[_storages.Count - 1].StorageType == TesterDataType.MarketDepthAllCandleState)
                 {
                     securityOpt.DataType = SecurityTesterDataType.MarketDepth;
                     securityOpt.MarketDepths = _storages[_storages.Count - 1].MarketDepths;

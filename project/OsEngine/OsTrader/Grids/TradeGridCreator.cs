@@ -102,12 +102,24 @@ namespace OsEngine.OsTrader.Grids
 
         public List<TradeGridLine> Lines = new List<TradeGridLine>();
 
+        // Поднимается после любого изменения коллекции линий. Владелец сбрасывает кэш состояния.
+        public event Action LinesMutatedEvent;
+
+        private void RaiseLinesMutated()
+        {
+            if (LinesMutatedEvent != null)
+            {
+                LinesMutatedEvent();
+            }
+        }
+
         public void CreateNewGrid(BotTabSimple tab, TradeGridPrimeType gridType)
         {
             // gridType не используется, и это не ошибка: линии одинаковы для обоих типов сеток,
             // разница между MarketMaking и OpenPosition — в торговой логике TradeGrid.Process.
             // Параметр оставлен для обратной совместимости с пользовательскими роботами.
             CreateMarketMakingGrid(tab);
+            RaiseLinesMutated();
         }
 
         public void DeleteGrid()
@@ -116,6 +128,7 @@ namespace OsEngine.OsTrader.Grids
             {
                 Lines.Clear();
             }
+            RaiseLinesMutated();
         }
 
         public void CreateNewLine()
@@ -125,7 +138,7 @@ namespace OsEngine.OsTrader.Grids
             newLine.Side = GridSide;
             newLine.Volume = 0;
             Lines.Add(newLine);
-
+            RaiseLinesMutated();
         }
 
         public void RemoveSelected(List<int> numbers)
@@ -148,6 +161,7 @@ namespace OsEngine.OsTrader.Grids
 
                 Lines.RemoveAt(curNumber);
             }
+            RaiseLinesMutated();
         }
 
         private void CreateMarketMakingGrid(BotTabSimple tab)
@@ -314,9 +328,19 @@ namespace OsEngine.OsTrader.Grids
                 return;
             }
 
+            // A separator-only payload carries no lines and must not erase the live set.
+            if(str.Trim('^').Length == 0)
+            {
+                SendNewLogMessage("TradeGridCreator.LoadLines: payload contains no lines. Grid lines untouched.", LogMessageType.Error);
+                return;
+            }
+
             try
             {
                 string[] linesInStr = str.Split('^');
+
+                // Parse into a local list first: a mid-parse failure must leave live lines untouched.
+                List<TradeGridLine> loaded = new List<TradeGridLine>();
 
                 for(int i = 0;i < linesInStr.Length;i++)
                 {
@@ -329,8 +353,12 @@ namespace OsEngine.OsTrader.Grids
 
                     TradeGridLine newLine = new TradeGridLine();
                     newLine.SetFromStr(line);
-                    Lines.Add(newLine);
+                    loaded.Add(newLine);
                 }
+
+                Lines.Clear();
+                Lines.AddRange(loaded);
+                RaiseLinesMutated();
             }
             catch (Exception e)
             {

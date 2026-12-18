@@ -598,6 +598,19 @@ namespace OsEngine.Market.Servers.Tester
         /// <summary> The period is rejected (Save, write, parse). Separate one-shot flag, see _testPeriodNormalizedLogged </summary>
         private bool _testPeriodErrorLogged;
 
+        // Set TF rows the loaded data did not satisfy. Candle loaders fill it, the set-load tail drains it.
+        private List<string> _unmetSetTfRows = new List<string>();
+
+        // Last period requested over MCP. MinValue marks a field the request did not send.
+        private DateTime _periodRequestStart;
+
+        private DateTime _periodRequestEnd;
+
+        private string _periodRequestSource;
+
+        // Which source supplied the currently applied period. Empty means none was applied.
+        private string _appliedPeriodSource = "";
+
         /// <summary>
         /// The problem with the test period is reported once per session. The reason: the period is loaded from the file by each data folder.
         /// Flags are separate for the normalisation notice and for the error: one message must not mute the other
@@ -681,6 +694,8 @@ namespace OsEngine.Market.Servers.Tester
 
             if (changed)
             {
+                _appliedPeriodSource = "data bounds";
+
                 LogTestPeriodOnce(ref _testPeriodNormalizedLogged,
                     bounds_are_known
                     ? string.Format(OsLocalization.Market.Label377,
@@ -690,6 +705,62 @@ namespace OsEngine.Market.Servers.Tester
             }
 
             return TimeStart != DateTime.MinValue && TimeEnd > TimeStart;
+        }
+
+        public void RecordTestPeriodRequest(DateTime start, DateTime end, string source)
+        {
+            _periodRequestStart = start;
+            _periodRequestEnd = end;
+            _periodRequestSource = source;
+        }
+
+        // A file written by the UI supersedes the last MCP period request: the file becomes the source.
+        public void ClearTestPeriodRequest()
+        {
+            _periodRequestStart = DateTime.MinValue;
+            _periodRequestEnd = DateTime.MinValue;
+            _periodRequestSource = null;
+        }
+
+        private void LogTestPeriodDivergence()
+        {
+            if (!string.IsNullOrEmpty(_periodRequestSource))
+            {
+                bool startDiverged = _periodRequestStart != DateTime.MinValue && TimeStart != _periodRequestStart;
+                bool endDiverged = _periodRequestEnd != DateTime.MinValue && TimeEnd != _periodRequestEnd;
+
+                if (startDiverged || endDiverged)
+                {
+                    string requested = "";
+
+                    if (_periodRequestStart != DateTime.MinValue)
+                    {
+                        requested += " Requested start: " + _periodRequestStart.ToString(CultureInfo);
+                    }
+
+                    if (_periodRequestEnd != DateTime.MinValue)
+                    {
+                        requested += " Requested end: " + _periodRequestEnd.ToString(CultureInfo);
+                    }
+
+                    SendLogMessage(OsLocalization.ConvertToLocString("Eng:Test period applied for this run_Ru:Для прогона применён период_")
+                        + ". Applied: " + TimeStart.ToString(CultureInfo) + " - " + TimeEnd.ToString(CultureInfo)
+                        + ". Source: " + _appliedPeriodSource + "." + requested, LogMessageType.System);
+                }
+
+                return;
+            }
+
+            // A window widened to the data bounds is already announced by the normalisation notice
+            if (_appliedPeriodSource == "SecurityTestSettings.txt" &&
+                HasTestPeriodBounds &&
+                (TimeStart > TimeMin || TimeEnd < TimeMax))
+            {
+                SendLogMessage(OsLocalization.ConvertToLocString("Eng:Test period applied for this run_Ru:Для прогона применён период_")
+                    + ". Applied: " + TimeStart.ToString(CultureInfo) + " - " + TimeEnd.ToString(CultureInfo)
+                    + ". Source: " + _appliedPeriodSource
+                    + ". Data bounds: " + TimeMin.ToString(CultureInfo) + " - " + TimeMax.ToString(CultureInfo), LogMessageType.System);
+            }
         }
 
         public void SaveSecurityTestSettings()
@@ -751,6 +822,7 @@ namespace OsEngine.Market.Servers.Tester
 
                 TimeStart = start;
                 TimeEnd = end;
+                _appliedPeriodSource = "SecurityTestSettings.txt";
 
                 NormalizeTestPeriod();
             }
@@ -896,6 +968,8 @@ namespace OsEngine.Market.Servers.Tester
                 // The period is checked before the pause write: a period refusal must leave a running session untouched
                 // the period from the file can be stale against the data, we bring it in line before the start
                 NormalizeTestPeriod();
+
+                LogTestPeriodDivergence();
 
                 if (TimeStart == DateTime.MinValue)
                 {
@@ -5156,6 +5230,9 @@ namespace OsEngine.Market.Servers.Tester
             TimeStart = DateTime.MinValue;
             TimeNow = DateTime.MinValue;
 
+            _unmetSetTfRows = new List<string>();
+            _appliedPeriodSource = "";
+
             if (_sourceDataType == TesterSourceDataType.Set)
             { // Hercules data sets/сеты данных Геркулеса
                 string[] directories = Directory.GetDirectories(resolvedSetPath);
@@ -5202,6 +5279,12 @@ namespace OsEngine.Market.Servers.Tester
             NormalizeTestPeriod();
 
             LoadSetSecuritiesTimeFrameSettings();
+
+            for (int i = 0; i < _unmetSetTfRows.Count; i++)
+            {
+                SendLogMessage(OsLocalization.ConvertToLocString("Eng:Set time frame row is not satisfied by loaded data_Ru:Строка ТФ набора не удовлетворена загруженными данными_")
+                    + ". " + _unmetSetTfRows[i], LogMessageType.System);
+            }
         }
 
         private void LoadSecurity(string path)
@@ -5369,6 +5452,24 @@ namespace OsEngine.Market.Servers.Tester
 
                     security[security.Count - 1].TimeFrameSpan = timeFrameSpan;
                     security[security.Count - 1].TimeFrame = GetTimeFrame(timeFrameSpan);
+
+                    TimeFrame measuredFrame = security[security.Count - 1].TimeFrame;
+                    TimeFrame expectedFrame;
+                    // The folder name is a TF contract only for Set source; the measured TF keeps driving the load
+                    if (_sourceDataType == TesterSourceDataType.Set &&
+                        Enum.TryParse(Path.GetFileName(folderName), out expectedFrame) &&
+                        measuredFrame != expectedFrame)
+                    {
+                        SendLogMessage(OsLocalization.ConvertToLocString("Eng:Time frame of the set folder does not match the measured time frame of the file. Data is loaded with the measured time frame_Ru:ТФ папки набора не совпадает с измеренным ТФ файла. Данные загружаются с измеренным ТФ_")
+                            + " File: " + files[i] + ". Expected: " + expectedFrame + ". Measured: " + measuredFrame, LogMessageType.System);
+
+                        if (_unmetSetTfRows != null)
+                        {
+                            _unmetSetTfRows.Add(Path.GetFileName(Path.GetDirectoryName(folderName)) + "\\" + expectedFrame
+                                + ": file " + Path.GetFileName(files[i]) + " measured " + measuredFrame);
+                        }
+                    }
+
                     // step price / шаг цены
 
                     decimal minPriceStep = decimal.MaxValue;
@@ -5613,6 +5714,16 @@ namespace OsEngine.Market.Servers.Tester
                 SendLogMessage(OsLocalization.ConvertToLocString(
                     "Eng:All files in the folder were rejected. No candle securities loaded_Ru:Все файлы в папке отклонены. Свечные бумаги не загружены_")
                     + ". Folder " + folderName + ". Files " + files.Length + ", loaded 0", LogMessageType.System);
+
+                TimeFrame rejectedFolderFrame;
+                if (_sourceDataType == TesterSourceDataType.Set &&
+                    _unmetSetTfRows != null &&
+                    Enum.TryParse(Path.GetFileName(folderName), out rejectedFolderFrame))
+                {
+                    _unmetSetTfRows.Add(Path.GetFileName(Path.GetDirectoryName(folderName)) + "\\" + rejectedFolderFrame
+                        + ": no candle data accepted");
+                }
+
                 return;
             }
 

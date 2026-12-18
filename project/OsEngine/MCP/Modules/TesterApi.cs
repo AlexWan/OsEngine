@@ -203,7 +203,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "tester_data_set_config",
-                    Description = "Set tester data configuration",
+                    Description = "Set tester data configuration. Not while testing is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -531,8 +531,13 @@ namespace OsEngine.MCP.Modules
 
             McpConfigPayloadValidator.Validate(parameters, "tester_data_set_config", SendLog);
 
+            EnsureNoSourceReconfigurationWhileRunning(parameters, server);
+
             lock (server.SourceConfigurationLocker)
             {
+                // A run can start between the entry gate and the locker: re-check before opening the reload window.
+                EnsureNoSourceReconfigurationWhileRunning(parameters, server);
+
                 server.BeginSourceConfiguration();
 
                 try
@@ -577,13 +582,23 @@ namespace OsEngine.MCP.Modules
                 }
             }
 
+            // StartTesting publishes Play without taking the locker: re-check right before the date writes
+            if (parameters.TryGetProperty("date_from", out _) || parameters.TryGetProperty("date_to", out _))
+            {
+                EnsureNoSourceReconfigurationWhileRunning(parameters, server);
+            }
+
             bool datesChanged = false;
+
+            DateTime requestedStart = DateTime.MinValue;
+            DateTime requestedEnd = DateTime.MinValue;
 
             if (parameters.TryGetProperty("date_from", out JsonElement dateFromElement)
                 && dateFromElement.ValueKind == JsonValueKind.String
                 && DateTime.TryParse(dateFromElement.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime dateFrom))
             {
                 server.TimeStart = dateFrom;
+                requestedStart = dateFrom;
                 datesChanged = true;
             }
 
@@ -592,6 +607,7 @@ namespace OsEngine.MCP.Modules
                 && DateTime.TryParse(dateToElement.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime dateTo))
             {
                 server.TimeEnd = dateTo;
+                requestedEnd = dateTo;
                 datesChanged = true;
             }
 
@@ -601,6 +617,7 @@ namespace OsEngine.MCP.Modules
                 server.NormalizeTestPeriod();
                 server.SaveSecurityTestSettings();
                 server.NotifyTestPeriodChanged();
+                server.RecordTestPeriodRequest(requestedStart, requestedEnd, "MCP params_set");
             }
 
             if (parameters.TryGetProperty("delete_trades_from_memory", out JsonElement deleteTradesElement)
@@ -610,6 +627,26 @@ namespace OsEngine.MCP.Modules
             }
 
             return GetDataConfig();
+        }
+
+        private static void EnsureNoSourceReconfigurationWhileRunning(JsonElement parameters, TesterServer server)
+        {
+            // Each gated field ends in the deferred reload that kills a running test (TypeTesterData too).
+            if (!parameters.TryGetProperty("source_type", out _)
+                && !parameters.TryGetProperty("set_name", out _)
+                && !parameters.TryGetProperty("folder_path", out _)
+                && !parameters.TryGetProperty("type_tester_data", out _)
+                && !parameters.TryGetProperty("date_from", out _)
+                && !parameters.TryGetProperty("date_to", out _))
+            {
+                return;
+            }
+
+            if (server.TesterRegime == TesterRegime.Play || server.TesterRegime == TesterRegime.PlusOne)
+            {
+                throw new InvalidOperationException(
+                    "Testing is running. Stop the testing before data source reconfiguration");
+            }
         }
 
         private string GetSetDisplayName(string activeSet)

@@ -179,8 +179,11 @@ namespace OsEngine.OsOptimizer
                         writer.WriteLine(_filterProfitFactorValue);
                         writer.WriteLine(_filterProfitFactorIsOn);
 
-                        writer.WriteLine(_timeStart.ToString(CultureInfo.InvariantCulture));
-                        writer.WriteLine(_timeEnd.ToString(CultureInfo.InvariantCulture));
+                        // Both unset sides persist as MinValue so every reader of this file treats the window as unset
+                        DateTime startToSave = IsPlaceholderPeriod(_timeStart) ? DateTime.MinValue : _timeStart;
+                        DateTime endToSave = IsPlaceholderPeriod(_timeEnd) ? DateTime.MinValue : _timeEnd;
+                        writer.WriteLine(startToSave.ToString(CultureInfo.InvariantCulture));
+                        writer.WriteLine(endToSave.ToString(CultureInfo.InvariantCulture));
                         writer.WriteLine(_percentOnFiltration);
 
                         writer.WriteLine(_filterDealsCountValue);
@@ -247,8 +250,11 @@ namespace OsEngine.OsOptimizer
                     _filterProfitFactorValue = reader.ReadLine().ToDecimal();
                     _filterProfitFactorIsOn = Convert.ToBoolean(reader.ReadLine());
 
-                    _timeStart = Convert.ToDateTime(reader.ReadLine(), CultureInfo.InvariantCulture);
-                    _timeEnd = Convert.ToDateTime(reader.ReadLine(), CultureInfo.InvariantCulture);
+                    DateTime loadedStart = Convert.ToDateTime(reader.ReadLine(), CultureInfo.InvariantCulture);
+                    DateTime loadedEnd = Convert.ToDateTime(reader.ReadLine(), CultureInfo.InvariantCulture);
+                    // Placeholder disk dates load as unset; a half-pair keeps its real side
+                    _timeStart = IsPlaceholderPeriod(loadedStart) ? DateTime.MinValue : loadedStart;
+                    _timeEnd = IsPlaceholderPeriod(loadedEnd) ? DateTime.MinValue : loadedEnd;
                     _percentOnFiltration = reader.ReadLine().ToDecimal();
 
                     _filterDealsCountValue = Convert.ToInt32(reader.ReadLine());
@@ -394,21 +400,34 @@ namespace OsEngine.OsOptimizer
             ApplyStorageTimeRange(Storage.TimeStart, Storage.TimeEnd);
         }
 
+        // Year sentinels mark "not set" in memory, on disk and in range events; trading dates can not have these years.
+        internal static bool IsPlaceholderPeriod(DateTime value)
+            => value.Year <= 1 || value.Year >= 9999;
+
         // Storage range reports data availability; a user-picked window must survive dataset reloads.
         private void ApplyStorageTimeRange(DateTime rangeStart, DateTime rangeEnd)
         {
+            // A placeholder range carries no availability bounds, so it can neither constrain nor replace a window
+            if (IsPlaceholderPeriod(rangeStart) || IsPlaceholderPeriod(rangeEnd))
+            {
+                return;
+            }
+
             DateTime oldStart = TimeStart;
             DateTime oldEnd = TimeEnd;
 
-            if (oldStart == DateTime.MinValue || oldEnd == DateTime.MinValue)
+            bool startUnset = oldStart == DateTime.MinValue;
+            bool endUnset = oldEnd == DateTime.MinValue;
+
+            if (startUnset && endUnset)
             {
                 TimeStart = rangeStart;
                 TimeEnd = rangeEnd;
                 return;
             }
 
-            DateTime newStart = oldStart < rangeStart ? rangeStart : oldStart;
-            DateTime newEnd = oldEnd > rangeEnd ? rangeEnd : oldEnd;
+            DateTime newStart = startUnset || oldStart < rangeStart ? rangeStart : oldStart;
+            DateTime newEnd = endUnset || oldEnd > rangeEnd ? rangeEnd : oldEnd;
 
             if (newStart > newEnd)
             {
@@ -424,7 +443,16 @@ namespace OsEngine.OsOptimizer
                 return;
             }
 
-            SendLogMessage($"Optimizer dates: window {oldStart:yyyy-MM-dd}..{oldEnd:yyyy-MM-dd} clamped to data range {rangeStart:yyyy-MM-dd}..{rangeEnd:yyyy-MM-dd}", LogMessageType.System);
+            if (!startUnset && newStart != oldStart || !endUnset && newEnd != oldEnd)
+            {
+                SendLogMessage($"Optimizer dates: window {oldStart:yyyy-MM-dd}..{oldEnd:yyyy-MM-dd} clamped to data range {rangeStart:yyyy-MM-dd}..{rangeEnd:yyyy-MM-dd}", LogMessageType.System);
+            }
+            else
+            {
+                // Filling an unset side from the data range is expected progress, not a lost user choice
+                SendLogMessage($"Optimizer dates: window {oldStart:yyyy-MM-dd}..{oldEnd:yyyy-MM-dd} filled from data range {rangeStart:yyyy-MM-dd}..{rangeEnd:yyyy-MM-dd}", LogMessageType.System);
+            }
+
             TimeStart = newStart;
             TimeEnd = newEnd;
         }
@@ -432,15 +460,38 @@ namespace OsEngine.OsOptimizer
         // MinValue pair is the engine "not set" marker; the next storage reload adopts the real range.
         public void ResetDataPeriods()
         {
+            // Guard and phase swap share the master leaf lock with run publication in OptimizerExecutor.Start
+            lock (FazesMutationLocker)
+            {
+                if (_optimizerExecutor != null && _optimizerExecutor.IsRunning)
+                {
+                    throw new InvalidOperationException("Optimizer data periods cannot be reset while optimization is running; stop the optimization first");
+                }
+
+                // Phases are derived from the window; an unset window means no phases
+                Fazes = new List<OptimizerFaze>();
+            }
+
             if (TimeStart != DateTime.MinValue || TimeEnd != DateTime.MinValue)
             {
                 TimeStart = DateTime.MinValue;
                 TimeEnd = DateTime.MinValue;
             }
 
-            // Phases are derived from the window; an unset window means no phases
-            Fazes = new List<OptimizerFaze>();
+            // UI handlers raise through Dispatcher.Invoke; keeping these outside the leaf lock avoids a cycle with the MCP writer
             PhasesChangedEvent?.Invoke();
+        }
+
+        // Applies the current storage range immediately. Covers the race where a dataset reload
+        // finished before ResetDataPeriods was called: the already-raised range event is then lost.
+        public void AdoptDataPeriodsFromStorage()
+        {
+            if (Storage == null)
+            {
+                return;
+            }
+
+            ApplyStorageTimeRange(Storage.TimeStart, Storage.TimeEnd);
         }
 
         public event Action<List<Security>> NewSecurityEvent;
@@ -1246,6 +1297,9 @@ namespace OsEngine.OsOptimizer
         }
 
         public List<OptimizerFaze> Fazes;
+
+        // Leaf lock for Fazes mutation and run publication; never acquire another lock inside it
+        internal readonly object FazesMutationLocker = new object();
 
         public DateTime TimeStart
         {
