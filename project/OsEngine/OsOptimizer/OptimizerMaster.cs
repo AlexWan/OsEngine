@@ -432,14 +432,25 @@ namespace OsEngine.OsOptimizer
         // MinValue pair is the engine "not set" marker; the next storage reload adopts the real range.
         public void ResetDataPeriods()
         {
+            // Guard and phase swap share the master leaf lock with run publication in OptimizerExecutor.Start
+            lock (FazesMutationLocker)
+            {
+                if (_optimizerExecutor != null && _optimizerExecutor.IsRunning)
+                {
+                    throw new InvalidOperationException("Optimizer data periods cannot be reset while optimization is running; stop the optimization first");
+                }
+
+                // Phases are derived from the window; an unset window means no phases
+                Fazes = new List<OptimizerFaze>();
+            }
+
             if (TimeStart != DateTime.MinValue || TimeEnd != DateTime.MinValue)
             {
                 TimeStart = DateTime.MinValue;
                 TimeEnd = DateTime.MinValue;
             }
 
-            // Phases are derived from the window; an unset window means no phases
-            Fazes = new List<OptimizerFaze>();
+            // UI handlers raise through Dispatcher.Invoke; keeping these outside the leaf lock avoids a cycle with the MCP writer
             PhasesChangedEvent?.Invoke();
         }
 
@@ -1258,6 +1269,9 @@ namespace OsEngine.OsOptimizer
         }
 
         public List<OptimizerFaze> Fazes;
+
+        // Leaf lock for Fazes mutation and run publication; never acquire another lock inside it
+        internal readonly object FazesMutationLocker = new object();
 
         public DateTime TimeStart
         {

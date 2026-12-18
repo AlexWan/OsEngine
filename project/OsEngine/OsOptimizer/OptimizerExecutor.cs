@@ -75,12 +75,48 @@ namespace OsEngine.OsOptimizer
             // (:47 от повторного Start, TestBot :1345 от одновременной работы) — потоки тут ещё не гонят
             _skippedSourceWarnings.Clear();
 
-            _primeThreadWorker = new Thread(PrimeThreadWorkerPlace);
-            _primeThreadWorker.Name = "OptimizerExecutorThread";
-            _primeThreadWorker.IsBackground = true;
-            _primeThreadWorker.Start();
+            // Publication re-validates under the master leaf lock, the same lock ResetDataPeriods holds for the phase swap
+            bool started = false;
+            bool duplicate = false;
+            bool phasesResetWhileStarting = false;
 
-            return true;
+            lock (_master.FazesMutationLocker)
+            {
+                if (_primeThreadWorker != null)
+                {
+                    duplicate = true;
+                }
+                else
+                {
+                    List<OptimizerFaze> fazesAtStart = _master.Fazes;
+                    if (fazesAtStart == null || fazesAtStart.Count == 0)
+                    {
+                        phasesResetWhileStarting = true;
+                    }
+                    else
+                    {
+                        _primeThreadWorker = new Thread(PrimeThreadWorkerPlace);
+                        _primeThreadWorker.Name = "OptimizerExecutorThread";
+                        _primeThreadWorker.IsBackground = true;
+                        _primeThreadWorker.Start();
+                        started = true;
+                    }
+                }
+            }
+
+            if (duplicate)
+            {
+                SendLogMessage(OsLocalization.Optimizer.Message1, LogMessageType.System);
+                return false;
+            }
+
+            if (phasesResetWhileStarting)
+            {
+                SendLogMessage("Optimizer start refused: phases were reset while starting; rebuild phases and start again", LogMessageType.System);
+                return false;
+            }
+
+            return started;
         }
 
         public void Stop()
@@ -118,7 +154,10 @@ namespace OsEngine.OsOptimizer
 
                 DateTime timeStart = DateTime.Now;
 
-                for (int i = 0; i < _master.Fazes.Count; i++)
+                // One snapshot per run so a later list replacement cannot shift loop indices mid-iteration
+                List<OptimizerFaze> fazes = _master.Fazes;
+
+                for (int i = 0; i < fazes.Count; i++)
                 {
                     if (_needToStop)
                     {
@@ -128,16 +167,16 @@ namespace OsEngine.OsOptimizer
                         return;
                     }
 
-                    if (_master.Fazes[i].TypeFaze == OptimizerFazeType.InSample)
+                    if (fazes[i].TypeFaze == OptimizerFazeType.InSample)
                     {
                         OptimizerFazeReport report = new OptimizerFazeReport();
-                        report.Faze = _master.Fazes[i];
+                        report.Faze = fazes[i];
 
                         ReportsToFazes.Add(report);
 
                         StartAsuncBotFactoryInSample(countBots, _master.StrategyName, _master.IsScript, "InSample");
 
-                        StartOptimizeFazeInSample(_master.Fazes[i], report, _parameters, _parametersOn);
+                        StartOptimizeFazeInSample(fazes[i], report, _parameters, _parametersOn);
 
                         EndOfFazeFiltration(ReportsToFazes[ReportsToFazes.Count - 1]);
                     }
@@ -147,7 +186,7 @@ namespace OsEngine.OsOptimizer
                         SendLogMessage("ReportsCount " + ReportsToFazes[ReportsToFazes.Count - 1].Reports.Count.ToString(), LogMessageType.System);
 
                         OptimizerFazeReport report = new OptimizerFazeReport();
-                        report.Faze = _master.Fazes[i];
+                        report.Faze = fazes[i];
 
                         ReportsToFazes.Add(report);
 
@@ -221,7 +260,7 @@ namespace OsEngine.OsOptimizer
             _asyncBotFactory.CreateNewBots(botNames, botType, isScript, StartProgram.IsOsOptimizer);
         }
 
-        private Thread _primeThreadWorker;
+        private volatile Thread _primeThreadWorker;
 
         /// <summary>
         /// идёт ли сейчас оптимизация
