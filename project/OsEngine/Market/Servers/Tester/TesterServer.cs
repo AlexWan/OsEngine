@@ -4676,6 +4676,59 @@ namespace OsEngine.Market.Servers.Tester
                     }
                 }
             }
+
+            ReportIncompleteSecuritySpecs();
+        }
+
+        private void ReportIncompleteSecuritySpecs()
+        {
+            if (SecuritiesTester == null || SecuritiesTester.Count == 0)
+            {
+                return;
+            }
+
+            List<string> incomplete = new List<string>();
+
+            for (int i = 0; i < SecuritiesTester.Count; i++)
+            {
+                Security security = SecuritiesTester[i]?.Security;
+
+                if (security == null || string.IsNullOrEmpty(security.Name))
+                {
+                    continue;
+                }
+
+                bool complete;
+
+                lock (_securitiesWithCompleteSpecSettings)
+                {
+                    complete = _securitiesWithCompleteSpecSettings.Contains(security.Name);
+                }
+
+                if (complete == false)
+                {
+                    incomplete.Add(security.Name + " (lot=" + security.Lot.ToString(CultureInfo.InvariantCulture)
+                        + ", priceStep=" + security.PriceStep.ToString(CultureInfo.InvariantCulture)
+                        + ", priceStepCost=" + security.PriceStepCost.ToString(CultureInfo.InvariantCulture) + ")");
+                }
+            }
+
+            if (incomplete.Count == 0)
+            {
+                return;
+            }
+
+            int shown = Math.Min(incomplete.Count, 10);
+            string details = string.Join("; ", incomplete.Take(shown));
+
+            if (incomplete.Count > shown)
+            {
+                details += "; +" + (incomplete.Count - shown).ToString(CultureInfo.InvariantCulture) + " more";
+            }
+
+            SendLogMessage("Tester security specification is incomplete for " + incomplete.Count.ToString(CultureInfo.InvariantCulture)
+                + " security(ies); PriceStep/PriceStepCost may have been inferred from data. Add rows to SecuritiesSettings.txt: " + details,
+                LogMessageType.System);
         }
 
         private List<string[]> LoadSecurityDopSettings(string path)
