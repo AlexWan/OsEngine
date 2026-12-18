@@ -98,8 +98,18 @@ namespace OsEngine.OsOptimizer
                         _primeThreadWorker = new Thread(PrimeThreadWorkerPlace);
                         _primeThreadWorker.Name = "OptimizerExecutorThread";
                         _primeThreadWorker.IsBackground = true;
-                        _primeThreadWorker.Start();
-                        started = true;
+                        try
+                        {
+                            _primeThreadWorker.Start();
+                            started = true;
+                        }
+                        catch
+                        {
+                            // A thread that never started would hold the slot and keep IsRunning true forever
+                            _primeThreadWorker = null;
+                            _needToStop = true;
+                            throw;
+                        }
                     }
                 }
             }
@@ -161,7 +171,6 @@ namespace OsEngine.OsOptimizer
                 {
                     if (_needToStop)
                     {
-                        _primeThreadWorker = null;
                         readyFired = true;
                         TestReadyEvent?.Invoke(ReportsToFazes);
                         return;
@@ -207,12 +216,10 @@ namespace OsEngine.OsOptimizer
 
                 readyFired = true;
                 TestReadyEvent?.Invoke(ReportsToFazes);
-                _primeThreadWorker = null;
             }
             catch (Exception ex)
             {
                 SendLogMessage(ex.ToString(), LogMessageType.Error);
-                _primeThreadWorker = null;
                 if (!readyFired)
                 {
                     // доставка частичных результатов по образцу выхода по Stop(); бросок хендлера
@@ -220,6 +227,14 @@ namespace OsEngine.OsOptimizer
                     readyFired = true;
                     try { TestReadyEvent?.Invoke(ReportsToFazes); }
                     catch { }
+                }
+            }
+            finally
+            {
+                // Single release point; ownership guard keeps a lagging release from clearing a newer run's slot
+                if (ReferenceEquals(_primeThreadWorker, Thread.CurrentThread))
+                {
+                    _primeThreadWorker = null;
                 }
             }
 
@@ -674,7 +689,6 @@ namespace OsEngine.OsOptimizer
                         }
                     }
 
-                    _primeThreadWorker = null;
                     return;
                 }
 
@@ -722,7 +736,6 @@ namespace OsEngine.OsOptimizer
                         }
                     }
 
-                    _primeThreadWorker = null;
                     return;
                 }
 
