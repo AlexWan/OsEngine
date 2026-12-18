@@ -965,13 +965,13 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException($"Unknown strategy: {strategyName}");
             }
 
-            master.StrategyName = strategyName;
-            master.IsScript = isScript;
-
-            // The re-check per dispatcher branch rejects a run that started after the entry gate
+            // The whole mutation runs under one UI-thread order: the re-check rejects a run that
+            // started after the entry gate, before any StrategyName/IsScript assignment.
             if (MainWindow.GetDispatcher.CheckAccess())
             {
                 EnsureOptimizationIdle("optimizer_bot_set");
+                master.StrategyName = strategyName;
+                master.IsScript = isScript;
                 master.CreateBot();
             }
             else
@@ -979,6 +979,8 @@ namespace OsEngine.MCP.Modules
                 MainWindow.GetDispatcher.Invoke(() =>
                 {
                     EnsureOptimizationIdle("optimizer_bot_set");
+                    master.StrategyName = strategyName;
+                    master.IsScript = isScript;
                     master.CreateBot();
                 });
             }
