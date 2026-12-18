@@ -3,6 +3,7 @@ using OsEngine.Market;
 using OsEngine.Market.Servers;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace OsEngine.Robots.AutoTestBots.ServerTests
 {
@@ -178,19 +179,29 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
             List<Candle> candles = null;
 
+            BeginServerErrorCapture();
+
             try
             {
                 candles = Server.GetCandleDataToSecurity(secName, secClass, builder, startTime, endTime, startTime, false);
             }
             catch (Exception ex)
             {
+                EndServerErrorCaptureReason();
                 SetNewError("Error 3. Exception on server request. " + timeFrame.ToString() + "\n" + ex.ToString());
                 return;
             }
 
+            string serverErrorReason = EndServerErrorCaptureReason();
+
             if (candles == null)
             {
-                SetNewError("Error 4. Null in array. " + timeFrame.ToString());
+                SetNewError("Error 4. Null in array. " + timeFrame.ToString()
+                    + " | Window " + startTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
+                    + ".." + endTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
+                    + " | " + (serverErrorReason.Length == 0
+                        ? "No server error recorded. Possible no data"
+                        : "Rejected by server: " + serverErrorReason));
                 return;
             }
 
@@ -237,19 +248,29 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
 
             List<Trade> trades = null;
 
+            BeginServerErrorCapture();
+
             try
             {
                 trades = Server.GetTickDataToSecurity(secName, secClass, startTime, endTime, startTime, false);
             }
             catch (Exception ex)
             {
+                EndServerErrorCaptureReason();
                 SetNewError("Error 7. Exception on server request. " + timeFrame.ToString() + "\n" + ex.ToString());
                 return;
             }
 
+            string serverErrorReason = EndServerErrorCaptureReason();
+
             if (trades == null)
             {
-                SetNewError("Error 8. Null in array. " + timeFrame.ToString());
+                SetNewError("Error 8. Null in array. " + timeFrame.ToString()
+                    + " | Window " + startTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
+                    + ".." + endTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
+                    + " | " + (serverErrorReason.Length == 0
+                        ? "No server error recorded. Possible no data"
+                        : "Rejected by server: " + serverErrorReason));
                 return;
             }
 
