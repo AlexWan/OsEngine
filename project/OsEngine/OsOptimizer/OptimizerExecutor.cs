@@ -968,10 +968,17 @@ namespace OsEngine.OsOptimizer
 
                 if (timedOut || Volatile.Read(ref _needToStop))
                 {
-                    // Single exit branch for timeout and stop: destroying the panel closes the old BotPanel leak,
-                    // and without removing the server the phase drain on _servers.Count==0 never ends.
-                    bot.Clear();
-                    bot.Delete();
+                    // One exit branch keeps panel destroy and server removal paired for both timeout and stop
+                    try
+                    {
+                        bot.Clear();
+                        bot.Delete();
+                    }
+                    catch (Exception ex)
+                    {
+                        SendLogMessage($"StartNewBot. Robot {botName}. Bot delete failed: {ex.Message}", LogMessageType.Error);
+                    }
+
                     RemoveFailedServer(server);
                     return;
                 }
@@ -1000,8 +1007,8 @@ namespace OsEngine.OsOptimizer
             ServerMaster.RemoveOptimizerServer(server);
         }
 
-        // Drain _servers to zero after the stop flag is set. TestingEndEvent alone cannot end it:
-        // a silent or pre-TestingStart server never raises it.
+        // Drain _servers to zero after the stop flag is set
+        // TestingEndEvent alone cannot end the drain: a silent or pre-TestingStart server never raises it
         private void CompleteStopDrain()
         {
             while (true)
@@ -1026,18 +1033,62 @@ namespace OsEngine.OsOptimizer
 
                     if (server.TestStarted == false)
                     {
-                        // Before TestingStart there is no test thread and no armed watchdog, only removal can end the drain
+                        // Before TestingStart no watchdog exists, only removal ends the drain
                         RemoveFailedServer(server);
                         continue;
                     }
 
                     if (server.WatchdogTimeoutSeconds > 0
                         && (TestingWatchdog.UtcNowProvider() - server.LastTestProgressUtc).TotalSeconds >= server.WatchdogTimeoutSeconds
-                        && server.TryCompleteHangedTest() == false)
+                        && server.TryCompleteHangedTest() == false
+                        && server.TestingEndRaised)
                     {
-                        // Force refused (end already raised or server cleared): wait for that end would spin forever
-                        RemoveFailedServer(server);
+                        // Only a raised end is terminal; an in-flight force or diagnosis waits for the watchdog itself
+                        ReleaseDrainedStartedServer(server);
                     }
+                }
+            }
+        }
+
+        // Gates count slots in _botsInTest and Start does not reset it, so a drained bot must be freed here
+        private void ReleaseDrainedStartedServer(OptimizerServer server)
+        {
+            BotPanel bot = null;
+
+            lock (_serverRemoveLocker)
+            {
+                for (int i = _botsInTest.Count - 1; i >= 0; i--)
+                {
+                    BotPanel curBot = _botsInTest[i];
+
+                    bool matched = curBot != null
+                        && ((curBot.TabsSimple != null && curBot.TabsSimple.Count > 0
+                                && curBot.TabsSimple[0].Connector != null
+                                && curBot.TabsSimple[0].Connector.ServerUid == server.NumberServer)
+                            || (curBot.TabsScreener != null && curBot.TabsScreener.Count > 0
+                                && curBot.TabsScreener[0].ServerUid == server.NumberServer));
+
+                    if (matched)
+                    {
+                        bot = curBot;
+                        _botsInTest.RemoveAt(i);
+                        break;
+                    }
+                }
+            }
+
+            RemoveFailedServer(server);
+
+            if (bot != null)
+            {
+                try
+                {
+                    bot.Clear();
+                    bot.Delete();
+                }
+                catch (Exception ex)
+                {
+                    SendLogMessage($"Stop drain. Server {server.NumberServer}. Bot delete failed: {ex.Message}", LogMessageType.Error);
                 }
             }
         }
