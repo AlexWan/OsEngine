@@ -318,6 +318,11 @@ namespace OsEngine.Market.Servers.FinamGrpc
         public FinamGrpcServerRealization(int uniqueId)
         {
             _uniquePrefix = "f" + uniqueId.ToString("x8", CultureInfo.InvariantCulture);
+
+            // Per-instance cache: six FinamGrpc servers in one process previously wrote the
+            // same Engine\FinamGrpcEnrichmentCache.txt and raced with IOException.
+            _enrichmentCachePath = @"Engine\FinamGrpcEnrichmentCache_" + uniqueId.ToString(CultureInfo.InvariantCulture) + ".txt";
+
             ServerTime = DateTime.UtcNow;
 
             StartWorker(StreamRecoverySupervisor, "StreamRecoveryFinamGrpc" + uniqueId);
@@ -1621,7 +1626,11 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
         private DateTime _enrichmentCacheLastSaveUtc = DateTime.MinValue;
 
-        private readonly string _enrichmentCachePath = @"Engine\FinamGrpcEnrichmentCache.txt";
+        private readonly string _enrichmentCachePath;
+
+        // Legacy shared file of previous versions: read once as a fallback when migrating
+        // to the per-instance cache so the new file does not warm up from scratch.
+        private readonly string _enrichmentCacheLegacyPath = @"Engine\FinamGrpcEnrichmentCache.txt";
 
         private sealed class CachedEnrichment
         {
@@ -1649,12 +1658,21 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
                 try
                 {
-                    if (File.Exists(_enrichmentCachePath) == false)
+                    bool usedLegacyPath = false;
+                    string path = _enrichmentCachePath;
+
+                    if (File.Exists(path) == false && File.Exists(_enrichmentCacheLegacyPath))
+                    {
+                        path = _enrichmentCacheLegacyPath;
+                        usedLegacyPath = true;
+                    }
+
+                    if (File.Exists(path) == false)
                     {
                         return;
                     }
 
-                    string[] lines = File.ReadAllLines(_enrichmentCachePath);
+                    string[] lines = File.ReadAllLines(path);
 
                     for (int i = 0; i < lines.Length; i++)
                     {
@@ -1684,6 +1702,11 @@ namespace OsEngine.Market.Servers.FinamGrpc
                     }
 
                     SendLogMessage("Finam enrichment cache loaded. Count: " + _enrichmentCache.Count, LogMessageType.System);
+
+                    if (usedLegacyPath && _enrichmentCache.Count > 0)
+                    {
+                        SaveEnrichmentCache();
+                    }
                 }
                 catch (Exception error)
                 {
@@ -1695,6 +1718,8 @@ namespace OsEngine.Market.Servers.FinamGrpc
 
         private void SaveEnrichmentCache()
         {
+            string tempPath = null;
+
             try
             {
                 DateTime threshold = DateTime.UtcNow.AddDays(-30);
@@ -1726,13 +1751,47 @@ namespace OsEngine.Market.Servers.FinamGrpc
                         record.Source ?? "Finam"));
                 }
 
-                File.WriteAllLines(_enrichmentCachePath, lines);
+                string directory = Path.GetDirectoryName(_enrichmentCachePath);
+
+                if (string.IsNullOrEmpty(directory) == false)
+                {
+                    Directory.CreateDirectory(directory);
+                }
+
+                // Write a temp file and atomically replace the target: a crash or a second
+                // process with the same path must not leave a half-written cache behind.
+                tempPath = _enrichmentCachePath + "." + Environment.ProcessId.ToString(CultureInfo.InvariantCulture) + ".tmp";
+                File.WriteAllLines(tempPath, lines);
+
+                if (File.Exists(_enrichmentCachePath))
+                {
+                    File.Replace(tempPath, _enrichmentCachePath, null);
+                }
+                else
+                {
+                    File.Move(tempPath, _enrichmentCachePath);
+                }
+
+                tempPath = null;
+
                 _enrichmentCacheDirty = false;
                 _enrichmentCacheLastSaveUtc = DateTime.UtcNow;
             }
             catch (Exception error)
             {
                 SendLogMessage(error.ToString(), LogMessageType.Error);
+
+                try
+                {
+                    if (tempPath != null && File.Exists(tempPath))
+                    {
+                        File.Delete(tempPath);
+                    }
+                }
+                catch
+                {
+                    // ignore cleanup failure
+                }
             }
         }
 
