@@ -191,6 +191,13 @@ namespace OsEngine.Logging
                     return;
                 }
 
+                if (UnobservedTaskPolicy.IsThirdPartyTeardown(error))
+                { // third-party library task faulted at its teardown: observed and logged to the startup file, not reported
+                    e.SetObserved();
+                    LogStartup("IsMainWindow  " + PhaseToken + " STARTUP third-party teardown task (not reported)." + " TASK " + error);
+                    return;
+                }
+
                 if (error != null
                     && error.ToString().Contains("(995):"))
                 { // прерывания потока за делом по кансел-токену (фильтр зрелого обработчика)
