@@ -1825,6 +1825,8 @@ namespace OsEngine.Entity
         /// the amount of profit relative to the portfolio in absolute terms
         /// taking into account the commission and the price step
         /// </summary>
+        private bool _priceStepCostFallbackReported;
+
         public decimal ProfitPortfolioAbs
         {
             get
@@ -1840,13 +1842,23 @@ namespace OsEngine.Entity
                     volume += _openOrders[i].VolumeExecute;
                 }
 
-                if(PriceStepCost == 0)
+                decimal priceStepCost = PriceStepCost;
+
+                if (priceStepCost == 0)
                 {
-                    PriceStepCost = 1;
+                    priceStepCost = 1;
+
+                    if (_priceStepCostFallbackReported == false)
+                    {
+                        _priceStepCostFallbackReported = true;
+                        ServerMaster.SendNewLogMessage("Position " + Number.ToString(CultureInfo.InvariantCulture)
+                            + " (" + SecurityName + "): PriceStepCost=0, using 1. Check SecuritiesSettings.txt for a complete specification.",
+                            OsEngine.Logging.LogMessageType.Error);
+                    }
                 }
 
                 if (volume == 0 ||
-                    PriceStepCost == 0 ||
+                    priceStepCost == 0 ||
                     MaxVolume == 0)
                 {
                     return 0;
@@ -1866,11 +1878,11 @@ namespace OsEngine.Entity
                 {
                     if(PriceStep != 0)
                     {
-                        return (ProfitOperationAbs / PriceStep) * PriceStepCost * MaxVolume * Lots - CommissionTotal();
+                        return (ProfitOperationAbs / PriceStep) * priceStepCost * MaxVolume * Lots - CommissionTotal();
                     }
                     else
                     {
-                        return (ProfitOperationAbs) * PriceStepCost * MaxVolume * Lots - CommissionTotal();
+                        return (ProfitOperationAbs) * priceStepCost * MaxVolume * Lots - CommissionTotal();
                     }
                         
                 }
@@ -1878,16 +1890,16 @@ namespace OsEngine.Entity
                 {
                     if (PriceStep != 0)
                     {
-                        return (ProfitOperationAbs / PriceStep) * PriceStepCost * MaxVolume - CommissionTotal();
+                        return (ProfitOperationAbs / PriceStep) * priceStepCost * MaxVolume - CommissionTotal();
                     }
                     else
                     {
-                        return (ProfitOperationAbs) * PriceStepCost * MaxVolume - CommissionTotal();
+                        return (ProfitOperationAbs) * priceStepCost * MaxVolume - CommissionTotal();
                     }
                 }
                 else
                 {
-                    return (ProfitOperationAbs) * PriceStepCost * MaxVolume - CommissionTotal();
+                    return (ProfitOperationAbs) * priceStepCost * MaxVolume - CommissionTotal();
                 }
             }
         }
