@@ -763,25 +763,27 @@ namespace OsEngine.OsOptimizer
             // Проверка параметра Regime (наличие/состояние) / конец
         }
 
-        private DateTime _lastUpdateTimePicker;
+        private bool _datePickerSyncInProgress;
 
         private void _master_DateTimeStartEndChange()
         {
-            if (_lastUpdateTimePicker.AddSeconds(2) > DateTime.Now)
-            {
-                return;
-            }
-
             if (!DatePickerStart.Dispatcher.CheckAccess())
             {
                 DatePickerStart.Dispatcher.Invoke(_master_DateTimeStartEndChange);
                 return;
             }
 
-            _lastUpdateTimePicker = DateTime.Now;
+            _datePickerSyncInProgress = true;
 
-            DatePickerStart.SelectedDate = _master.TimeStart;
-            DatePickerEnd.SelectedDate = _master.TimeEnd;
+            try
+            {
+                DatePickerStart.SelectedDate = _master.TimeStart;
+                DatePickerEnd.SelectedDate = _master.TimeEnd;
+            }
+            finally
+            {
+                _datePickerSyncInProgress = false;
+            }
         }
 
         #region Progress bars
@@ -1264,7 +1266,10 @@ namespace OsEngine.OsOptimizer
         {
             try
             {
-                _lastUpdateTimePicker = DateTime.Now;
+                if (_datePickerSyncInProgress)
+                {
+                    return;
+                }
 
                 if (DatePickerEnd.SelectedDate == null)
                 {
@@ -1284,7 +1289,10 @@ namespace OsEngine.OsOptimizer
         {
             try
             {
-                _lastUpdateTimePicker = DateTime.Now;
+                if (_datePickerSyncInProgress)
+                {
+                    return;
+                }
 
                 if (DatePickerStart.SelectedDate == null)
                 {
