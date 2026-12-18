@@ -2354,7 +2354,6 @@ namespace OsEngine.Market.Servers.Optimizer
                     }
 
                     storage = LoadTradesFromFolder(security, timeStart, timeEnd);
-                    storage.StorageType = TesterDataType.TickOnlyReadyCandle;
 
                     if (storage == null)
                     {
@@ -2362,6 +2361,7 @@ namespace OsEngine.Market.Servers.Optimizer
                         return null;
                     }
 
+                    storage.StorageType = TesterDataType.TickOnlyReadyCandle;
                     _storages.Add(storage);
                     return storage;
                 }
@@ -2396,14 +2396,13 @@ namespace OsEngine.Market.Servers.Optimizer
 
                     storage = LoadTradesFromFolder(security, timeStart, timeEnd);
 
-                    storage.StorageType = TesterDataType.TickAllCandleState;
-
                     if (storage == null)
                     {
                         SendLogMessage(OsLocalization.Market.Message29 + security.Name + OsLocalization.Market.Message30 + _typeTesterData, LogMessageType.Error);
                         return null;
                     }
 
+                    storage.StorageType = TesterDataType.TickAllCandleState;
                     _storages.Add(storage);
                     return storage;
                 }
@@ -2418,7 +2417,6 @@ namespace OsEngine.Market.Servers.Optimizer
                         return storage;
                     }
                     storage = LoadMarketDepthFromFolder(security, timeStart, timeEnd);
-                    storage.StorageType = TesterDataType.MarketDepthOnlyReadyCandle;
 
                     if (storage == null)
                     {
@@ -2426,6 +2424,7 @@ namespace OsEngine.Market.Servers.Optimizer
                         return null;
                     }
 
+                    storage.StorageType = TesterDataType.MarketDepthOnlyReadyCandle;
                     _storages.Add(storage);
                     return storage;
                 }
