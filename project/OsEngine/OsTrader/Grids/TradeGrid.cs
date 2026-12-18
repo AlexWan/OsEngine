@@ -1425,6 +1425,11 @@ namespace OsEngine.OsTrader.Grids
 
                 if (pos.CloseActive == true)
                 {
+                    if (HasWrongLiveProfitOrder(pos))
+                    {
+                        pendingRetry = true;
+                    }
+
                     continue;
                 }
 
@@ -1480,13 +1485,32 @@ namespace OsEngine.OsTrader.Grids
             _profitLimitPendingRetry = pendingRetry;
         }
 
+        // The 5s cancel gate can hold the withdrawal; keep the flag up until the re-priced order lands.
+        private static bool HasWrongLiveProfitOrder(Position pos)
+        {
+            List<Order> closeOrders = pos.CloseOrders;
+
+            if (closeOrders == null
+                || closeOrders.Count == 0)
+            {
+                return false;
+            }
+
+            Order order = closeOrders[^1];
+
+            return order.Price != pos.ProfitOrderPrice
+                || order.Volume - order.VolumeExecute != pos.OpenVolume;
+        }
+
         private void CheckStopTradingAfterProfit()
         {
             // Own token: a UI reader clears the shared dirty flag early and can hide the CloseForced switch.
-            long epochAtEntry = CaptureGridEpoch();
+            long epochAtEntry;
 
             lock (_middleEntryLock)
             {
+                epochAtEntry = _gridEpoch;
+
                 if (_stopCheckProcessedEpoch == epochAtEntry)
                 {
                     return;

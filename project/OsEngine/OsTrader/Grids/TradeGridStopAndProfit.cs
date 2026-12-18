@@ -92,7 +92,7 @@ namespace OsEngine.OsTrader.Grids
             bool trailActive = TrailStopRegime == OnOffRegime.On
                 && TrailStopValue > 0;
 
-            // Tick-gate: cached grid state unchanged since the last pass means prices cannot change.
+            // Tick-gate: without a new epoch the registered stop and profit orders keep their prices valid.
             // Trail stop reads live candles every tick, so it is never gated.
             if (trailActive == false
                 && (ProfitRegime != OnOffRegime.Off || StopRegime != OnOffRegime.Off)
