@@ -6,9 +6,9 @@
         <system:String x:Key="ThemeDisplayName">Midnight</system:String>
         <system:Double x:Key="ChartAxisFontSize">1</system:Double>
         <system:Double x:Key="ChartLabelFontSize">1</system:Double>
-        <system:Double x:Key="ChartCandleShadowSize">2</system:Double>
-        <system:Double x:Key="ChartIndicatorShadowSize">1</system:Double>
-        <system:Double x:Key="ChartSeriesShadowSize">2</system:Double>
+        <system:Double x:Key="ChartCandleShadowSize">0</system:Double>
+        <system:Double x:Key="ChartIndicatorShadowSize">0</system:Double>
+        <system:Double x:Key="ChartSeriesShadowSize">0</system:Double>
         <system:String x:Key="GridFontFamily">Microsoft Sans Serif</system:String>
         <system:Double x:Key="GridFontSize">1</system:Double>
         <system:String x:Key="GridHeaderFontFamily">Microsoft Sans Serif</system:String>

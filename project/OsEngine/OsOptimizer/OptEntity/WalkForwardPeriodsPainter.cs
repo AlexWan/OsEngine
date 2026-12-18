@@ -109,7 +109,7 @@ namespace OsEngine.OsOptimizer.OptEntity
                 clusterSeries.YAxisType = AxisType.Primary;
                 clusterSeries.XAxisType = AxisType.Secondary;
                 clusterSeries.ChartArea = "Prime";
-                clusterSeries.ShadowOffset = Themes.ThemeManager.GetChartCandleShadow();
+                clusterSeries.ShadowOffset = 0;
                 clusterSeries.YValuesPerPoint = 2;
 
                 _chart.Series.Add(clusterSeries);

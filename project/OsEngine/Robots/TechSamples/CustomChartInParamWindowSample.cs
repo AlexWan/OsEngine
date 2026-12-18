@@ -222,7 +222,7 @@ namespace OsEngine.Robots.TechSamples
             lineSeries.ChartType = SeriesChartType.Line;
             lineSeries.YAxisType = AxisType.Secondary;
             lineSeries.ChartArea = "ChartAreaSpread";
-            lineSeries.ShadowOffset = 2;
+            lineSeries.ShadowOffset = 0;
             lineSeries.YValuesPerPoint = 4;
 
             for (int i = spreadData.Count; i > 0; i--)
