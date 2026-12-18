@@ -57,28 +57,50 @@ namespace OsEngine.OsOptimizer
                 SendLogMessage(OsLocalization.Optimizer.Message1, LogMessageType.System);
                 return false;
             }
-            _parametersOn = parametersOn;
-            _parameters = parameters;
 
-            // чистим кэш индикаторов при любом старте оптимизации, не только из UI
-            AindicatorCacheServer.Clear();
+            // Claim before mutating shared state, so a losing racer leaves a live run untouched.
+            Thread worker = new Thread(PrimeThreadWorkerPlace);
+            worker.Name = "OptimizerExecutorThread";
+            worker.IsBackground = true;
 
-            SendLogMessage(OsLocalization.Optimizer.Message2, LogMessageType.System);
+            if (Interlocked.CompareExchange(ref _primeThreadWorker, worker, null) != null)
+            {
+                SendLogMessage(OsLocalization.Optimizer.Message1, LogMessageType.System);
+                return false;
+            }
 
-            _needToStop = false;
-            _servers = new List<OptimizerServer>();
-            _countAllServersMax = 0;
-            _countAllServersEndTest = 0;
-            _serverNum = 1;
-            _testBotsTime.Clear();
-            // сброс до старта прайм-потона: доступ к набору закрыт гейтом _primeThreadWorker
-            // (:47 от повторного Start, TestBot :1345 от одновременной работы) — потоки тут ещё не гонят
-            _skippedSourceWarnings.Clear();
+            // The try covers every step after the claim: any throw below releases the slot on rollback.
+            try
+            {
+                _parametersOn = parametersOn;
+                _parameters = parameters;
 
-            _primeThreadWorker = new Thread(PrimeThreadWorkerPlace);
-            _primeThreadWorker.Name = "OptimizerExecutorThread";
-            _primeThreadWorker.IsBackground = true;
-            _primeThreadWorker.Start();
+                // чистим кэш индикаторов при любом старте оптимизации, не только из UI
+                AindicatorCacheServer.Clear();
+
+                SendLogMessage(OsLocalization.Optimizer.Message2, LogMessageType.System);
+
+                _needToStop = false;
+                _servers = new List<OptimizerServer>();
+                _countAllServersMax = 0;
+                _countAllServersEndTest = 0;
+                _serverNum = 1;
+                _testBotsTime.Clear();
+                // сброс до старта прайм-потона: доступ к набору закрыт гейтом _primeThreadWorker
+                // (:47 от повторного Start, TestBot :1345 от одновременной работы) — потоки тут ещё не гонят
+                _skippedSourceWarnings.Clear();
+
+                worker.Start();
+            }
+            catch (Exception error)
+            {
+                // Roll back the claim so a failed init or start does not leak an occupied slot.
+                // A worker that did activate must not run.
+                _needToStop = true;
+                Interlocked.CompareExchange(ref _primeThreadWorker, null, worker);
+                SendLogMessage(error.ToString(), LogMessageType.Error);
+                return false;
+            }
 
             return true;
         }
@@ -122,7 +144,6 @@ namespace OsEngine.OsOptimizer
                 {
                     if (_needToStop)
                     {
-                        _primeThreadWorker = null;
                         readyFired = true;
                         TestReadyEvent?.Invoke(ReportsToFazes);
                         return;
@@ -168,12 +189,10 @@ namespace OsEngine.OsOptimizer
 
                 readyFired = true;
                 TestReadyEvent?.Invoke(ReportsToFazes);
-                _primeThreadWorker = null;
             }
             catch (Exception ex)
             {
                 SendLogMessage(ex.ToString(), LogMessageType.Error);
-                _primeThreadWorker = null;
                 if (!readyFired)
                 {
                     // доставка частичных результатов по образцу выхода по Stop(); бросок хендлера
@@ -182,6 +201,11 @@ namespace OsEngine.OsOptimizer
                     try { TestReadyEvent?.Invoke(ReportsToFazes); }
                     catch { }
                 }
+            }
+            finally
+            {
+                // CAS release keeps ownership: an unwind from a deposed worker cannot clear a new owner.
+                Interlocked.CompareExchange(ref _primeThreadWorker, null, Thread.CurrentThread);
             }
 
             return;
@@ -635,7 +659,6 @@ namespace OsEngine.OsOptimizer
                         }
                     }
 
-                    _primeThreadWorker = null;
                     return;
                 }
 
@@ -683,7 +706,6 @@ namespace OsEngine.OsOptimizer
                         }
                     }
 
-                    _primeThreadWorker = null;
                     return;
                 }
 
