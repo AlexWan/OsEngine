@@ -182,7 +182,7 @@ namespace OsEngine.MCP
             _wikiFundingApi = new WikiFundingApi();
             _wikiFundingApi.NewLogMessageEvent += WikiFundingApi_NewLogMessageEvent;
 
-            _osDataApi = new OsDataApi(publishEvent, () => _osDataMaster);
+            _osDataApi = new OsDataApi(publishEvent, () => _osDataMaster, LiveSubscriberCount);
             _osDataApi.NewLogMessageEvent += OsDataApi_NewLogMessageEvent;
 
             _testerApi = new TesterApi(publishEvent);
@@ -477,6 +477,33 @@ namespace OsEngine.MCP
         private void ProtocolApi_NewLogMessageEvent(string message, LogMessageType type)
         {
             Log.ProcessMessage(message, type);
+        }
+
+        /// <summary>
+        /// Approximate live SSE subscriber count for loss diagnostics, read before fan-out:
+        /// V1 /api/v1/events clients plus open v2 GET streams of initialized, logging-enabled sessions.
+        /// Races with disconnects are acceptable — the value only drives a diagnostic log line.
+        /// </summary>
+        public int LiveSubscriberCount()
+        {
+            int count = 0;
+
+            lock (_sseClientsLocker)
+            {
+                count = _sseClients.Count;
+            }
+
+            foreach (KeyValuePair<string, StreamableStream> pair in _streamableStreams)
+            {
+                if (_sessions.TryGetValue(pair.Key, out StreamableSession sessionState) &&
+                    sessionState.Initialized &&
+                    sessionState.LoggingEnabled)
+                {
+                    count++;
+                }
+            }
+
+            return count;
         }
 
         public void SendEvent(string eventName, object payload)

@@ -27,6 +27,19 @@ namespace OsEngine.MCP.Modules
         private readonly Action<string, object> _publishEvent;
         private readonly Func<OsDataMaster> _getOsDataMaster;
 
+        // load-completed наблюдения MCP-стороны: время UTC момента наблюдения, не факт загрузки.
+        // Запись живёт, пока сет в master.Sets (валидация на чтении статуса), сбрасывается на detach.
+        // Seeding на attach восстанавливает наблюдения: движок при re-attach синтетический
+        // повтор не шлёт (edge-состояния watcher'а сохранены), событие at-most-once.
+        private readonly object _loadCompletedLocker = new object();
+
+        private readonly Dictionary<string, DateTime> _setLoadCompletedAt = new Dictionary<string, DateTime>();
+
+        private readonly Dictionary<string, DateTime> _securityLoadCompletedAt = new Dictionary<string, DateTime>();
+
+        //Diagnostic only: live SSE subscriber count read before fan-out. Null = unknown, loss log skipped.
+        private readonly Func<int> _getLiveSubscriberCount;
+
         #endregion
 
         #region Events
@@ -38,9 +51,15 @@ namespace OsEngine.MCP.Modules
         #region Constructors
 
         public OsDataApi(Action<string, object> publishEvent, Func<OsDataMaster> getOsDataMaster)
+            : this(publishEvent, getOsDataMaster, null)
+        {
+        }
+
+        public OsDataApi(Action<string, object> publishEvent, Func<OsDataMaster> getOsDataMaster, Func<int> getLiveSubscriberCount)
         {
             _publishEvent = publishEvent;
             _getOsDataMaster = getOsDataMaster;
+            _getLiveSubscriberCount = getLiveSubscriberCount;
         }
 
         #endregion
@@ -323,7 +342,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "data_get_set_status",
-                    Description = "Get aggregated status and percent load of an OsData set",
+                    Description = "Get aggregated status and percent load of an OsData set. Includes load_completed_at: ISO 8601 UTC observation time of the last completed load (null until first observation; SSE delivery is at-most-once, no replay)",
                     InputSchema = new
                     {
                         type = "object",
@@ -337,7 +356,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "data_get_security_status",
-                    Description = "Get status of a specific security/timeframe in an OsData set",
+                    Description = "Get status of a specific security/timeframe in an OsData set. Includes load_completed_at: ISO 8601 UTC observation time of the last completed load (null until first observation; SSE delivery is at-most-once, no replay)",
                     InputSchema = new
                     {
                         type = "object",
@@ -1407,6 +1426,10 @@ namespace OsEngine.MCP.Modules
 
                 if (set == null)
                 {
+                    // Record must not outlive its set: a removed set may be re-added later
+                    // and must not report a completion observed in the previous life.
+                    RemoveSetCompletionRecords(NormalizeSetName(name));
+
                     return new McpJsonRpcError
                     {
                         Code = -32602,
@@ -1419,7 +1442,8 @@ namespace OsEngine.MCP.Modules
                     name = set.SetName,
                     regime = set.BaseSettings.Regime.ToString(),
                     status = set.GetAggregateStatus().ToString(),
-                    percent_load = set.PercentLoad()
+                    percent_load = set.PercentLoad(),
+                    load_completed_at = GetSetLoadCompletedAt(set.SetName)
                 };
             }
             catch (ArgumentException ex)
@@ -1494,6 +1518,9 @@ namespace OsEngine.MCP.Modules
 
                 if (set == null)
                 {
+                    // Record must not outlive its set (see GetSetStatus)
+                    RemoveSetCompletionRecords(NormalizeSetName(name));
+
                     return new McpJsonRpcError
                     {
                         Code = -32602,
@@ -1503,6 +1530,8 @@ namespace OsEngine.MCP.Modules
 
                 if (set.SecuritiesLoad == null || set.SecuritiesLoad.Count == 0)
                 {
+                    RemoveSecurityCompletionRecords(set.SetName, securityName);
+
                     return new McpJsonRpcError
                     {
                         Code = -32602,
@@ -1524,6 +1553,8 @@ namespace OsEngine.MCP.Modules
 
                 if (security == null)
                 {
+                    RemoveSecurityCompletionRecords(set.SetName, securityName);
+
                     return new McpJsonRpcError
                     {
                         Code = -32602,
@@ -1533,6 +1564,8 @@ namespace OsEngine.MCP.Modules
 
                 if (security.SecLoaders == null || security.SecLoaders.Count == 0)
                 {
+                    RemoveSecurityCompletionRecords(set.SetName, securityName);
+
                     return new McpJsonRpcError
                     {
                         Code = -32602,
@@ -1554,6 +1587,8 @@ namespace OsEngine.MCP.Modules
 
                 if (loader == null)
                 {
+                    RemovePairCompletionRecord(GetPairKey(set.SetName, securityName, timeFrame));
+
                     return new McpJsonRpcError
                     {
                         Code = -32602,
@@ -1572,7 +1607,8 @@ namespace OsEngine.MCP.Modules
                     time_end = loader.TimeEnd,
                     objects_count = loader.Objects(),
                     percent_load = loader.PercentLoad(),
-                    status = loader.Status.ToString()
+                    status = loader.Status.ToString(),
+                    load_completed_at = GetSecurityLoadCompletedAt(GetPairKey(set.SetName, securityName, timeFrame))
                 };
             }
             catch (ArgumentException ex)
@@ -1622,7 +1658,9 @@ namespace OsEngine.MCP.Modules
 
         /// <summary>
         /// Attaches event handlers to the current OsData master.
-        /// Call when OsData mode is opened.
+        /// Call when OsData mode is opened. Seeds load-completed observations for
+        /// already-finished loads: the engine watcher keeps its edge states across
+        /// detach, so a re-attach never gets a synthetic re-fire.
         /// </summary>
         public void AttachToMaster()
         {
@@ -1639,6 +1677,8 @@ namespace OsEngine.MCP.Modules
 
                 master.SetLoadCompletedEvent += Master_SetLoadCompletedEvent;
                 master.SecurityLoadCompletedEvent += Master_SecurityLoadCompletedEvent;
+
+                SeedLoadCompletions(master);
             }
             catch (Exception ex)
             {
@@ -1648,12 +1688,19 @@ namespace OsEngine.MCP.Modules
 
         /// <summary>
         /// Detaches event handlers from the previous OsData master.
-        /// Call when OsData mode is closed.
+        /// Call when OsData mode is closed. Clears all load-completed observations:
+        /// a new attach must not report a completion observed in the previous session.
         /// </summary>
         public void DetachFromMaster()
         {
             try
             {
+                lock (_loadCompletedLocker)
+                {
+                    _setLoadCompletedAt.Clear();
+                    _securityLoadCompletedAt.Clear();
+                }
+
                 OsDataMaster master = _getOsDataMaster?.Invoke();
 
                 if (master == null)
@@ -1678,6 +1725,10 @@ namespace OsEngine.MCP.Modules
         {
             try
             {
+                LogIfNoLiveSubscribers(setName);
+
+                RecordSetLoadCompleted(setName);
+
                 _publishEvent?.Invoke("data_set_load_completed_event", new
                 {
                     name = setName,
@@ -1694,6 +1745,9 @@ namespace OsEngine.MCP.Modules
         {
             try
             {
+                // Security-level loss is not logged: per-sec events are too noisy for diagnostics
+                RecordSecurityLoadCompleted(GetPairKey(setName, securityName, timeFrame));
+
                 _publishEvent?.Invoke("data_set_security_load_completed_event", new
                 {
                     name = setName,
@@ -1705,6 +1759,313 @@ namespace OsEngine.MCP.Modules
             catch (Exception ex)
             {
                 SendLog(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        #endregion
+
+        #region Load completed observation store
+
+        private static string GetPairKey(string setName, string securityName, TimeFrame timeFrame)
+        {
+            // Same key layout as the engine watcher edge states (OsDataMaster.GetSecurityLoadCompletedKey)
+            return setName + "|" + securityName + "|" + timeFrame;
+        }
+
+        private static string NormalizeSetName(string name)
+        {
+            // Same name resolution as OsDataMaster.GetSet
+            if (string.IsNullOrEmpty(name))
+            {
+                return name;
+            }
+
+            return name.StartsWith("Set_", StringComparison.InvariantCultureIgnoreCase)
+                ? name
+                : "Set_" + name;
+        }
+
+        private void RecordSetLoadCompleted(string setName)
+        {
+            if (string.IsNullOrEmpty(setName))
+            {
+                return;
+            }
+
+            lock (_loadCompletedLocker)
+            {
+                _setLoadCompletedAt[setName] = DateTime.UtcNow;
+            }
+        }
+
+        private void RecordSecurityLoadCompleted(string key)
+        {
+            if (string.IsNullOrEmpty(key))
+            {
+                return;
+            }
+
+            lock (_loadCompletedLocker)
+            {
+                _securityLoadCompletedAt[key] = DateTime.UtcNow;
+            }
+        }
+
+        private string GetSetLoadCompletedAt(string setName)
+        {
+            lock (_loadCompletedLocker)
+            {
+                DateTime observedAt;
+
+                if (_setLoadCompletedAt.TryGetValue(setName, out observedAt))
+                {
+                    return observedAt.ToString("o", CultureInfo.InvariantCulture);
+                }
+            }
+
+            return null;
+        }
+
+        private string GetSecurityLoadCompletedAt(string key)
+        {
+            lock (_loadCompletedLocker)
+            {
+                DateTime observedAt;
+
+                if (_securityLoadCompletedAt.TryGetValue(key, out observedAt))
+                {
+                    return observedAt.ToString("o", CultureInfo.InvariantCulture);
+                }
+            }
+
+            return null;
+        }
+
+        private void RemoveSetCompletionRecords(string setName)
+        {
+            if (string.IsNullOrEmpty(setName))
+            {
+                return;
+            }
+
+            string pairPrefix = setName + "|";
+
+            lock (_loadCompletedLocker)
+            {
+                _setLoadCompletedAt.Remove(setName);
+
+                List<string> pairKeys = null;
+
+                foreach (KeyValuePair<string, DateTime> pair in _securityLoadCompletedAt)
+                {
+                    if (pair.Key != null && pair.Key.StartsWith(pairPrefix, StringComparison.Ordinal))
+                    {
+                        if (pairKeys == null)
+                        {
+                            pairKeys = new List<string>();
+                        }
+
+                        pairKeys.Add(pair.Key);
+                    }
+                }
+
+                if (pairKeys != null)
+                {
+                    for (int i = 0; i < pairKeys.Count; i++)
+                    {
+                        _securityLoadCompletedAt.Remove(pairKeys[i]);
+                    }
+                }
+            }
+        }
+
+        private void RemoveSecurityCompletionRecords(string setName, string securityName)
+        {
+            if (string.IsNullOrEmpty(setName) || string.IsNullOrEmpty(securityName))
+            {
+                return;
+            }
+
+            string pairPrefix = setName + "|" + securityName + "|";
+
+            lock (_loadCompletedLocker)
+            {
+                List<string> pairKeys = null;
+
+                foreach (KeyValuePair<string, DateTime> pair in _securityLoadCompletedAt)
+                {
+                    if (pair.Key != null && pair.Key.StartsWith(pairPrefix, StringComparison.Ordinal))
+                    {
+                        if (pairKeys == null)
+                        {
+                            pairKeys = new List<string>();
+                        }
+
+                        pairKeys.Add(pair.Key);
+                    }
+                }
+
+                if (pairKeys != null)
+                {
+                    for (int i = 0; i < pairKeys.Count; i++)
+                    {
+                        _securityLoadCompletedAt.Remove(pairKeys[i]);
+                    }
+                }
+            }
+        }
+
+        private void RemovePairCompletionRecord(string key)
+        {
+            if (string.IsNullOrEmpty(key))
+            {
+                return;
+            }
+
+            lock (_loadCompletedLocker)
+            {
+                _securityLoadCompletedAt.Remove(key);
+            }
+        }
+
+        /// <summary>
+        /// Fills observations for loads that finished before this MCP session attached
+        /// (or before re-attach: the engine watcher does not re-fire, its edge states survive detach).
+        /// Predicates mirror the engine watcher: set level — Regime On and IsLoadFinished(),
+        /// pair level — Regime On and loader.Status == Load. In-memory walk only, no IO.
+        /// </summary>
+        private void SeedLoadCompletions(OsDataMaster master)
+        {
+            try
+            {
+                List<OsDataSet> setsSnapshot = SnapshotSets(master);
+
+                for (int i = 0; i < setsSnapshot.Count; i++)
+                {
+                    OsDataSet set = setsSnapshot[i];
+
+                    if (set == null ||
+                        string.IsNullOrEmpty(set.SetName) ||
+                        set.BaseSettings == null ||
+                        set.BaseSettings.Regime != DataSetState.On)
+                    {
+                        continue;
+                    }
+
+                    if (set.IsLoadFinished())
+                    {
+                        RecordSetLoadCompleted(set.SetName);
+                    }
+
+                    if (set.SecuritiesLoad == null)
+                    {
+                        continue;
+                    }
+
+                    for (int j = 0; j < set.SecuritiesLoad.Count; j++)
+                    {
+                        SecurityToLoad security = set.SecuritiesLoad[j];
+
+                        if (security == null ||
+                            security.SecLoaders == null)
+                        {
+                            continue;
+                        }
+
+                        for (int k = 0; k < security.SecLoaders.Count; k++)
+                        {
+                            SecurityTfLoader loader = security.SecLoaders[k];
+
+                            if (loader != null &&
+                                loader.Status == SecurityLoadStatus.Load)
+                            {
+                                RecordSecurityLoadCompleted(GetPairKey(set.SetName, security.SecName, loader.TimeFrame));
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // Seeding is best-effort recovery: a missed observation is refilled by the next
+                // completion event or the next attach, so it is diagnostics, not an error path
+                SendLog("OsData load-completed seeding skipped: " + ex.Message, LogMessageType.Connect);
+            }
+        }
+
+        /// <summary>
+        /// Materializes a snapshot of master.Sets so the seed walk is isolated from concurrent
+        /// Add/Remove (watcher precedent CheckLoadCompletedStates). The kernel sets locker is
+        /// private to the kernel, so the copy is index-based and treats a concurrent shrink as end-of-list.
+        /// </summary>
+        private static List<OsDataSet> SnapshotSets(OsDataMaster master)
+        {
+            List<OsDataSet> snapshot = new List<OsDataSet>();
+
+            List<OsDataSet> sets = master.Sets;
+
+            if (sets == null)
+            {
+                return snapshot;
+            }
+
+            for (int i = 0; ; i++)
+            {
+                OsDataSet set;
+
+                try
+                {
+                    if (i >= sets.Count)
+                    {
+                        break;
+                    }
+
+                    set = sets[i];
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    break;
+                }
+
+                if (set != null)
+                {
+                    snapshot.Add(set);
+                }
+            }
+
+            return snapshot;
+        }
+
+        /// <summary>
+        /// One Connect log line when a set-level completion is published with zero live SSE
+        /// subscribers: at-most-once delivery loses the event, the log is the only trace.
+        /// The count is read before fan-out and is approximate by design (diagnostics only).
+        /// </summary>
+        private void LogIfNoLiveSubscribers(string setName)
+        {
+            Func<int> counter = _getLiveSubscriberCount;
+
+            if (counter == null)
+            {
+                return;
+            }
+
+            int liveSubscribers;
+
+            try
+            {
+                liveSubscribers = counter();
+            }
+            catch (Exception ex)
+            {
+                SendLog(ex.ToString(), LogMessageType.Error);
+                return;
+            }
+
+            if (liveSubscribers == 0)
+            {
+                SendLog($"[OsData] data_set_load_completed_event '{setName}' published with 0 live SSE subscribers, event lost (at-most-once); recover via data_get_set_status load_completed_at",
+                    LogMessageType.Connect);
             }
         }
 

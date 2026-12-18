@@ -138,8 +138,8 @@
 | `data_set_securities_remove` | Удалить бумаги из сета данных |
 | `data_set_on` | Включить сет данных (запустить загрузку) |
 | `data_set_off` | Выключить сет данных |
-| `data_get_set_status` | Агрегированный статус загрузки сета (`regime`, `status`, `percent_load`) |
-| `data_get_security_status` | Статус загрузки бумаги/таймфрейма (`time_start`, `time_end`, `objects_count`, `percent_load`, `status`). `timeframe` принимает `"MarketDepthHistory"` |
+| `data_get_set_status` | Агрегированный статус загрузки сета (`regime`, `status`, `percent_load`, `load_completed_at`) |
+| `data_get_security_status` | Статус загрузки бумаги/таймфрейма (`time_start`, `time_end`, `objects_count`, `percent_load`, `status`, `load_completed_at`). `timeframe` принимает `"MarketDepthHistory"` |
 | `bot_get_list` | Список загруженных роботов |
 | `bot_create` | Создать нового робота |
 | `bot_delete` | Удалить робота |
@@ -332,6 +332,8 @@ curl -N -H "X-Api-Key: osengine-mcp-default-key" -H "Accept: text/event-stream" 
 | `heartbeat` | `notifications/message` (уровень `debug`) |
 
 Формат `notifications/message`: `params.level` (из `LogMessageType`), `params.logger = "osengine"`, `params.data = { event, payload }`.
+
+**Контракт доставки: at-most-once, replay отсутствует.** Событие уходит только открытым в момент публикации v2-стримам (сессия `initialized` + logging включён) и v1-клиентам; пере-GET стрима пропущенное окно не добирает. Клиент обязан после коннекта проверить состояние pull-запросом (`data_get_set_status`), а не дожидаться события. Факт завершённой загрузки — поле `load_completed_at` статус-инструментов (ISO 8601 UTC, время наблюдения MCP-стороной, не факт загрузки; `null` до первого наблюдения). Потеря set-level события при 0 живых подписчиках видна одной лог-строкой уровня Connect.
 
 `server_instance.log` и `server_instance_get_log` маскируют точные совпадения значений Password-параметров и параметра `Public key` (String, BUG-0421; канон `MaskSecret`, BUG-1089: любое непустое значение — константа `****`, пустое остаётся пустым; концы секрета и его точная длина не раскрываются). Значения короче 5 символов в тексте не подменяются (неотличимы от обычных слов), прочие String-параметры с кустарными токенами и экранированные вхождения не покрываются.
 

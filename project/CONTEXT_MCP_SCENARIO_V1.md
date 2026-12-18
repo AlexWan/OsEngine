@@ -211,6 +211,8 @@ tasklist //FI "IMAGENAME eq OsEngine.exe"
    - `data_set_load_completed_event` — сет завершил загрузку;
    - `data_set_security_load_completed_event` — конкретная бумага в сете завершила загрузку.
 
+   > **Контракт доставки: at-most-once, replay нет.** Событие уходит только живым подписчикам в момент публикации; подписавшийся позже его не догонит. После коннекта проверяй статус pull-методом `data_get_set_status`: у завершённой загрузки там поле `load_completed_at` (ISO 8601 UTC, время наблюдения MCP-стороной, не факт загрузки; `null` до первого наблюдения). Потеря set-level события при 0 подписчиках видна в логе одной строкой Connect.
+
    ```bash
    curl -s -H "X-Api-Key: osengine-mcp-default-key" \
      http://localhost:6500/api/v1/events
