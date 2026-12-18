@@ -437,6 +437,10 @@ namespace OsEngine.OsOptimizer
                 TimeStart = DateTime.MinValue;
                 TimeEnd = DateTime.MinValue;
             }
+
+            // Phases are derived from the window; an unset window means no phases
+            Fazes = new List<OptimizerFaze>();
+            PhasesChangedEvent?.Invoke();
         }
 
         public event Action<List<Security>> NewSecurityEvent;
