@@ -684,6 +684,12 @@ namespace OsEngine.OsData
 
                 if (set.BaseSettings.Regime == DataSetState.On)
                 {
+                    // A set without loaders never loaded data. Its completion must not fire and must not be cached.
+                    if (!set.HasSecuritiesWithLoaders())
+                    {
+                        continue;
+                    }
+
                     isSetFinished = set.IsLoadFinished();
                     setPercent = set.PercentLoad();
                 }
