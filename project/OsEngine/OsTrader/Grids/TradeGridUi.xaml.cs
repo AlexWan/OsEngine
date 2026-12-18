@@ -1879,6 +1879,7 @@ namespace OsEngine.OsTrader.Grids
             try
             {
                 Enum.TryParse(ComboBoxProfitRegime.SelectedItem.ToString(), out TradeGrid.StopAndProfit.ProfitRegime);
+                TradeGrid.InvalidateGridState();
                 TradeGrid.Save();
             }
             catch (Exception ex)
@@ -1892,6 +1893,7 @@ namespace OsEngine.OsTrader.Grids
             try
             {
                 Enum.TryParse(ComboBoxProfitValueType.SelectedItem.ToString(), out TradeGrid.StopAndProfit.ProfitValueType);
+                TradeGrid.InvalidateGridState();
                 TradeGrid.Save();
             }
             catch (Exception ex)
@@ -1910,6 +1912,7 @@ namespace OsEngine.OsTrader.Grids
                 }
 
                 TradeGrid.StopAndProfit.ProfitValue = TextBoxProfitValue.Text.ToDecimal();
+                TradeGrid.InvalidateGridState();
                 TradeGrid.Save();
             }
             catch
@@ -1923,6 +1926,7 @@ namespace OsEngine.OsTrader.Grids
             try
             {
                 TradeGrid.StopAndProfit.StopTradingAfterProfit = CheckBoxStopByProfit.IsChecked.Value;
+                TradeGrid.InvalidateGridState();
                 TradeGrid.Save();
             }
             catch
@@ -1938,6 +1942,7 @@ namespace OsEngine.OsTrader.Grids
                 if (ComboBoxStopRegime.SelectedItem.ToString() != TradeGrid.StopAndProfit.StopRegime.ToString())
                 {
                     Enum.TryParse(ComboBoxStopRegime.SelectedItem.ToString(), out TradeGrid.StopAndProfit.StopRegime);
+                    TradeGrid.InvalidateGridState();
                     TradeGrid.Save();
 
                     if (TradeGrid.StopAndProfit.StopRegime != OnOffRegime.Off)
@@ -1957,6 +1962,7 @@ namespace OsEngine.OsTrader.Grids
             try
             {
                 Enum.TryParse(ComboBoxStopValueType.SelectedItem.ToString(), out TradeGrid.StopAndProfit.StopValueType);
+                TradeGrid.InvalidateGridState();
                 TradeGrid.Save();
             }
             catch (Exception ex)
@@ -1975,6 +1981,7 @@ namespace OsEngine.OsTrader.Grids
                 }
 
                 TradeGrid.StopAndProfit.StopValue = TextBoxStopValue.Text.ToDecimal();
+                TradeGrid.InvalidateGridState();
                 TradeGrid.Save();
             }
             catch

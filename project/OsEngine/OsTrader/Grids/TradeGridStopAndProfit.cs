@@ -28,6 +28,9 @@ namespace OsEngine.OsTrader.Grids
         public TradeGridValueType TrailStopValueType = TradeGridValueType.Percent;
         public decimal TrailStopValue = 0.8m;
 
+        // Owning grid, set at construction. Out-of-band param edits use it to drop the cached grid state.
+        internal TradeGrid Owner;
+
         public string GetSaveString()
         {
             string result = "";
@@ -86,11 +89,26 @@ namespace OsEngine.OsTrader.Grids
 
         public void Process(TradeGrid grid)
         {
+            bool trailActive = TrailStopRegime == OnOffRegime.On
+                && TrailStopValue > 0;
+
+            // Tick-gate: cached grid state unchanged since the last pass means prices cannot change.
+            // Trail stop reads live candles every tick, so it is never gated.
+            if (trailActive == false
+                && (ProfitRegime != OnOffRegime.Off || StopRegime != OnOffRegime.Off)
+                && grid.CanSkipStopAndProfitCycle())
+            {
+                return;
+            }
+
+            long epochAtStart = grid.CaptureGridEpoch();
+
             List<TradeGridLine> lines = grid.GetLinesWithOpenPosition();
 
             if (lines == null
                 || lines.Count == 0)
             {
+                grid.MarkStopAndProfitProcessed(epochAtStart);
                 return;
             }
 
@@ -121,6 +139,7 @@ namespace OsEngine.OsTrader.Grids
 
                 if (middleEntryPrice == 0)
                 {
+                    grid.MarkStopAndProfitProcessed(epochAtStart);
                     return;
                 }
 
@@ -136,6 +155,8 @@ namespace OsEngine.OsTrader.Grids
                     SetStop(grid, middleEntryPrice, positions);
                 }
             }
+
+            grid.MarkStopAndProfitProcessed(epochAtStart);
         }
 
         private void SetProfit(TradeGrid grid, decimal middleEntryPrice, List<Position> positions)

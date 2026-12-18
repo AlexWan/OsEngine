@@ -39,6 +39,9 @@ namespace OsEngine.OsTrader.Grids
             Tab.PositionOpeningFailEvent += Tab_PositionOpeningFailEvent;
             Tab.PositionClosingFailEvent += Tab_PositionClosingFailEvent;
 
+            Tab.MyTradeEvent += Tab_MyTradeEvent;
+            Tab.OrderUpdateEvent += Tab_OrderUpdateEvent;
+
             StartProgram = startProgram;
 
             NonTradePeriods = new TradeGridNonTradePeriods(tab.TabName + "Grid" + number);
@@ -48,12 +51,14 @@ namespace OsEngine.OsTrader.Grids
             StopBy.LogMessageEvent += SendNewLogMessage;
 
             StopAndProfit = new TradeGridStopAndProfit();
+            StopAndProfit.Owner = this;
             StopAndProfit.LogMessageEvent += SendNewLogMessage;
 
             AutoStarter = new TradeGridAutoStarter();
             AutoStarter.LogMessageEvent += SendNewLogMessage;
 
             GridCreator = new TradeGridCreator();
+            GridCreator.Owner = this;
             GridCreator.LogMessageEvent += SendNewLogMessage;
 
             ErrorsReaction = new TradeGridErrorsReaction(this);
@@ -248,6 +253,9 @@ namespace OsEngine.OsTrader.Grids
             {
                 SendNewLogMessage(e.ToString(), LogMessageType.Error);
             }
+
+            // A config reload can replace lines and parameters without raising events.
+            InvalidateGridState();
         }
 
         public void Delete()
@@ -263,6 +271,8 @@ namespace OsEngine.OsTrader.Grids
                 Tab.Connector.TestStartEvent -= Connector_TestStartEvent;
                 Tab.PositionOpeningFailEvent -= Tab_PositionOpeningFailEvent;
                 Tab.PositionClosingFailEvent -= Tab_PositionClosingFailEvent;
+                Tab.MyTradeEvent -= Tab_MyTradeEvent;
+                Tab.OrderUpdateEvent -= Tab_OrderUpdateEvent;
 
                 Tab = null;
             }
@@ -283,6 +293,7 @@ namespace OsEngine.OsTrader.Grids
             if (StopAndProfit != null)
             {
                 StopAndProfit.LogMessageEvent -= SendNewLogMessage;
+                StopAndProfit.Owner = null;
                 StopAndProfit = null;
             }
 
@@ -295,6 +306,7 @@ namespace OsEngine.OsTrader.Grids
             if (GridCreator != null)
             {
                 GridCreator.LogMessageEvent -= SendNewLogMessage;
+                GridCreator.Owner = null;
                 GridCreator = null;
             }
 
@@ -341,6 +353,8 @@ namespace OsEngine.OsTrader.Grids
         {
             try
             {
+                InvalidateGridState();
+
                 List<TradeGridLine> lines = GridCreator.Lines;
 
                 if (lines == null)
@@ -364,6 +378,8 @@ namespace OsEngine.OsTrader.Grids
         {
             try
             {
+                InvalidateGridState();
+
                 if (Regime != TradeGridRegime.Off)
                 {
                     bool isInArray = false;
@@ -396,6 +412,8 @@ namespace OsEngine.OsTrader.Grids
         {
             try
             {
+                InvalidateGridState();
+
                 if (Regime != TradeGridRegime.Off)
                 {
                     bool isInArray = false;
@@ -447,6 +465,12 @@ namespace OsEngine.OsTrader.Grids
                 if (_regime == value)
                 {
                     return;
+                }
+
+                // Entering On must repeat a full pass over state cached while the grid was idle.
+                if (value == TradeGridRegime.On)
+                {
+                    InvalidateGridState();
                 }
 
                 _regime = value;
@@ -724,6 +748,8 @@ namespace OsEngine.OsTrader.Grids
 
         private void Tab_PositionOpeningSuccesEvent(Position position)
         {
+            InvalidateGridState();
+
             if (Regime != TradeGridRegime.Off)
             {
 
@@ -760,6 +786,8 @@ namespace OsEngine.OsTrader.Grids
 
         private void Tab_PositionClosingSuccesEvent(Position position)
         {
+            InvalidateGridState();
+
             if (Regime == TradeGridRegime.On)
             {
                 _firstPositionIsOpen = true;
@@ -1301,6 +1329,7 @@ namespace OsEngine.OsTrader.Grids
                     {
                         line.Position = null;
                         line.PositionNum = -1;
+                        InvalidateGridState();
                     }
                 }
             }
@@ -1325,6 +1354,11 @@ namespace OsEngine.OsTrader.Grids
 
         private void TrySetLimitProfit()
         {
+            if (ShouldRunLimitProfitLayer() == false)
+            {
+                return;
+            }
+
             // 1 проверяем отзыв не правильных лимиток
 
             int countRejectOrders = TryCancelWrongCloseProfitOrders();
@@ -1382,6 +1416,8 @@ namespace OsEngine.OsTrader.Grids
         {
             List<TradeGridLine> linesOpenPoses = GetLinesWithOpenPosition();
 
+            bool pendingRetry = false;
+
             for (int i = 0; i < linesOpenPoses.Count; i++)
             {
                 Position pos = linesOpenPoses[i].Position;
@@ -1402,6 +1438,7 @@ namespace OsEngine.OsTrader.Grids
                 if (CheckMicroVolumes == true
                     && Tab.CanTradeThisVolume(volume) == false)
                 {
+                    pendingRetry = true;
                     continue;
                 }
 
@@ -1411,6 +1448,7 @@ namespace OsEngine.OsTrader.Grids
                     if (pos.ProfitOrderPrice > Tab.Security.PriceLimitHigh
                         || pos.ProfitOrderPrice < Tab.Security.PriceLimitLow)
                     {
+                        pendingRetry = true;
                         continue;
                     }
                 }
@@ -1425,16 +1463,30 @@ namespace OsEngine.OsTrader.Grids
                     if (pos.ProfitOrderPrice > maxPriceUp
                      || pos.ProfitOrderPrice < minPriceDown)
                     {
+                        pendingRetry = true;
                         continue;
                     }
                 }
 
                 Tab.CloseAtLimitUnsafe(pos, pos.ProfitOrderPrice, volume);
+
+                // A silent exit inside the placement call leaves no order. Only CloseActive proves placement.
+                if (pos.CloseActive == false)
+                {
+                    pendingRetry = true;
+                }
             }
+
+            _profitLimitPendingRetry = pendingRetry;
         }
 
         private void CheckStopTradingAfterProfit()
         {
+            if (CanSkipStopAndProfitCycle())
+            {
+                return;
+            }
+
             List<TradeGridLine> linesOpenPoses = GetLinesWithOpenPosition();
 
             // И если линий с открытыми позами нет - переключаемся в CloseForced
@@ -2346,12 +2398,14 @@ namespace OsEngine.OsTrader.Grids
                     {
                         line.Position = null;
                         line.PositionNum = -1;
+                        InvalidateGridState();
                     }
 
                     else if (line.Position.State == PositionStateType.Deleted)
                     {
                         line.Position = null;
                         line.PositionNum = -1;
+                        InvalidateGridState();
                     }
                 }
             }
@@ -2380,6 +2434,7 @@ namespace OsEngine.OsTrader.Grids
                         {
                             isInArray = true;
                             line.Position = positions[j];
+                            InvalidateGridState();
                             break;
                         }
                     }
@@ -2388,6 +2443,7 @@ namespace OsEngine.OsTrader.Grids
                     {
                         line.Position = null;
                         line.PositionNum = -1;
+                        InvalidateGridState();
                     }
                 }
             }
@@ -2436,6 +2492,7 @@ namespace OsEngine.OsTrader.Grids
 
                         line.Position = null;
                         line.PositionNum = -1;
+                        InvalidateGridState();
                         continue;
                     }
 
@@ -2766,88 +2823,221 @@ namespace OsEngine.OsTrader.Grids
             }
         }
 
+        #region Grid state cache
+
+        // MiddleEntryPrice recomputation dominates the tick cost of the profit layer.
+        // The cache is valid while no mutation raises an event that bumps the epoch.
+
+        private readonly object _middleEntryLock = new object();
+
+        private decimal _middleEntryPriceCache;
+
+        private bool _middleEntryPriceDirty = true;
+
+        private long _gridEpoch;
+
+        private long _middleEntryEpoch;
+
+        private long _spProcessedEpoch;
+
+        private bool _profitLimitPendingRetry;
+
+        internal void InvalidateGridState()
+        {
+            lock (_middleEntryLock)
+            {
+                _middleEntryPriceDirty = true;
+                _gridEpoch++;
+            }
+        }
+
+        internal long CaptureGridEpoch()
+        {
+            lock (_middleEntryLock)
+            {
+                return _gridEpoch;
+            }
+        }
+
+        internal void MarkStopAndProfitProcessed(long epoch)
+        {
+            lock (_middleEntryLock)
+            {
+                _spProcessedEpoch = epoch;
+            }
+        }
+
+        internal bool CanSkipStopAndProfitCycle()
+        {
+            lock (_middleEntryLock)
+            {
+                return _middleEntryPriceDirty == false
+                    && _spProcessedEpoch == _gridEpoch;
+            }
+        }
+
+        // Placements blocked by market gates must be retried on every tick.
+        private bool ShouldRunLimitProfitLayer()
+        {
+            if (_profitLimitPendingRetry)
+            {
+                return true;
+            }
+
+            lock (_middleEntryLock)
+            {
+                if (_middleEntryPriceDirty
+                    || _spProcessedEpoch != _gridEpoch)
+                {
+                    return true;
+                }
+            }
+
+            return HaveUnfinishedProfitPlacement();
+        }
+
+        private bool HaveUnfinishedProfitPlacement()
+        {
+            List<TradeGridLine> lines = GridCreator.Lines;
+
+            if (lines == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < lines.Count; i++)
+            {
+                Position pos = lines[i].Position;
+
+                if (pos != null
+                    && pos.OpenVolume != 0
+                    && pos.ProfitOrderPrice != 0
+                    && pos.CloseActive == false)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private void Tab_MyTradeEvent(MyTrade trade)
+        {
+            InvalidateGridState();
+        }
+
+        private void Tab_OrderUpdateEvent(Order order)
+        {
+            InvalidateGridState();
+        }
+
+        #endregion
+
         public decimal MiddleEntryPrice
         {
             get
             {
-                // 1 берём позиции по сетке
-
-                List<Position> positions = GetPositionByGrid();
-
-                if (positions == null
-                    || positions.Count == 0)
+                lock (_middleEntryLock)
                 {
-                    return 0;
-                }
-
-                // 2 берём из позиций все MyTrade по открывающим ордерам
-
-                List<MyTrade> tradesOpenPos = new List<MyTrade>();
-
-                for (int i = 0; i < positions.Count; i++)
-                {
-                    Position currentPos = positions[i];
-
-                    if (currentPos == null)
+                    if (_middleEntryPriceDirty == false
+                        && _middleEntryEpoch == _gridEpoch)
                     {
-                        continue;
+                        return _middleEntryPriceCache;
                     }
 
-                    List<Order> orders = currentPos.OpenOrders;
+                    // Stamp the epoch captured before the calculation. A mid-calculation invalidation then forces recompute.
+                    long epochAtStart = _gridEpoch;
 
-                    if (orders == null)
-                    {
-                        continue;
-                    }
+                    decimal result = CalculateMiddleEntryPrice();
 
-                    for (int j = 0; j < orders.Count; j++)
-                    {
-                        Order currentOrder = orders[j];
+                    _middleEntryPriceCache = result;
+                    _middleEntryPriceDirty = false;
+                    _middleEntryEpoch = epochAtStart;
 
-                        if (currentOrder == null)
-                        {
-                            continue;
-                        }
-
-                        List<MyTrade> myTrades = currentOrder.MyTrades;
-
-                        if (myTrades == null
-                            || myTrades.Count == 0)
-                        {
-                            continue;
-                        }
-
-                        tradesOpenPos.AddRange(myTrades);
-                    }
+                    return result;
                 }
-
-                if (tradesOpenPos.Count == 0)
-                {
-                    return 0;
-                }
-
-                // 3 считаем среднюю цену входа
-
-                decimal summ = 0;
-                decimal volume = 0;
-
-                for (int i = 0; i < tradesOpenPos.Count; i++)
-                {
-                    MyTrade trade = tradesOpenPos[i];
-
-                    if (trade == null)
-                    {
-                        continue;
-                    }
-
-                    volume += trade.Volume;
-                    summ += trade.Volume * trade.Price;
-                }
-
-                decimal result = summ / volume;
-
-                return result;
             }
+        }
+
+        private decimal CalculateMiddleEntryPrice()
+        {
+            // 1 берём позиции по сетке
+
+            List<Position> positions = GetPositionByGrid();
+
+            if (positions == null
+                || positions.Count == 0)
+            {
+                return 0;
+            }
+
+            // 2 берём из позиций все MyTrade по открывающим ордерам
+
+            List<MyTrade> tradesOpenPos = new List<MyTrade>();
+
+            for (int i = 0; i < positions.Count; i++)
+            {
+                Position currentPos = positions[i];
+
+                if (currentPos == null)
+                {
+                    continue;
+                }
+
+                List<Order> orders = currentPos.OpenOrders;
+
+                if (orders == null)
+                {
+                    continue;
+                }
+
+                for (int j = 0; j < orders.Count; j++)
+                {
+                    Order currentOrder = orders[j];
+
+                    if (currentOrder == null)
+                    {
+                        continue;
+                    }
+
+                    List<MyTrade> myTrades = currentOrder.MyTrades;
+
+                    if (myTrades == null
+                        || myTrades.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    tradesOpenPos.AddRange(myTrades);
+                }
+            }
+
+            if (tradesOpenPos.Count == 0)
+            {
+                return 0;
+            }
+
+            // 3 считаем среднюю цену входа
+
+            decimal summ = 0;
+            decimal volume = 0;
+
+            for (int i = 0; i < tradesOpenPos.Count; i++)
+            {
+                MyTrade trade = tradesOpenPos[i];
+
+                if (trade == null)
+                {
+                    continue;
+                }
+
+                volume += trade.Volume;
+                summ += trade.Volume * trade.Price;
+            }
+
+            decimal result = summ / volume;
+
+            return result;
         }
 
         public decimal MaxGridPrice

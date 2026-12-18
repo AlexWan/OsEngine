@@ -102,12 +102,33 @@ namespace OsEngine.OsTrader.Grids
 
         public List<TradeGridLine> Lines = new List<TradeGridLine>();
 
+        // Owning grid, set at construction. Mutators invalidate its cached state through this reference.
+        internal TradeGrid Owner;
+
+        // Raised after the lines collection changes.
+        public event Action LinesMutatedEvent;
+
+        private void RaiseLinesMutated()
+        {
+            if (LinesMutatedEvent != null)
+            {
+                LinesMutatedEvent();
+            }
+
+            if (Owner != null)
+            {
+                Owner.InvalidateGridState();
+            }
+        }
+
         public void CreateNewGrid(BotTabSimple tab, TradeGridPrimeType gridType)
         {
             // gridType не используется, и это не ошибка: линии одинаковы для обоих типов сеток,
             // разница между MarketMaking и OpenPosition — в торговой логике TradeGrid.Process.
             // Параметр оставлен для обратной совместимости с пользовательскими роботами.
             CreateMarketMakingGrid(tab);
+
+            RaiseLinesMutated();
         }
 
         public void DeleteGrid()
@@ -116,6 +137,8 @@ namespace OsEngine.OsTrader.Grids
             {
                 Lines.Clear();
             }
+
+            RaiseLinesMutated();
         }
 
         public void CreateNewLine()
@@ -126,6 +149,7 @@ namespace OsEngine.OsTrader.Grids
             newLine.Volume = 0;
             Lines.Add(newLine);
 
+            RaiseLinesMutated();
         }
 
         public void RemoveSelected(List<int> numbers)
@@ -148,6 +172,8 @@ namespace OsEngine.OsTrader.Grids
 
                 Lines.RemoveAt(curNumber);
             }
+
+            RaiseLinesMutated();
         }
 
         private void CreateMarketMakingGrid(BotTabSimple tab)
@@ -309,6 +335,9 @@ namespace OsEngine.OsTrader.Grids
 
         public void LoadLines(string str)
         {
+            // Invalidated unconditionally: a reload call drops cached state even when the payload is empty.
+            RaiseLinesMutated();
+
             if(string.IsNullOrEmpty(str))
             {
                 return;
@@ -331,6 +360,8 @@ namespace OsEngine.OsTrader.Grids
                     newLine.SetFromStr(line);
                     Lines.Add(newLine);
                 }
+
+                RaiseLinesMutated();
             }
             catch (Exception e)
             {

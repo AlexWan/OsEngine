@@ -3254,6 +3254,12 @@ namespace OsEngine.MCP.Modules
             ApplyEnumField<OnOffRegime>(parameters, "trail_stop_regime", value => stopAndProfit.TrailStopRegime = value);
             ApplyEnumField<TradeGridValueType>(parameters, "trail_stop_value_type", value => stopAndProfit.TrailStopValueType = value);
             ApplyDecimalField(parameters, "trail_stop_value", value => stopAndProfit.TrailStopValue = value);
+
+            // Settings can be applied while the grid trades. Out-of-band param edits must drop the cached grid state.
+            if (stopAndProfit.Owner != null)
+            {
+                stopAndProfit.Owner.InvalidateGridState();
+            }
         }
 
         private void ApplyGridTrailingUp(TrailingUp trailingUp, JsonElement parameters)
