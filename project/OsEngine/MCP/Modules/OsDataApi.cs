@@ -37,7 +37,7 @@ namespace OsEngine.MCP.Modules
 
         private readonly Dictionary<string, DateTime> _securityLoadCompletedAt = new Dictionary<string, DateTime>();
 
-        //Diagnostic only: live SSE subscriber count read before fan-out. Null = unknown, loss log skipped.
+        // Diagnostic only: live SSE subscriber count read before fan-out. Null = unknown, loss log skipped.
         private readonly Func<int> _getLiveSubscriberCount;
 
         #endregion
@@ -1695,21 +1695,21 @@ namespace OsEngine.MCP.Modules
         {
             try
             {
+                OsDataMaster master = _getOsDataMaster?.Invoke();
+
+                if (master != null)
+                {
+                    master.SetLoadCompletedEvent -= Master_SetLoadCompletedEvent;
+                    master.SecurityLoadCompletedEvent -= Master_SecurityLoadCompletedEvent;
+                }
+
+                // Cleared after unsubscription: an in-flight watcher event must not record
+                // an observation into the session that is already closed
                 lock (_loadCompletedLocker)
                 {
                     _setLoadCompletedAt.Clear();
                     _securityLoadCompletedAt.Clear();
                 }
-
-                OsDataMaster master = _getOsDataMaster?.Invoke();
-
-                if (master == null)
-                {
-                    return;
-                }
-
-                master.SetLoadCompletedEvent -= Master_SetLoadCompletedEvent;
-                master.SecurityLoadCompletedEvent -= Master_SecurityLoadCompletedEvent;
             }
             catch (Exception ex)
             {
@@ -1848,35 +1848,12 @@ namespace OsEngine.MCP.Modules
                 return;
             }
 
-            string pairPrefix = setName + "|";
-
             lock (_loadCompletedLocker)
             {
                 _setLoadCompletedAt.Remove(setName);
-
-                List<string> pairKeys = null;
-
-                foreach (KeyValuePair<string, DateTime> pair in _securityLoadCompletedAt)
-                {
-                    if (pair.Key != null && pair.Key.StartsWith(pairPrefix, StringComparison.Ordinal))
-                    {
-                        if (pairKeys == null)
-                        {
-                            pairKeys = new List<string>();
-                        }
-
-                        pairKeys.Add(pair.Key);
-                    }
-                }
-
-                if (pairKeys != null)
-                {
-                    for (int i = 0; i < pairKeys.Count; i++)
-                    {
-                        _securityLoadCompletedAt.Remove(pairKeys[i]);
-                    }
-                }
             }
+
+            RemovePairRecordsByPrefix(setName + "|");
         }
 
         private void RemoveSecurityCompletionRecords(string setName, string securityName)
@@ -1886,8 +1863,11 @@ namespace OsEngine.MCP.Modules
                 return;
             }
 
-            string pairPrefix = setName + "|" + securityName + "|";
+            RemovePairRecordsByPrefix(setName + "|" + securityName + "|");
+        }
 
+        private void RemovePairRecordsByPrefix(string pairPrefix)
+        {
             lock (_loadCompletedLocker)
             {
                 List<string> pairKeys = null;
@@ -1989,7 +1969,7 @@ namespace OsEngine.MCP.Modules
             {
                 // Seeding is best-effort recovery: a missed observation is refilled by the next
                 // completion event or the next attach, so it is diagnostics, not an error path
-                SendLog("OsData load-completed seeding skipped: " + ex.Message, LogMessageType.Connect);
+                SendLog("OsData load-completed seeding skipped: " + ex.ToString(), LogMessageType.Connect);
             }
         }
 

@@ -484,7 +484,7 @@ namespace OsEngine.MCP
         /// V1 /api/v1/events clients plus open v2 GET streams of initialized, logging-enabled sessions.
         /// Races with disconnects are acceptable — the value only drives a diagnostic log line.
         /// </summary>
-        public int LiveSubscriberCount()
+        internal int LiveSubscriberCount()
         {
             int count = 0;
 
