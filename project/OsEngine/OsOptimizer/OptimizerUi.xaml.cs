@@ -1576,11 +1576,6 @@ namespace OsEngine.OsOptimizer
                     // A reconfigured dataset makes the saved window stale; the coming reload adopts the new range
                     _master.ResetDataPeriods();
 
-                    if (_master.Fazes != null)
-                    {
-                        _master.Fazes.Clear();
-                    }
-
                     _master.UpdateServerToSettings();
                     _master.CreateBot();
 

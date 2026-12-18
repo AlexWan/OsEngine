@@ -261,7 +261,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_data_set_config",
-                    Description = "Set optimizer data source configuration. All fields are optional",
+                    Description = "Set optimizer data source configuration. All fields are optional. Not while optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -752,8 +752,13 @@ namespace OsEngine.MCP.Modules
             OptimizerMaster master = GetMasterRequired();
             OptimizerDataStorage storage = master.Storage;
 
+            EnsureNoSourceReconfigurationWhileRunning(parameters, master);
+
             lock (storage.SourceConfigurationLocker)
             {
+                // The re-check rejects a run started between the entry gate and the configuration lock
+                EnsureNoSourceReconfigurationWhileRunning(parameters, master);
+
                 string activeSetBefore = storage.ActiveSet;
                 string folderBefore = storage.PathToFolder;
                 TesterSourceDataType sourceTypeBefore = storage.SourceDataType;
@@ -2989,6 +2994,23 @@ namespace OsEngine.MCP.Modules
             {
                 throw new InvalidOperationException(
                     toolName + " must not be called while the optimization is running");
+            }
+        }
+
+        // Source fields reset the window and invalidate phases; a live executor reads Fazes by index mid-run
+        private void EnsureNoSourceReconfigurationWhileRunning(JsonElement parameters, OptimizerMaster master)
+        {
+            if (!parameters.TryGetProperty("source_type", out _)
+                && !parameters.TryGetProperty("set_name", out _)
+                && !parameters.TryGetProperty("folder_path", out _)
+                && !parameters.TryGetProperty("type_tester_data", out _))
+            {
+                return;
+            }
+
+            if (master._optimizerExecutor != null && master._optimizerExecutor.IsRunning)
+            {
+                throw new InvalidOperationException("Optimization is running. Stop the optimization before data source reconfiguration");
             }
         }
 
