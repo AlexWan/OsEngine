@@ -1115,7 +1115,15 @@ namespace OsEngine.MCP.Modules
             }
             catch
             {
-                bot.Delete();
+                try
+                {
+                    bot.Delete();
+                }
+                catch (Exception deleteError)
+                {
+                    SendLog("bot_create cleanup failed after error: " + deleteError, LogMessageType.Error);
+                }
+
                 throw;
             }
 
