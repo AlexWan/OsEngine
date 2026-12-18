@@ -1681,7 +1681,7 @@ namespace OsEngine.Journal
                 profitBar.YAxisType = AxisType.Secondary;
                 profitBar.LabelForeColor = Themes.ThemeManager.GetColorWinForms("JournalEquityTotalColor");
                 profitBar.ChartArea = "ChartAreaProfitBar";
-                profitBar.ShadowOffset = Themes.ThemeManager.GetChartSeriesShadow();
+                profitBar.ShadowOffset = 0;
 
                 Series nullLine = new Series("SeriesNullLine");
                 nullLine.ChartType = SeriesChartType.Line;
@@ -1703,7 +1703,7 @@ namespace OsEngine.Journal
                         profitMonthlyBar.LabelForeColor = Themes.ThemeManager.GetColorWinForms("JournalShortColor");
                         profitMonthlyBar.LabelBackColor = Themes.ThemeManager.GetColorWinForms("JournalChartBackColor");
                         profitMonthlyBar.ChartArea = "ChartAreaMonthlyBar";
-                        profitMonthlyBar.ShadowOffset = Themes.ThemeManager.GetChartSeriesShadow();
+                        profitMonthlyBar.ShadowOffset = 0;
                         profitMonthlyBar.SetCustomProperty("PointWidth", "1.0");
                     }
                 }
@@ -1718,7 +1718,7 @@ namespace OsEngine.Journal
                         profitYearlyBar.LabelForeColor = Themes.ThemeManager.GetColorWinForms("JournalShortColor");
                         profitYearlyBar.LabelBackColor = Themes.ThemeManager.GetColorWinForms("JournalChartBackColor");
                         profitYearlyBar.ChartArea = "ChartAreaYearlyBar";
-                        profitYearlyBar.ShadowOffset = Themes.ThemeManager.GetChartSeriesShadow();
+                        profitYearlyBar.ShadowOffset = 0;
                         profitYearlyBar.SetCustomProperty("PointWidth", "1.0");
                     }
                 }
@@ -3199,7 +3199,7 @@ namespace OsEngine.Journal
                 leverageBars.YAxisType = AxisType.Secondary;
                 leverageBars.LabelForeColor = Themes.ThemeManager.GetColorWinForms("JournalEquityTotalColor");
                 leverageBars.ChartArea = "ChartAreaPortfolioBar";
-                leverageBars.ShadowOffset = Themes.ThemeManager.GetChartSeriesShadow();
+                leverageBars.ShadowOffset = 0;
 
                 List<DateTime> allChange = new List<DateTime>();
 

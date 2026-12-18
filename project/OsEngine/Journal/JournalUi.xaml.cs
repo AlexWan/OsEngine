@@ -1293,7 +1293,7 @@ namespace OsEngine.Journal
                 profitBar.ChartType = SeriesChartType.Column;
                 profitBar.YAxisType = AxisType.Secondary;
                 profitBar.ChartArea = "ChartAreaProfitBar";
-                profitBar.ShadowOffset = Themes.ThemeManager.GetChartSeriesShadow();
+                profitBar.ShadowOffset = 0;
 
                 Series nullLine = new Series("SeriesNullLine");
                 nullLine.ChartType = SeriesChartType.Line;
@@ -1310,7 +1310,7 @@ namespace OsEngine.Journal
                     profitMonthlyBar.ChartType = SeriesChartType.Column;
                     profitMonthlyBar.YAxisType = AxisType.Secondary;
                     profitMonthlyBar.ChartArea = "ChartAreaMonthlyBar";
-                    profitMonthlyBar.ShadowOffset = Themes.ThemeManager.GetChartSeriesShadow();
+                    profitMonthlyBar.ShadowOffset = 0;
                     profitMonthlyBar.SetCustomProperty("PointWidth", "1.0");
                 }
 
@@ -1320,7 +1320,7 @@ namespace OsEngine.Journal
                     profitYearlyBar.ChartType = SeriesChartType.Column;
                     profitYearlyBar.YAxisType = AxisType.Secondary;
                     profitYearlyBar.ChartArea = "ChartAreaYearlyBar";
-                    profitYearlyBar.ShadowOffset = Themes.ThemeManager.GetChartSeriesShadow();
+                    profitYearlyBar.ShadowOffset = 0;
                     profitYearlyBar.SetCustomProperty("PointWidth", "1.0");
                 }
 
