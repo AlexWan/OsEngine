@@ -720,6 +720,8 @@ namespace OsEngine.Market.Servers.Optimizer
 
         public event Action<List<Security>> SecuritiesChangeEvent;
 
+        private List<string> _unmetSetTfRows = new List<string>();
+
         private void LoadSecurities()
         {
             try
@@ -731,6 +733,8 @@ namespace OsEngine.Market.Servers.Optimizer
                 TimeMin = DateTime.MaxValue;
                 TimeStart = DateTime.MinValue;
                 TimeNow = DateTime.MinValue;
+
+                _unmetSetTfRows = new List<string>();
 
                 if (_sourceDataType == TesterSourceDataType.Set && !string.IsNullOrWhiteSpace(_activeSet))
                 {
@@ -789,6 +793,12 @@ namespace OsEngine.Market.Servers.Optimizer
                 }
 
                 LoadSetSecuritiesTimeFrameSettings();
+
+                for (int i = 0; i < _unmetSetTfRows.Count; i++)
+                {
+                    SendLogMessage(OsLocalization.ConvertToLocString("Eng:Set time frame row is not satisfied by loaded data_Ru:Строка ТФ набора не удовлетворена загруженными данными_")
+                        + ". " + _unmetSetTfRows[i], LogMessageType.System);
+                }
 
                 SecuritiesChangeEvent?.Invoke(Securities);
 
@@ -928,6 +938,24 @@ namespace OsEngine.Market.Servers.Optimizer
 
                         security[security.Count - 1].TimeFrameSpan = timeFrameSpan;
                         security[security.Count - 1].TimeFrame = GetTimeFrame(timeFrameSpan);
+
+                        TimeFrame measuredFrame = security[security.Count - 1].TimeFrame;
+                        TimeFrame expectedFrame;
+                        // The folder name is a TF contract only for Set source; the measured TF keeps driving the load
+                        if (_sourceDataType == TesterSourceDataType.Set &&
+                            Enum.TryParse(Path.GetFileName(folderName), out expectedFrame) &&
+                            measuredFrame != expectedFrame)
+                        {
+                            SendLogMessage(OsLocalization.ConvertToLocString("Eng:Time frame of the set folder does not match the measured time frame of the file. Data is loaded with the measured time frame_Ru:ТФ папки набора не совпадает с измеренным ТФ файла. Данные загружаются с измеренным ТФ_")
+                                + " File: " + files[i] + ". Expected: " + expectedFrame + ". Measured: " + measuredFrame, LogMessageType.System);
+
+                            if (_unmetSetTfRows != null)
+                            {
+                                _unmetSetTfRows.Add(Path.GetFileName(Path.GetDirectoryName(folderName)) + "\\" + expectedFrame
+                                    + ": file " + Path.GetFileName(files[i]) + " measured " + measuredFrame);
+                            }
+                        }
+
                         // price step / шаг цены
 
                         decimal minPriceStep = decimal.MaxValue;
@@ -1152,6 +1180,16 @@ namespace OsEngine.Market.Servers.Optimizer
                 {
                     // files.Length is above zero here: the empty-folder guard returned before the loop.
                     SendLogMessage(OsLocalization.ConvertToLocString("Eng:All files in the folder were rejected. No candle securities loaded_Ru:Все файлы в папке отклонены. Свечные бумаги не загружены_") + ". Folder " + folderName + ". Files " + files.Length + ", loaded 0", LogMessageType.System);
+
+                    TimeFrame rejectedFolderFrame;
+                    if (_sourceDataType == TesterSourceDataType.Set &&
+                        _unmetSetTfRows != null &&
+                        Enum.TryParse(Path.GetFileName(folderName), out rejectedFolderFrame))
+                    {
+                        _unmetSetTfRows.Add(Path.GetFileName(Path.GetDirectoryName(folderName)) + "\\" + rejectedFolderFrame
+                            + ": no candle data accepted");
+                    }
+
                     return;
                 }
 
