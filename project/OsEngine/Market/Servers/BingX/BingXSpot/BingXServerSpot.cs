@@ -746,6 +746,7 @@ namespace OsEngine.Market.Servers.BinGxSpot
         private bool CheckTf(int timeFrameMinutes)
         {
             if (timeFrameMinutes == 1 ||
+                timeFrameMinutes == 3 ||
                 timeFrameMinutes == 5 ||
                 timeFrameMinutes == 15 ||
                 timeFrameMinutes == 30 ||
