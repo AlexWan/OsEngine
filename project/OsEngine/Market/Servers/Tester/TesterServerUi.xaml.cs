@@ -2120,6 +2120,7 @@ namespace OsEngine.Market.Servers.Tester
             DateTime to = DateFromSliderTo(SliderTo.Value);
             _server.TimeEnd = to;
             _server.SaveSecurityTestSettings();
+            _server.ClearTestPeriodRequest();
             TextBoxTo.Text = to.ToString(_currentCulture);
 
             if (to < _server.TimeStart)
@@ -2141,6 +2142,7 @@ namespace OsEngine.Market.Servers.Tester
             DateTime from = DateTime.MinValue.AddMinutes(SliderFrom.Value);
             _server.TimeStart = from;
             _server.SaveSecurityTestSettings();
+            _server.ClearTestPeriodRequest();
             TextBoxFrom.Text = from.ToString(_currentCulture);
 
             if (DateFromSliderTo(SliderTo.Value) < from)

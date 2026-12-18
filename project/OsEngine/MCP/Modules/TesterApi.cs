@@ -579,11 +579,15 @@ namespace OsEngine.MCP.Modules
 
             bool datesChanged = false;
 
+            DateTime requestedStart = DateTime.MinValue;
+            DateTime requestedEnd = DateTime.MinValue;
+
             if (parameters.TryGetProperty("date_from", out JsonElement dateFromElement)
                 && dateFromElement.ValueKind == JsonValueKind.String
                 && DateTime.TryParse(dateFromElement.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime dateFrom))
             {
                 server.TimeStart = dateFrom;
+                requestedStart = dateFrom;
                 datesChanged = true;
             }
 
@@ -592,6 +596,7 @@ namespace OsEngine.MCP.Modules
                 && DateTime.TryParse(dateToElement.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime dateTo))
             {
                 server.TimeEnd = dateTo;
+                requestedEnd = dateTo;
                 datesChanged = true;
             }
 
@@ -601,6 +606,7 @@ namespace OsEngine.MCP.Modules
                 server.NormalizeTestPeriod();
                 server.SaveSecurityTestSettings();
                 server.NotifyTestPeriodChanged();
+                server.RecordTestPeriodRequest(requestedStart, requestedEnd, "MCP params_set");
             }
 
             if (parameters.TryGetProperty("delete_trades_from_memory", out JsonElement deleteTradesElement)
