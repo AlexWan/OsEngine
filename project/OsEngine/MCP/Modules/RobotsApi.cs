@@ -11,6 +11,7 @@ using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using OsEngine.Candles;
 using OsEngine.Candles.Factory;
@@ -1099,16 +1100,9 @@ namespace OsEngine.MCP.Modules
             }
 
             // The bot constructor can create WPF/WinForms controls (WindowsFormsHost), so it must run on the UI thread (STA)
-            BotPanel bot = null;
-            if (MainWindow.GetDispatcher.CheckAccess())
-            {
-                bot = BotFactory.GetStrategyForName(strategyName, instanceName, master._startProgram, isScript);
-            }
-            else
-            {
-                bot = MainWindow.GetDispatcher.Invoke(() =>
-                    BotFactory.GetStrategyForName(strategyName, instanceName, master._startProgram, isScript));
-            }
+            BotPanel bot = InvokeOnUiThread(
+                () => BotFactory.GetStrategyForName(strategyName, instanceName, master._startProgram, isScript),
+                "bot_create");
 
             if (bot == null)
             {
@@ -1117,14 +1111,7 @@ namespace OsEngine.MCP.Modules
 
             try
             {
-                if (MainWindow.GetDispatcher.CheckAccess())
-                {
-                    master.CreateNewBot(bot);
-                }
-                else
-                {
-                    MainWindow.GetDispatcher.Invoke(() => master.CreateNewBot(bot));
-                }
+                InvokeOnUiThread(() => master.CreateNewBot(bot), "bot_create");
             }
             catch
             {
@@ -1135,6 +1122,66 @@ namespace OsEngine.MCP.Modules
             AttachBotLog(bot);
 
             return bot;
+        }
+
+        private const int UiDispatcherTimeoutSeconds = 30;
+
+        /// <summary>
+        /// Run a UI-thread operation from an MCP worker without blocking the MCP request forever
+        /// when the WPF dispatcher is busy or stopped. The timeout covers bot construction/removal,
+        /// which are the MCP paths that can hang together with the UI thread.
+        /// </summary>
+        private static void InvokeOnUiThread(Action action, string operationName)
+        {
+            InvokeOnUiThread(action, operationName, TimeSpan.FromSeconds(UiDispatcherTimeoutSeconds));
+        }
+
+        private static void InvokeOnUiThread(Action action, string operationName, TimeSpan timeout)
+        {
+            InvokeOnUiThread<object>(() =>
+            {
+                action();
+                return null;
+            }, operationName, timeout);
+        }
+
+        private static T InvokeOnUiThread<T>(Func<T> action, string operationName)
+        {
+            return InvokeOnUiThread(action, operationName, TimeSpan.FromSeconds(UiDispatcherTimeoutSeconds));
+        }
+
+        private static T InvokeOnUiThread<T>(Func<T> action, string operationName, TimeSpan timeout)
+        {
+            System.Windows.Threading.Dispatcher dispatcher = MainWindow.GetDispatcher;
+
+            if (dispatcher.CheckAccess())
+            {
+                return action();
+            }
+
+            TaskCompletionSource<T> completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            System.Windows.Threading.DispatcherOperation dispatcherOperation = dispatcher.BeginInvoke(new Action(() =>
+            {
+                try
+                {
+                    completion.TrySetResult(action());
+                }
+                catch (Exception error)
+                {
+                    completion.TrySetException(error);
+                }
+            }));
+
+            if (!((IAsyncResult)completion.Task).AsyncWaitHandle.WaitOne(timeout))
+            {
+                dispatcherOperation.Abort();
+                throw new TimeoutException(
+                    "UI thread is not responding during " + operationName
+                    + " (timeout " + timeout.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + " s).");
+            }
+
+            return completion.Task.GetAwaiter().GetResult();
         }
 
         private object CreateBot(JsonElement parameters)
@@ -1220,14 +1267,7 @@ namespace OsEngine.MCP.Modules
 
             DetachBotLog(botToDelete);
 
-            if (MainWindow.GetDispatcher.CheckAccess())
-            {
-                master.DeleteRobotByInstance(botToDelete);
-            }
-            else
-            {
-                MainWindow.GetDispatcher.Invoke(() => master.DeleteRobotByInstance(botToDelete));
-            }
+            InvokeOnUiThread(() => master.DeleteRobotByInstance(botToDelete), "bot_delete");
 
             return new
             {
