@@ -1540,6 +1540,14 @@ namespace OsEngine.MCP.Modules
                 updated.Add(paramName);
             }
 
+            if (updated.Count > 0)
+            {
+                // SaveParameters() skips writes during the 3-second window after the
+                // bot constructor loads its parameters. MCP changes are already final,
+                // so persist them explicitly instead of losing them on the next restart.
+                bot.SaveParameters(force: true);
+            }
+
             return new
             {
                 updated = updated,

@@ -1888,9 +1888,9 @@ namespace OsEngine.OsTrader.Panels
         /// <summary>
         /// save parameter values
         /// </summary>
-        public void SaveParameters()
+        public void SaveParameters(bool force = false)
         {
-            if (_lastParamLoadTime.AddSeconds(3) > DateTime.Now)
+            if (!force && _lastParamLoadTime.AddSeconds(3) > DateTime.Now)
             {
                 return;
             }
