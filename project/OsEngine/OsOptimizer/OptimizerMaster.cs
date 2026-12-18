@@ -443,6 +443,18 @@ namespace OsEngine.OsOptimizer
             PhasesChangedEvent?.Invoke();
         }
 
+        // Applies the current storage range immediately. Covers the race where a dataset reload
+        // finished before ResetDataPeriods was called: the already-raised range event is then lost.
+        public void AdoptDataPeriodsFromStorage()
+        {
+            if (Storage == null)
+            {
+                return;
+            }
+
+            ApplyStorageTimeRange(Storage.TimeStart, Storage.TimeEnd);
+        }
+
         public event Action<List<Security>> NewSecurityEvent;
 
         #endregion

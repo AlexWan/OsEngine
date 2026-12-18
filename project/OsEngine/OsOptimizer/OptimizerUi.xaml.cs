@@ -1579,6 +1579,9 @@ namespace OsEngine.OsOptimizer
                     _master.UpdateServerToSettings();
                     _master.CreateBot();
 
+                    // The reload may have already completed before the reset: sync the range now.
+                    _master.AdoptDataPeriodsFromStorage();
+
                     PaintTableSources();
                 }
             }
