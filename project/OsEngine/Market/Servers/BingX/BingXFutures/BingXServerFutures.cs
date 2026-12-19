@@ -902,6 +902,9 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
             }
         }
 
+        // BingX quote/klines doc cap: 1000 newest candles per request for 3m..1M, 1440 for 1m
+        private const int MaxCandlesPerRequest = 1000;
+
         public List<Candle> GetCandleDataToSecurity(Security security, TimeFrameBuilder timeFrameBuilder,
             DateTime startTime, DateTime endTime, DateTime actualTime)
         {
@@ -923,6 +926,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
 
             List<Candle> allCandles = new List<Candle>();
             string interval = GetInterval(timeFrameBuilder.TimeFrameTimeSpan);
+            TimeSpan tf = timeFrameBuilder.TimeFrameTimeSpan;
 
             DateTime startTimeData = startTime;
             // The loop clock is pinned per iteration; a moving UtcNow spins forever on a future endTime
@@ -937,7 +941,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
                 long from = TimeManager.GetTimeStampMilliSecondsToDateTime(startTimeData);
                 long to = TimeManager.GetTimeStampMilliSecondsToDateTime(partEndTime);
 
-                candles = RequestCandleHistory(security.Name, interval, 1200, from, to); // maximum 1440 candles
+                candles = RequestCandleHistory(security.Name, interval, MaxCandlesPerRequest, from, to);
 
                 // A failed request must reach the caller as null; a legit empty BingX window is code 0 with an empty data array.
                 if (candles == null)
@@ -956,6 +960,31 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
 
                 Candle last = candles[candles.Count - 1];
                 Candle first = candles[0];
+
+                // Server caps each answer to newest candles; the lost head is re-queried as a sub-window
+                int headAttempts = 0;
+                while (first.TimeStart - startTimeData > tf.Add(tf) && headAttempts < 2)
+                {
+                    headAttempts++;
+                    long headTo = TimeManager.GetTimeStampMilliSecondsToDateTime(first.TimeStart - tf);
+                    List<Candle> head = RequestCandleHistory(security.Name, interval, MaxCandlesPerRequest, from, headTo);
+                    if (head == null || head.Count == 0)
+                    {
+                        break;
+                    }
+                    head.RemoveAll(c => c.TimeStart >= first.TimeStart);
+                    if (head.Count == 0)
+                    {
+                        break;
+                    }
+                    candles.InsertRange(0, head);
+                    first = candles[0];
+                }
+
+                if (first.TimeStart - startTimeData > tf.Add(tf))
+                {
+                    SendLogMessage($"RequestCandleHistory> Head truncation kept after {headAttempts} re-queries: window {from}-{to}, first candle {first.TimeStart:O}", LogMessageType.Error);
+                }
 
                 // We check that the list is not empty and the current candle does not duplicate the last one
                 if (allCandles.Count > 0 && first.TimeStart == allCandles[allCandles.Count - 1].TimeStart)
@@ -979,7 +1008,18 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
 
                 caughtUpWithNow = partEndTime >= utcNowBound;
 
-                startTimeData = partEndTime;
+                // Step by real data so a truncated answer cannot skip bars; window boundary is fallback
+                DateTime nextStart = last.TimeStart + tf;
+                if (nextStart <= startTimeData)
+                {
+                    nextStart = partEndTime;
+                }
+                if (nextStart <= startTimeData)
+                {
+                    break;
+                }
+
+                startTimeData = nextStart;
                 utcNowBound = DateTime.UtcNow;
                 partEndTime = GetPartEndTime(startTimeData, timeFrameBuilder, endTime, utcNowBound);
 
@@ -997,7 +1037,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
         private DateTime GetPartEndTime(DateTime startTimeData, TimeFrameBuilder timeFrameBuilder, DateTime endTime, DateTime utcNow)
         {
             // Out-of-range windows draw undocumented exchange answers, indistinguishable from real data
-            DateTime partEndTime = startTimeData.AddMinutes(timeFrameBuilder.TimeFrameTimeSpan.TotalMinutes * 1200);
+            DateTime partEndTime = startTimeData.AddMinutes(timeFrameBuilder.TimeFrameTimeSpan.TotalMinutes * MaxCandlesPerRequest);
 
             if (partEndTime > endTime)
             {
