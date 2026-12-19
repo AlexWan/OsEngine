@@ -318,29 +318,17 @@ namespace OsEngine.Market.Servers.BybitData
         {
             try
             {
-                int fixedTrading = 0;   // FIX-0578
-                int fixedAdded = 0;     // FIX-0578
-                int fixedSkipped = 0;   // FIX-0578
-                int fixedVisited = 0;   // FIX-0578: real loop iterations, not list.Count echo
-                int fixedStepPrice = 0; // FIX-0578: real non-zero step counts on added securities
-                int fixedStepCost = 0;  // FIX-0578
-                int fixedStepVol = 0;   // FIX-0578
-                List<string> fixedSkipLoges = new List<string>(); // FIX-0578: emitted after the loop (bulk-skip spam guard)
-
-                // FIX-0578: was "Count - 1" — the last instrument of every category was dropped
+                // The loop must cover every instrument of the category including the last one.
                 for (int i = 0; i < symbols.result.list.Count; i++)
                 {
                     Symbol oneSec = symbols.result.list[i];
-                    fixedVisited++;
 
                     if (oneSec.status.ToLower() == "trading")
                     {
-                        fixedTrading++;
 
-                        // FIX-0578 (M1): nested filter objects can be null and step strings can be
-                        // empty or malformed. Bad data must skip THIS symbol with its name logged and
-                        // continue the loop: the outer try/catch would abort the whole category.
-                        // qtyStep absent (spot) falls back to basePrecision; qtyStep present but empty is bad data, no fallback (by TZ).
+                        // Nested filter objects can be null and step strings can be empty or malformed.
+                        // Bad data skips THIS symbol and the loop continues: the outer try/catch would abort the whole category.
+                        // qtyStep absent (spot) falls back to basePrecision; qtyStep present but empty is bad data, no fallback.
                         string tickSize = oneSec.priceFilter?.tickSize;
                         string qtyStep = oneSec.lotSizeFilter?.qtyStep;
                         string basePrecision = oneSec.lotSizeFilter?.basePrecision;
@@ -350,8 +338,6 @@ namespace OsEngine.Market.Servers.BybitData
 
                         if (!tickOk || !volOk)
                         {
-                            fixedSkipped++;
-                            fixedSkipLoges.Add($"FIX-0578 skip {oneSec.symbol}: tickSize={FmtStep(tickSize)} qtyStep={FmtStep(qtyStep)} basePrecision={FmtStep(basePrecision)}");
                             continue;
                         }
 
@@ -400,7 +386,7 @@ namespace OsEngine.Market.Servers.BybitData
                             security.NameClass = oneSec.contractType;
                         }
 
-                        // FIX-0578: real steps from instruments-info (was hardcoded 0, VolumeStep unset).
+                        // Steps come from the instruments-info filters of the response.
                         // Linear contract in OsEngine is 1 base unit (Lot=1), so one price step costs one tickSize.
                         security.PriceStep = priceStep;
                         security.PriceStepCost = priceStep;
@@ -415,25 +401,8 @@ namespace OsEngine.Market.Servers.BybitData
                         }
 
                         _securities.Add(security);
-                        fixedAdded++;
-                        fixedStepPrice += security.PriceStep > 0 ? 1 : 0;
-                        fixedStepCost += security.PriceStepCost > 0 ? 1 : 0;
-                        fixedStepVol += security.VolumeStep > 0 ? 1 : 0;
                     }
                 }
-
-                // FIX-0578: skip log entries are emitted after the loop — N bad symbols must not spam mid-loop
-                for (int s = 0; s < fixedSkipLoges.Count; s++)
-                {
-                    SendLogMessage(fixedSkipLoges[s], LogMessageType.System);
-                }
-
-                // FIX-0578: retest-readable evidence per category — visited is the real iteration counter (off-by-one gone)
-                SendLogMessage($"FIX-0578 counters category={category} list.Count={symbols.result.list.Count} visited={fixedVisited} trading={fixedTrading} added={fixedAdded} skipped={fixedSkipped}",
-                    LogMessageType.System);
-                // FIX-0578: step counts read back from Security fields of added securities (real, not the added counter)
-                SendLogMessage($"FIX-0578 steps category={category} priceStep_nonzero={fixedStepPrice} priceStepCost_nonzero={fixedStepCost} volumeStep_nonzero={fixedStepVol}",
-                    LogMessageType.System);
             }
             catch (Exception ex)
             {
@@ -441,27 +410,13 @@ namespace OsEngine.Market.Servers.BybitData
             }
         }
 
-        // FIX-0578: Bybit returns steps as strings; missing/empty/zero/malformed => false (caller skips the symbol with its name logged)
+        // Bybit returns steps as strings; missing/empty/zero/malformed => false. Caller skips such symbols.
         private static bool TryParseStep(string value, out decimal step)
         {
             step = 0;
             return decimal.TryParse(value, System.Globalization.NumberStyles.Float,
                        System.Globalization.CultureInfo.InvariantCulture, out step)
                 && step > 0;
-        }
-
-        // FIX-0578: distinguishes absent key from empty string in skip logs
-        private static string FmtStep(string value)
-        {
-            if (value == null)
-            {
-                return "<absent>";
-            }
-            if (value.Length == 0)
-            {
-                return "''";
-            }
-            return "'" + value + "'";
         }
 
         public event Action<List<Security>> SecurityEvent;
