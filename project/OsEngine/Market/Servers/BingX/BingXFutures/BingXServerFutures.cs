@@ -966,7 +966,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
                 while (first.TimeStart - startTimeData > tf.Add(tf) && headAttempts < 2)
                 {
                     headAttempts++;
-                    long headTo = TimeManager.GetTimeStampMilliSecondsToDateTime(first.TimeStart - tf);
+                    long headTo = TimeManager.GetTimeStampMilliSecondsToDateTime(first.TimeStart);
                     List<Candle> head = RequestCandleHistory(security.Name, interval, MaxCandlesPerRequest, from, headTo);
                     if (head == null || head.Count == 0)
                     {
