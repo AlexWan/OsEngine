@@ -24,6 +24,7 @@ namespace OsEngine.OsTrader.SystemAnalyze
         private DispatcherTimer _blinkTimer;
         private int _blinkCount;
         private bool _isGreenVisible = true;
+        private bool _shutdown;
 
         public SystemAnalyzeUi()
         {
@@ -200,6 +201,8 @@ namespace OsEngine.OsTrader.SystemAnalyze
 
         private void SystemAnalyzeUi_Closed(object sender, EventArgs e)
         {
+            // Set before unhooking so in-flight repaints bail out before disposal begins.
+            _shutdown = true;
             try
             {
                 SystemUsageAnalyzeMaster.RamUsageCollectionChange -= SystemUsageAnalyzeMaster_RamUsageCollectionChange;
@@ -296,6 +299,12 @@ namespace OsEngine.OsTrader.SystemAnalyze
             {
                 ServerMaster.SendNewLogMessage(ex.ToString(), LogMessageType.Error);
             }
+        }
+
+        // Background calls need a live handle; the UI thread may paint before the handle exists.
+        private static bool CanMarshalToChart(System.Windows.Forms.Control chart)
+        {
+            return chart != null && !chart.IsDisposed && (!chart.InvokeRequired || chart.IsHandleCreated);
         }
 
         private void CheckBoxCpuCollectDataIsOn_Checked(object sender, RoutedEventArgs e)
@@ -599,14 +608,25 @@ namespace OsEngine.OsTrader.SystemAnalyze
         {
             try
             {
-                if (_chartRam == null)
+                if (_shutdown || !CanMarshalToChart(_chartRam))
                 {
                     return;
                 }
-                
+
                 if (_chartRam.InvokeRequired)
                 {
-                    _chartRam.Invoke(new Action<List<SystemUsagePointRam>>(RePaintRamValues), values);
+                    try
+                    {
+                        _chartRam.Invoke(new Action<List<SystemUsagePointRam>>(RePaintRamValues), values);
+                    }
+                    catch (ObjectDisposedException ex)
+                    {
+                        ServerMaster.SendNewLogMessage(ex.ToString(), LogMessageType.Error);
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        ServerMaster.SendNewLogMessage(ex.ToString(), LogMessageType.Error);
+                    }
                     return;
                 }
 
@@ -727,14 +747,30 @@ namespace OsEngine.OsTrader.SystemAnalyze
         {
             try
             {
-                if (_chartCpu.InvokeRequired)
+                if (_chartCpu == null)
                 {
-                    _chartCpu.Invoke(new Action<List<SystemUsagePointCpu>>(RePaintCpuChart), values);
                     return;
                 }
 
-                if (_chartCpu == null)
+                if (_shutdown || !CanMarshalToChart(_chartCpu))
                 {
+                    return;
+                }
+
+                if (_chartCpu.InvokeRequired)
+                {
+                    try
+                    {
+                        _chartCpu.Invoke(new Action<List<SystemUsagePointCpu>>(RePaintCpuChart), values);
+                    }
+                    catch (ObjectDisposedException ex)
+                    {
+                        ServerMaster.SendNewLogMessage(ex.ToString(), LogMessageType.Error);
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        ServerMaster.SendNewLogMessage(ex.ToString(), LogMessageType.Error);
+                    }
                     return;
                 }
 
@@ -864,9 +900,25 @@ namespace OsEngine.OsTrader.SystemAnalyze
         {
             try
             {
+                if (_shutdown || !CanMarshalToChart(_chartEcq))
+                {
+                    return;
+                }
+
                 if (_chartEcq.InvokeRequired)
                 {
-                    _chartEcq.Invoke(new Action<List<SystemUsagePointEcq>>(RePaintEcqChart), values);
+                    try
+                    {
+                        _chartEcq.Invoke(new Action<List<SystemUsagePointEcq>>(RePaintEcqChart), values);
+                    }
+                    catch (ObjectDisposedException ex)
+                    {
+                        ServerMaster.SendNewLogMessage(ex.ToString(), LogMessageType.Error);
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        ServerMaster.SendNewLogMessage(ex.ToString(), LogMessageType.Error);
+                    }
                     return;
                 }
 
@@ -1003,9 +1055,25 @@ namespace OsEngine.OsTrader.SystemAnalyze
         {
             try
             {
+                if (_shutdown || !CanMarshalToChart(_chartMoq))
+                {
+                    return;
+                }
+
                 if (_chartMoq.InvokeRequired)
                 {
-                    _chartMoq.Invoke(new Action<List<SystemUsagePointMoq>>(RePaintMoqChart), values);
+                    try
+                    {
+                        _chartMoq.Invoke(new Action<List<SystemUsagePointMoq>>(RePaintMoqChart), values);
+                    }
+                    catch (ObjectDisposedException ex)
+                    {
+                        ServerMaster.SendNewLogMessage(ex.ToString(), LogMessageType.Error);
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        ServerMaster.SendNewLogMessage(ex.ToString(), LogMessageType.Error);
+                    }
                     return;
                 }
 
