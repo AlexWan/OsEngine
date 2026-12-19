@@ -963,6 +963,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
 
                 // Server caps each answer to newest candles; the lost head is re-queried as a sub-window
                 int headAttempts = 0;
+                bool headBarsSeen = false;
                 while (first.TimeStart - startTimeData > tf.Add(tf) && headAttempts < 2)
                 {
                     headAttempts++;
@@ -972,6 +973,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
                     {
                         break;
                     }
+                    headBarsSeen = true;
                     head.RemoveAll(c => c.TimeStart >= first.TimeStart);
                     if (head.Count == 0)
                     {
@@ -983,7 +985,15 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
 
                 if (first.TimeStart - startTimeData > tf.Add(tf))
                 {
-                    SendLogMessage($"RequestCandleHistory> Head truncation kept after {headAttempts} re-queries: window {from}-{to}, first candle {first.TimeStart:O}", LogMessageType.Error);
+                    if (headBarsSeen)
+                    {
+                        SendLogMessage($"RequestCandleHistory> Head truncation kept after {headAttempts} re-queries: window {from}-{to}, first candle {first.TimeStart:O}", LogMessageType.Error);
+                    }
+                    else
+                    {
+                        // An empty re-query marks a legitimate gap (weekend, pre-listing), not truncation
+                        SendLogMessage($"RequestCandleHistory> Head gap kept, re-query returned no candles: window {from}-{to}, first candle {first.TimeStart:O}", LogMessageType.System);
+                    }
                 }
 
                 // We check that the list is not empty and the current candle does not duplicate the last one
@@ -1037,7 +1047,8 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
         private DateTime GetPartEndTime(DateTime startTimeData, TimeFrameBuilder timeFrameBuilder, DateTime endTime, DateTime utcNow)
         {
             // Out-of-range windows draw undocumented exchange answers, indistinguishable from real data
-            DateTime partEndTime = startTimeData.AddMinutes(timeFrameBuilder.TimeFrameTimeSpan.TotalMinutes * MaxCandlesPerRequest);
+            // A TF-aligned window holds at most MaxCandlesPerRequest-1 grid bars under either endTime boundary semantics
+            DateTime partEndTime = startTimeData.AddMinutes(timeFrameBuilder.TimeFrameTimeSpan.TotalMinutes * (MaxCandlesPerRequest - 1));
 
             if (partEndTime > endTime)
             {
