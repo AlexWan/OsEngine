@@ -2678,7 +2678,7 @@ namespace OsEngine.Market.Servers.Optimizer
             try
             {
 
-                SecurityTester sec = SecuritiesTester.Find(s => s.Security.Name == security.Name && s.DataType == SecurityTesterDataType.Tick);
+                SecurityTester sec = SecuritiesTester.Find(s => s.Security.Name == security.Name && (s.DataType == SecurityTesterDataType.MarketDepth || s.DataType == SecurityTesterDataType.Tick));
 
                 if (sec == null)
                 {
