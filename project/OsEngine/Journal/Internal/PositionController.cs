@@ -13,6 +13,7 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Windows.Forms.Integration;
@@ -27,11 +28,16 @@ namespace OsEngine.Journal.Internal
 
         public static void Activate()
         {
-            if (_worker == null)
+            if (_worker != null)
+            {
+                return;
+            }
+            Task worker = new Task(WatcherHome);
+            Task existing = Interlocked.CompareExchange(ref _worker, worker, null);
+            if (existing == null)
             {
                 _currentCulture = OsLocalization.CurCulture;
-                _worker = new Task(WatcherHome);
-                _worker.Start();
+                worker.Start();
             }
         }
 
