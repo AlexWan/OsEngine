@@ -215,6 +215,8 @@ namespace OsEngine.Market.Servers.TelegramNews
             {
                 _client = new WTelegram.Client(_apiID, _apiHash, @"Engine\Log\TelegramLogs\WTelegram.session");
 
+                ConfigureClient(_client);
+
                 if (proxy != null)
                 {
                     // MTProto идёт по raw TCP, поэтому WebProxy применяем через HTTP CONNECT туннель в TcpHandler
@@ -401,6 +403,8 @@ namespace OsEngine.Market.Servers.TelegramNews
 
             _client = new WTelegram.Client(_apiID, _apiHash, @"Engine\Log\TelegramLogs\WTelegram.session");
 
+            ConfigureClient(_client);
+
             if (_proxy != null)
             {
                 _client.TcpHandler = TcpHandlerThroughProxy;
@@ -439,10 +443,14 @@ namespace OsEngine.Market.Servers.TelegramNews
 
         public event Action<string> AuthInputRequestEvent;
 
+        private void ConfigureClient(WTelegram.Client client)
+        {
+            // The reactor starts inside Login: subscribing at creation covers connection failures before login.
+            client.OnOther += Client_OnOther;
+        }
+
         private void FinalizeConnect()
         {
-            _client.OnOther += Client_OnOther;
-
             ServerStatus = ServerConnectStatus.Connect;
             ConnectEvent?.Invoke();
 
