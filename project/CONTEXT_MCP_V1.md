@@ -298,7 +298,7 @@ JSON-RPC endpoint принимает только методы MCP-проток�
 | `proxy_set_settings` | Частичное изменение настроек прокси: `is_on`, `ip`, `port`, `login`, `password`, `ping_web_address` |
 | `proxy_get_status` | Статус прокси: `auto_ping_last_status`, `location`, `use_connection_count` |
 | `proxy_ping` | Пропинговать прокси и вернуть обновлённый статус (на мёртвом прокси блокирует до 10 секунд) |
-| `optimizer_data_get_config` / `optimizer_data_set_config` | Источник данных оптимизатора (сет/папка, тип данных, диапазон) |
+| `optimizer_data_get_config` / `optimizer_data_set_config` | Источник данных оптимизатора (сет/папка, тип данных, диапазон). Нельзя менять источник и диапазон дат во время работы |
 | `optimizer_data_get_status` | Статус хранилища данных оптимизатора: загружено ли, число бумаг, диапазон, доступные сеты |
 | `optimizer_dividends_get_config` / `optimizer_dividends_set_config` | Дивиденды/маржа/налоги оптимизатора (`dividends_is_on`, `margin_regime`, `taxes_is_on`) |
 | `optimizer_bot_get` / `optimizer_bot_set` | Текущий робот оптимизации / выбор робота (создаётся сразу, `is_loaded`). `optimizer_bot_set` нельзя во время работы |

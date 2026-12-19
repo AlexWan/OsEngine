@@ -809,6 +809,9 @@ namespace OsEngine.MCP.Modules
                 }
             }
 
+            // Date setters bypass the source lock; re-checking before the write narrows the start-race window
+            EnsureNoSourceReconfigurationWhileRunning(parameters, master);
+
             if (parameters.TryGetProperty("date_from", out JsonElement dateFromElement)
                 && dateFromElement.ValueKind == JsonValueKind.String
                 && DateTime.TryParse(dateFromElement.GetString(), out DateTime dateFrom))
@@ -2997,13 +3000,15 @@ namespace OsEngine.MCP.Modules
             }
         }
 
-        // Source fields reset the window and invalidate phases; a live executor reads Fazes by index mid-run
+        // Source fields and dates mutate the window; a live executor reads Fazes by index mid-run
         private void EnsureNoSourceReconfigurationWhileRunning(JsonElement parameters, OptimizerMaster master)
         {
             if (!parameters.TryGetProperty("source_type", out _)
                 && !parameters.TryGetProperty("set_name", out _)
                 && !parameters.TryGetProperty("folder_path", out _)
-                && !parameters.TryGetProperty("type_tester_data", out _))
+                && !parameters.TryGetProperty("type_tester_data", out _)
+                && !parameters.TryGetProperty("date_from", out _)
+                && !parameters.TryGetProperty("date_to", out _))
             {
                 return;
             }
