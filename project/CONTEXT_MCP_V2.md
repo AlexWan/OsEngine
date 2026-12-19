@@ -203,7 +203,7 @@
 | `proxy_set_settings` | Частичное изменение настроек прокси |
 | `proxy_get_status` | Статус прокси (`auto_ping_last_status`, `location`, `use_connection_count`) |
 | `proxy_ping` | Пропинговать прокси и вернуть статус |
-| `optimizer_data_get_config` / `optimizer_data_set_config` | Источник данных оптимизатора (сет/папка, тип данных, диапазон) |
+| `optimizer_data_get_config` / `optimizer_data_set_config` | Источник данных оптимизатора (сет/папка, тип данных, диапазон). Нельзя менять источник и диапазон дат во время работы |
 | `optimizer_data_get_status` | Статус хранилища данных оптимизатора |
 | `optimizer_dividends_get_config` / `optimizer_dividends_set_config` | Дивиденды/маржа/налоги оптимизатора |
 | `optimizer_bot_get` / `optimizer_bot_set` | Текущий робот оптимизации / выбор робота |
