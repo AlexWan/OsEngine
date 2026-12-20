@@ -749,6 +749,17 @@ namespace OsEngine.MCP.Modules
 
             McpConfigPayloadValidator.Validate(parameters, "optimizer_data_set_config", SendLog);
 
+            // Source enums reject via RequireEnumField(element, name) before the reload window.
+            if (parameters.TryGetProperty("source_type", out JsonElement sourceTypeValidateElement))
+            {
+                RequireEnumField<TesterSourceDataType>(sourceTypeValidateElement, "source_type");
+            }
+
+            if (parameters.TryGetProperty("type_tester_data", out JsonElement typeTesterDataValidateElement))
+            {
+                RequireEnumField<TesterDataType>(typeTesterDataValidateElement, "type_tester_data");
+            }
+
             OptimizerMaster master = GetMasterRequired();
             OptimizerDataStorage storage = master.Storage;
 
@@ -1450,6 +1461,17 @@ namespace OsEngine.MCP.Modules
 
             OptimizerMaster master = GetMasterRequired();
 
+            // Present enum fields are rejected via RequireEnumField(element, name) before the first mutation.
+            if (parameters.TryGetProperty("commission_type", out JsonElement commissionTypeValidateElement))
+            {
+                RequireEnumField<CommissionType>(commissionTypeValidateElement, "commission_type");
+            }
+
+            if (parameters.TryGetProperty("order_execution_type", out JsonElement orderExecutionTypeValidateElement))
+            {
+                RequireEnumField<OrderExecutionType>(orderExecutionTypeValidateElement, "order_execution_type");
+            }
+
             if (parameters.TryGetProperty("commission_type", out JsonElement commissionTypeElement)
                 && commissionTypeElement.ValueKind == JsonValueKind.String
                 && TryParseSingleEnumName<CommissionType>(commissionTypeElement.GetString(), true, out CommissionType commissionType))
@@ -1629,6 +1651,22 @@ namespace OsEngine.MCP.Modules
             OptimizerMaster master = GetMasterRequired();
             BotManualControl support = master.ManualControl;
 
+            // Present enum fields are rejected via RequireEnumField(element, name) before the first mutation.
+            if (parameters.TryGetProperty("type_double_exit_order", out JsonElement typeDoubleExitOrderValidateElement))
+            {
+                RequireEnumField<OrderPriceType>(typeDoubleExitOrderValidateElement, "type_double_exit_order");
+            }
+
+            if (parameters.TryGetProperty("values_type", out JsonElement valuesTypeValidateElement))
+            {
+                RequireEnumField<ManualControlValuesType>(valuesTypeValidateElement, "values_type");
+            }
+
+            if (parameters.TryGetProperty("order_type_time", out JsonElement orderTypeTimeValidateElement))
+            {
+                RequireEnumField<OrderTypeTime>(orderTypeTimeValidateElement, "order_type_time");
+            }
+
             ApplyBoolField(parameters, "stop_is_on", value => support.StopIsOn = value);
             ApplyDecimalField(parameters, "stop_distance", value => support.StopDistance = value);
             ApplyDecimalField(parameters, "stop_slippage", value => support.StopSlippage = value);
@@ -1723,6 +1761,11 @@ namespace OsEngine.MCP.Modules
                 return parsed;
             }
 
+            if (raw.Length > 100)
+            {
+                raw = raw.Substring(0, 100);
+            }
+
             string error = $"Invalid {name} '{raw}'. Allowed values: " + string.Join(", ", Enum.GetNames(typeof(T)));
 
             SendLog(error, LogMessageType.Error);
@@ -1732,11 +1775,9 @@ namespace OsEngine.MCP.Modules
 
         private void ApplyEnumField<TEnum>(JsonElement parameters, string name, Action<TEnum> apply) where TEnum : struct, Enum
         {
-            if (parameters.TryGetProperty(name, out JsonElement element)
-                && element.ValueKind == JsonValueKind.String
-                && TryParseSingleEnumName<TEnum>(element.GetString(), true, out TEnum value))
+            if (parameters.TryGetProperty(name, out JsonElement element))
             {
-                apply(value);
+                apply(RequireEnumField<TEnum>(element, name));
             }
         }
 

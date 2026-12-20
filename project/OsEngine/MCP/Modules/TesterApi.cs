@@ -442,6 +442,30 @@ namespace OsEngine.MCP.Modules
             return Enum.TryParse(name, ignoreCase, out value) && Enum.IsDefined(typeof(T), value);
         }
 
+        private T RequireEnumField<T>(JsonElement element, string name) where T : struct, Enum
+        {
+            // A string reports its value without JSON quotes; other kinds report raw JSON text.
+            string raw = element.ValueKind == JsonValueKind.String ? element.GetString() : element.GetRawText();
+
+            T parsed;
+            if (element.ValueKind == JsonValueKind.String
+                && TryParseSingleEnumName<T>(element.GetString(), true, out parsed))
+            {
+                return parsed;
+            }
+
+            if (raw.Length > 100)
+            {
+                raw = raw.Substring(0, 100);
+            }
+
+            string error = $"Invalid {name} '{raw}'. Allowed values: " + string.Join(", ", Enum.GetNames(typeof(T)));
+
+            SendLog(error, LogMessageType.Error);
+
+            throw new ArgumentException(error);
+        }
+
         #region Data configuration
 
         private object GetAvailableSets()
@@ -530,6 +554,17 @@ namespace OsEngine.MCP.Modules
             }
 
             McpConfigPayloadValidator.Validate(parameters, "tester_data_set_config", SendLog);
+
+            // Source enums reject via RequireEnumField(element, name) before the reload window.
+            if (parameters.TryGetProperty("source_type", out JsonElement sourceTypeValidateElement))
+            {
+                RequireEnumField<TesterSourceDataType>(sourceTypeValidateElement, "source_type");
+            }
+
+            if (parameters.TryGetProperty("type_tester_data", out JsonElement typeTesterDataValidateElement))
+            {
+                RequireEnumField<TesterDataType>(typeTesterDataValidateElement, "type_tester_data");
+            }
 
             EnsureNoSourceReconfigurationWhileRunning(parameters, server);
 

@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using OsEngine.Logging;
 using OsEngine.MCP.Json;
 using OsEngine.OsCapitalAllocation;
 using OsEngine.OsCapitalAllocation.Algorithms.HierarchicalRiskParity;
@@ -20,11 +21,18 @@ namespace OsEngine.MCP.Modules
     /// </summary>
     public class CapitalAllocationApi : IMcpToolProvider
     {
+        public event Action<string, LogMessageType> NewLogMessageEvent;
+
         private CapitalAllocationMaster _master;
 
         public void AttachToMaster(CapitalAllocationMaster master)
         {
             _master = master;
+        }
+
+        private void SendLog(string message, LogMessageType type)
+        {
+            NewLogMessageEvent?.Invoke(message, type);
         }
 
         public List<McpTool> GetTools()
@@ -442,6 +450,30 @@ namespace OsEngine.MCP.Modules
             return Enum.TryParse(name, ignoreCase, out value) && Enum.IsDefined(typeof(T), value);
         }
 
+        private T RequireEnumField<T>(JsonElement element, string name) where T : struct, Enum
+        {
+            // A string reports its value without JSON quotes; other kinds report raw JSON text.
+            string raw = element.ValueKind == JsonValueKind.String ? element.GetString() : element.GetRawText();
+
+            T parsed;
+            if (element.ValueKind == JsonValueKind.String
+                && TryParseSingleEnumName<T>(element.GetString(), true, out parsed))
+            {
+                return parsed;
+            }
+
+            if (raw.Length > 100)
+            {
+                raw = raw.Substring(0, 100);
+            }
+
+            string error = $"Invalid {name} '{raw}'. Allowed values: " + string.Join(", ", Enum.GetNames(typeof(T)));
+
+            SendLog(error, LogMessageType.Error);
+
+            throw new ArgumentException(error);
+        }
+
         private object SetHierarchicalRiskParitySettings(JsonElement parameters)
         {
             CapitalAllocationMaster master = GetMaster();
@@ -449,6 +481,22 @@ namespace OsEngine.MCP.Modules
             if (parameters.ValueKind != JsonValueKind.Object)
             {
                 throw new ArgumentException("Parameters must be an object");
+            }
+
+            // Present enum fields are rejected via RequireEnumField(element, name) before the first mutation.
+            if (parameters.TryGetProperty("linkage", out JsonElement linkageValidateElement))
+            {
+                RequireEnumField<LinkageMethod>(linkageValidateElement, "linkage");
+            }
+
+            if (parameters.TryGetProperty("covariance", out JsonElement covarianceValidateElement))
+            {
+                RequireEnumField<CovarianceMethod>(covarianceValidateElement, "covariance");
+            }
+
+            if (parameters.TryGetProperty("correlation", out JsonElement correlationValidateElement))
+            {
+                RequireEnumField<CorrelationType>(correlationValidateElement, "correlation");
             }
 
             if (parameters.TryGetProperty("linkage", out JsonElement linkageElement)

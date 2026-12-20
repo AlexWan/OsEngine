@@ -209,6 +209,7 @@ namespace OsEngine.MCP
             _updateApi = new UpdateApi(publishEvent, _stopTerminal);
             _updateApi.NewLogMessageEvent += UpdateApi_NewLogMessageEvent;
             _capitalAllocationApi = new CapitalAllocationApi();
+            _capitalAllocationApi.NewLogMessageEvent += CapitalAllocationApi_NewLogMessageEvent;
 
             _protocolApi = new McpProtocolApi(request => ExecuteTool(request));
             _protocolApi.NewLogMessageEvent += ProtocolApi_NewLogMessageEvent;
@@ -470,6 +471,11 @@ namespace OsEngine.MCP
         }
 
         private void UpdateApi_NewLogMessageEvent(string message, LogMessageType type)
+        {
+            Log.ProcessMessage(message, type);
+        }
+
+        private void CapitalAllocationApi_NewLogMessageEvent(string message, LogMessageType type)
         {
             Log.ProcessMessage(message, type);
         }

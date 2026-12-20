@@ -292,8 +292,43 @@ namespace OsEngine.MCP.Modules
             return Enum.TryParse(name, ignoreCase, out value) && Enum.IsDefined(typeof(T), value);
         }
 
+        private void SendLog(string message, LogMessageType type)
+        {
+            NewLogMessageEvent?.Invoke(message, type);
+        }
+
+        private T RequireEnumField<T>(JsonElement element, string name) where T : struct, Enum
+        {
+            // A string reports its value without JSON quotes; other kinds report raw JSON text.
+            string raw = element.ValueKind == JsonValueKind.String ? element.GetString() : element.GetRawText();
+
+            T parsed;
+            if (element.ValueKind == JsonValueKind.String
+                && TryParseSingleEnumName<T>(element.GetString(), true, out parsed))
+            {
+                return parsed;
+            }
+
+            if (raw.Length > 100)
+            {
+                raw = raw.Substring(0, 100);
+            }
+
+            string error = $"Invalid {name} '{raw}'. Allowed values: " + string.Join(", ", Enum.GetNames(typeof(T)));
+
+            SendLog(error, LogMessageType.Error);
+
+            throw new ArgumentException(error);
+        }
+
         private void ApplySettings(ComparePositionsModule module, JsonElement parameters)
         {
+            // Present enum fields are rejected via RequireEnumField(element, name) before the first mutation.
+            if (parameters.TryGetProperty("verification_period", out JsonElement periodValidateElement))
+            {
+                RequireEnumField<ComparePositionsVerificationPeriod>(periodValidateElement, "verification_period");
+            }
+
             if (parameters.TryGetProperty("verification_period", out JsonElement periodElement)
                 && periodElement.ValueKind == JsonValueKind.String
                 && TryParseSingleEnumName<ComparePositionsVerificationPeriod>(periodElement.GetString(), true, out ComparePositionsVerificationPeriod period))

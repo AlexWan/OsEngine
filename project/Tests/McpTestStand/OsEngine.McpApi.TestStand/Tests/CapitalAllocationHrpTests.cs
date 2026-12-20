@@ -139,18 +139,18 @@ namespace OsEngine.McpApi.TestStand.Tests
         {
             const string method = "allocation_hrp_settings_set";
 
-            object request = new
-            {
-                linkage = "foo"
-            };
+            // An unparsable enum name is refused before the setter applies anything.
+            ExpectToolError(method, new { linkage = "foo" }, "Invalid linkage");
+
+            const string getMethod = "allocation_hrp_settings_get";
 
             try
             {
-                _context.PrintRequest(Module, method, request);
-                string response = _context.Client.ToolsCall(method, request);
+                _context.PrintRequest(Module, getMethod, new { });
+                string response = _context.Client.ToolsCall(getMethod, new { });
                 _context.PrintResponse(response);
 
-                if (!TryParseConfig(response, method, out JsonElement config))
+                if (!TryParseConfig(response, getMethod, out JsonElement config))
                 {
                     return;
                 }
@@ -158,16 +158,16 @@ namespace OsEngine.McpApi.TestStand.Tests
                 if (!config.TryGetProperty("linkage", out JsonElement linkage)
                     || linkage.GetString() != "ward")
                 {
-                    _context.RecordFail(Module, method, "linkage was not ignored (still ward expected)");
+                    _context.RecordFail(Module, getMethod, "linkage changed after refused set");
                     return;
                 }
 
-                _context.RecordPass(Module, method, "invalid linkage ignored, linkage=ward");
+                _context.RecordPass(Module, getMethod, "refused set left linkage=ward");
             }
             catch (Exception error)
             {
                 _context.PrintResponse("");
-                _context.RecordFail(Module, method, error.Message);
+                _context.RecordFail(Module, getMethod, error.Message);
             }
         }
 
