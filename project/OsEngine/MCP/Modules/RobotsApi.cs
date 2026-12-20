@@ -2919,7 +2919,7 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("start_volume must be greater than 0");
             }
 
-            // Creator enums reject via RequireEnumField(element, name) before the grid exists, like the grid_type gate.
+            // Creator enums reject via RequireEnumField(element, name) before the grid exists.
             if (parameters.TryGetProperty("grid_side", out JsonElement gridSideValidateElement))
             {
                 RequireEnumField<Side>(gridSideValidateElement, "grid_side");
@@ -3009,7 +3009,7 @@ namespace OsEngine.MCP.Modules
 
         private void ApplyBotGridSettings(TradeGrid grid, JsonElement parameters)
         {
-            // Enum fields reject as a set via RequireEnumField(element, name); a refusal leaves the live grid untouched.
+            // Enum fields reject as a set via RequireEnumField(element, name); the live grid stays untouched.
             if (parameters.TryGetProperty("close_forced_regime_order_type", out JsonElement closeForcedValidateElement))
             {
                 RequireEnumField<OrderPriceType>(closeForcedValidateElement, "close_forced_regime_order_type");

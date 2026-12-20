@@ -195,7 +195,7 @@ namespace OsEngine.MCP.Modules
             return Enum.TryParse(name, ignoreCase, out value) && Enum.IsDefined(typeof(T), value);
         }
 
-        // memoryCleanerRegime is the only point guarded here; its accepted set stays exact-case.
+        // Only memoryCleanerRegime is guarded here. Its accepted names stay exact-case.
         private T RequireEnumField<T>(JsonElement element, string name) where T : struct, Enum
         {
             // A string reports its value without JSON quotes; other kinds report raw JSON text.

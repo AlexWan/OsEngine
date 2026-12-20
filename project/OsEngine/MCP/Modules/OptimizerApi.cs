@@ -749,7 +749,7 @@ namespace OsEngine.MCP.Modules
 
             McpConfigPayloadValidator.Validate(parameters, "optimizer_data_set_config", SendLog);
 
-            // Source enums reject via RequireEnumField(element, name) before the reload window: finally only ends it.
+            // Source enums reject via RequireEnumField(element, name) before the reload window.
             if (parameters.TryGetProperty("source_type", out JsonElement sourceTypeValidateElement))
             {
                 RequireEnumField<TesterSourceDataType>(sourceTypeValidateElement, "source_type");
