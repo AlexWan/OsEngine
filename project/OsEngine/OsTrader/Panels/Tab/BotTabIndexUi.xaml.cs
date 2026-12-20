@@ -147,6 +147,8 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             Thread worker = new Thread(PricePainterThreadWorker);
             worker.Name = "BotTabIndexPricePainter";
+            // The thread only repaints the tab, so a hanging Invoke must not keep the process alive.
+            worker.IsBackground = true;
             worker.Start();
         }
 
@@ -337,9 +339,10 @@ namespace OsEngine.OsTrader.Panels.Tab
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                // ignore
+                ServerMaster.SendNewLogMessage(ex.ToString(), Logging.LogMessageType.Error);
+                return;
             }
         }
 
@@ -812,14 +815,21 @@ namespace OsEngine.OsTrader.Panels.Tab
         {
             try
             {
-                if (_sourcesGrid == null)
+                DataGridView grid = _sourcesGrid;
+                if (grid == null)
                 {
                     return;
                 }
 
-                if (_sourcesGrid.InvokeRequired)
+                // Closing disposes the grid on the UI thread while this worker may already be past the null check.
+                if (_windowIsClosed || grid.IsDisposed || !grid.IsHandleCreated)
                 {
-                    _sourcesGrid.Invoke(new Action(PaintPrices));
+                    return;
+                }
+
+                if (grid.InvokeRequired)
+                {
+                    grid.Invoke(new Action(PaintPrices));
                     return;
                 }
 
@@ -857,9 +867,20 @@ namespace OsEngine.OsTrader.Panels.Tab
                     }
                 }
             }
-            catch
+            catch (ObjectDisposedException ex)
             {
-                // ignore
+                ServerMaster.SendNewLogMessage(ex.ToString(), Logging.LogMessageType.System);
+                return;
+            }
+            catch (InvalidOperationException ex)
+            {
+                ServerMaster.SendNewLogMessage(ex.ToString(), Logging.LogMessageType.System);
+                return;
+            }
+            catch (Exception ex)
+            {
+                ServerMaster.SendNewLogMessage(ex.ToString(), Logging.LogMessageType.Error);
+                return;
             }
         }
 
