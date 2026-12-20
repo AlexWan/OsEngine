@@ -461,7 +461,7 @@ namespace OsEngine.Market.Servers.TInvest
                                 if (streamToReconnect.StreamBlockCount >= 3)
                                 {
                                     fix472Escalate = true;
-                                    SendLogMessage("FIX-0472: stream " + streamToReconnect.Name
+                                    SendLogMessage("Stream " + streamToReconnect.Name
                                         + " blocked 3 times (token stream budget). Forced disconnect. Last error: "
                                         + (streamToReconnect.LastReconnectError == null
                                             ? "(none)" : streamToReconnect.LastReconnectError.Message), LogMessageType.System);
@@ -474,7 +474,7 @@ namespace OsEngine.Market.Servers.TInvest
                                     if (DateTime.UtcNow - _lastFix472NoticeUtc > TimeSpan.FromSeconds(60))
                                     {
                                         _lastFix472NoticeUtc = DateTime.UtcNow;
-                                        SendLogMessage("FIX-0472: respawn of " + streamToReconnect.Name
+                                        SendLogMessage("Respawn of " + streamToReconnect.Name
                                             + " skipped. Stream blocked by broker until "
                                             + streamToReconnect.StreamBlockedUntilUtc.ToString("HH:mm:ss") + " UTC", LogMessageType.System);
                                     }
@@ -488,7 +488,7 @@ namespace OsEngine.Market.Servers.TInvest
                                     if (DateTime.UtcNow - _lastFix472NoticeUtc > TimeSpan.FromSeconds(60))
                                     {
                                         _lastFix472NoticeUtc = DateTime.UtcNow;
-                                        SendLogMessage("FIX-0472: respawn of " + streamToReconnect.Name
+                                        SendLogMessage("Respawn of " + streamToReconnect.Name
                                             + " skipped. No free stream slots per tariff", LogMessageType.System);
                                     }
                                     Thread.Sleep(2000);
@@ -539,7 +539,7 @@ namespace OsEngine.Market.Servers.TInvest
                             if (DateTime.UtcNow - _lastFix472NoticeUtc > TimeSpan.FromSeconds(60))
                             {
                                 _lastFix472NoticeUtc = DateTime.UtcNow;
-                                SendLogMessage("FIX-0472: market data stream budget is free. New subscriptions go to streams. Polled: " + polledCount, LogMessageType.System);
+                                SendLogMessage("Market data stream budget is free. New subscriptions go to streams. Polled: " + polledCount, LogMessageType.System);
                             }
 
                             // already-polled subscriptions never re-enter the selector; drain them from a pool thread
@@ -4758,7 +4758,7 @@ namespace OsEngine.Market.Servers.TInvest
                     streamWrapper.StreamBlockedUntilUtc = DateTime.UtcNow.AddSeconds(120);
                     streamWrapper.StreamBlockCount++;
                     streamWrapper.LastReconnectError = rpcExMd;
-                    SendLogMessage($"FIX-0472: broker refused stream {streamWrapper.Name} (ResourceExhausted, subs="
+                    SendLogMessage($"Broker refused stream {streamWrapper.Name} (ResourceExhausted, subs="
                         + streamWrapper.Subscriptions.Count + "). Stream blocked for 120s, respawn suppressed. Detail: "
                         + rpcExMd.Status.Detail, LogMessageType.Error);
                 }
