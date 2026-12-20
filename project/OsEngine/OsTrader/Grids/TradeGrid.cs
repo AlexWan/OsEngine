@@ -2027,6 +2027,29 @@ namespace OsEngine.OsTrader.Grids
         // не сбрасывается, отдельный follow-up), рост = число залипших ордеров
         private HashSet<int> _stuckCancelLoggedOrderNumbers;
 
+        // closing-ордер позиции ещё в работе: его отмена в полёте (то же окно, что в ShouldSkipCancellingOrder)
+        private bool IsCloseOrderInProgress(Position position)
+        {
+            if (position.CloseOrders == null || position.CloseOrders.Count == 0)
+            {
+                return false;
+            }
+
+            Order order = position.CloseOrders[^1];
+
+            if (order == null)
+            {
+                return false;
+            }
+
+            if (order.IsSendToCancel)
+            {
+                return DateTime.Now - order.LastCancelTryLocalTime < TimeSpan.FromSeconds(StuckCancelTimeoutSeconds);
+            }
+
+            return false;
+        }
+
         private bool ShouldSkipCancellingOrder(Order order)
         {
             if (order.IsSendToCancel == false)
@@ -2437,6 +2460,11 @@ namespace OsEngine.OsTrader.Grids
             // bug-0176 (#99): строки, пропущенные из-за залипших (после реконнекта) Active closing-ордеров
             int stuckCloseActiveLines = 0;
 
+            // строки, чей closing-ордер ещё в работе (отмена отправлена < StuckCancelTimeoutSeconds назад), — не залипшие.
+            // Без этого CloseForced на следующем проходе после отправки отмены (до её подтверждения биржей)
+            // уходил в Off с открытыми позициями и без заявок
+            int pendingCloseActiveLines = 0;
+
             for (int i = 0; i < lines.Count; i++)
             {
                 TradeGridLine line = lines[i];
@@ -2448,7 +2476,15 @@ namespace OsEngine.OsTrader.Grids
 
                 if (line.Position.CloseActive == true)
                 {
-                    stuckCloseActiveLines++;
+                    if (IsCloseOrderInProgress(line.Position))
+                    {
+                        pendingCloseActiveLines++;
+                    }
+                    else
+                    {
+                        stuckCloseActiveLines++;
+                    }
+
                     continue;
                 }
 
@@ -2494,6 +2530,15 @@ namespace OsEngine.OsTrader.Grids
 
                     havePositions = true;
                 }
+            }
+
+            if (Regime == TradeGridRegime.CloseForced
+                && havePositions == false
+                && pendingCloseActiveLines > 0)
+            {
+                // ждём подтверждения отмены: на следующем проходе позиция либо освободится и уйдёт
+                // по рынку, либо закроется исполнением, либо через 60 с заявка станет залипшей (Off, как раньше)
+                return;
             }
 
             if (Regime == TradeGridRegime.CloseForced
