@@ -725,6 +725,9 @@ namespace OsEngine.Logging
 
         private ConcurrentQueue<LogMessage> _incomingMessages = new ConcurrentQueue<LogMessage>();
 
+        // Максимум непоказанных сообщений, накапливаемых в UI-очереди до привязки вкладки.
+        private const int BacklogMessagesCount = 20000;
+
         /// <summary>
         /// ring of last Error messages, read-only by contract: write only through the Log.ProcessMessage Error path,
         /// read via GetLastErrorMessagesSnapshot(). Direct enumeration is not thread-safe, direct assignment (e.g. null) breaks the snapshot with NRE
@@ -781,19 +784,6 @@ namespace OsEngine.Logging
             }
         }
 
-        private int MaxMessagesCount
-        {
-            get
-            {
-                if (_startProgram == StartProgram.IsTester)
-                {
-                    return 10000;
-                }
-
-                return 500;
-            }
-        }
-
         /// <summary>
         /// incoming message
         /// входящее сообщение
@@ -818,10 +808,16 @@ namespace OsEngine.Logging
                 AddToRecentMessagesRing(messageLog);
                 _incomingMessages.Enqueue(messageLog);
 
-                if (_incomingMessages.Count > MaxMessagesCount)
+                if (_incomingMessages.Count > BacklogMessagesCount)
                 {
                     LogMessage mes;
                     _incomingMessages.TryDequeue(out mes);
+                }
+
+                // Файл пишется сразу, независимо от того, привязана ли вкладка к экрану.
+                if (messageLog.Type != LogMessageType.OldSession)
+                {
+                    _messagesToSaveInFile.Enqueue(messageLog);
                 }
 
                 if (_messageSender != null)
@@ -850,6 +846,13 @@ namespace OsEngine.Logging
 
         private void TryPaintLog()
         {
+            // Пока вкладка не привязана к экрану, очередь не дренируем: сообщения копятся
+            // в _incomingMessages и будут отрисованы при StartPaint.
+            if (_host == null)
+            {
+                return;
+            }
+
             if (!_incomingMessages.IsEmpty)
             {
                 List<LogMessage> elements = new List<LogMessage>();
@@ -879,13 +882,6 @@ namespace OsEngine.Logging
                 if (_isDelete == true)
                 {
                     return;
-                }
-
-                // BUG-0282 R1: очередь файла вне UI-гейта — файл цел, даже если UI не стартовал
-                // или поток не UI; в grid сообщение донесёт маршалинг ниже
-                if (messageLog.Type != LogMessageType.OldSession)
-                {
-                    _messagesToSaveInFile.Enqueue(messageLog);
                 }
 
                 if (_grid == null)
@@ -1271,6 +1267,9 @@ namespace OsEngine.Logging
             }
 
             _host.Child = _grid;
+
+            // Дорисовать сообщения, накопленные до привязки вкладки.
+            TryPaintLog();
         }
 
         /// <summary>
