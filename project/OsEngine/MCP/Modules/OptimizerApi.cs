@@ -1209,6 +1209,13 @@ namespace OsEngine.MCP.Modules
         {
             bool changed = false;
 
+            if (parameters.TryGetProperty("time_frame", out JsonElement timeFrameElement))
+            {
+                TimeFrame timeFrame = RequireEnumField<TimeFrame>(timeFrameElement, "time_frame");
+                tab.Connector.TimeFrame = timeFrame;
+                changed = true;
+            }
+
             if (parameters.TryGetProperty("security_name", out JsonElement securityNameElement)
                 && securityNameElement.ValueKind == JsonValueKind.String)
             {
@@ -1220,14 +1227,6 @@ namespace OsEngine.MCP.Modules
                 && securityClassElement.ValueKind == JsonValueKind.String)
             {
                 tab.Connector.SecurityClass = securityClassElement.GetString();
-                changed = true;
-            }
-
-            if (parameters.TryGetProperty("time_frame", out JsonElement timeFrameElement)
-                && timeFrameElement.ValueKind == JsonValueKind.String
-                && TryParseSingleEnumName<TimeFrame>(timeFrameElement.GetString(), true, out TimeFrame timeFrame))
-            {
-                tab.Connector.TimeFrame = timeFrame;
                 changed = true;
             }
 
@@ -1276,19 +1275,18 @@ namespace OsEngine.MCP.Modules
         {
             bool needReload = false;
 
+            if (parameters.TryGetProperty("time_frame", out JsonElement timeFrameElement))
+            {
+                TimeFrame timeFrame = RequireEnumField<TimeFrame>(timeFrameElement, "time_frame");
+                screener.TimeFrame = timeFrame;
+                needReload = true;
+            }
+
             if (parameters.TryGetProperty("portfolio_name", out JsonElement portfolioElement)
                 && portfolioElement.ValueKind == JsonValueKind.String
                 && !string.IsNullOrWhiteSpace(portfolioElement.GetString()))
             {
                 screener.PortfolioName = portfolioElement.GetString();
-                needReload = true;
-            }
-
-            if (parameters.TryGetProperty("time_frame", out JsonElement timeFrameElement)
-                && timeFrameElement.ValueKind == JsonValueKind.String
-                && TryParseSingleEnumName<TimeFrame>(timeFrameElement.GetString(), true, out TimeFrame timeFrame))
-            {
-                screener.TimeFrame = timeFrame;
                 needReload = true;
             }
 
@@ -1711,6 +1709,25 @@ namespace OsEngine.MCP.Modules
             }
 
             return Enum.TryParse(name, ignoreCase, out value) && Enum.IsDefined(typeof(T), value);
+        }
+
+        private T RequireEnumField<T>(JsonElement element, string name) where T : struct, Enum
+        {
+            // A string reports its value without JSON quotes; other kinds report raw JSON text.
+            string raw = element.ValueKind == JsonValueKind.String ? element.GetString() : element.GetRawText();
+
+            T parsed;
+            if (element.ValueKind == JsonValueKind.String
+                && TryParseSingleEnumName<T>(element.GetString(), true, out parsed))
+            {
+                return parsed;
+            }
+
+            string error = $"Invalid {name} '{raw}'. Allowed values: " + string.Join(", ", Enum.GetNames(typeof(T)));
+
+            SendLog(error, LogMessageType.Error);
+
+            throw new ArgumentException(error);
         }
 
         private void ApplyEnumField<TEnum>(JsonElement parameters, string name, Action<TEnum> apply) where TEnum : struct, Enum

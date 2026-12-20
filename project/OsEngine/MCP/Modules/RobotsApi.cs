@@ -2014,6 +2014,12 @@ namespace OsEngine.MCP.Modules
         {
             ConnectorCandles connector = tab.Connector;
 
+            if (parameters.TryGetProperty("time_frame", out JsonElement timeFrameElement))
+            {
+                TimeFrame timeFrame = RequireEnumField<TimeFrame>(timeFrameElement, "time_frame");
+                connector.TimeFrame = timeFrame;
+            }
+
             if (parameters.TryGetProperty("server_type", out JsonElement serverTypeElement)
                 && serverTypeElement.ValueKind == JsonValueKind.String
                 && TryParseSingleServerType(serverTypeElement.GetString(), out ServerType serverType))
@@ -2072,13 +2078,6 @@ namespace OsEngine.MCP.Modules
                 && candleCreateMethodTypeElement.ValueKind == JsonValueKind.String)
             {
                 connector.CandleCreateMethodType = candleCreateMethodTypeElement.GetString();
-            }
-
-            if (parameters.TryGetProperty("time_frame", out JsonElement timeFrameElement)
-                && timeFrameElement.ValueKind == JsonValueKind.String
-                && TryParseSingleEnumName<TimeFrame>(timeFrameElement.GetString(), true, out TimeFrame timeFrame))
-            {
-                connector.TimeFrame = timeFrame;
             }
 
             if (parameters.TryGetProperty("save_trades_in_candles", out JsonElement saveTradesElement)
@@ -2237,6 +2236,26 @@ namespace OsEngine.MCP.Modules
         {
             bool needReload = false;
 
+            if (parameters.TryGetProperty("time_frame", out JsonElement timeFrameElement))
+            {
+                TimeFrame timeFrame = RequireEnumField<TimeFrame>(timeFrameElement, "time_frame");
+                screener.TimeFrame = timeFrame;
+
+                if (screener.CandleSeriesRealization != null)
+                {
+                    for (int i = 0; i < screener.CandleSeriesRealization.Parameters.Count; i++)
+                    {
+                        ICandleSeriesParameter param = screener.CandleSeriesRealization.Parameters[i];
+                        if (param.SysName == "TimeFrame" && param.Type == CandlesParameterType.StringCollection)
+                        {
+                            ((CandlesParameterString)param).ValueString = timeFrame.ToString();
+                        }
+                    }
+                }
+
+                needReload = true;
+            }
+
             if (parameters.TryGetProperty("server_type", out JsonElement serverTypeElement)
                 && serverTypeElement.ValueKind == JsonValueKind.String
                 && TryParseSingleServerType(serverTypeElement.GetString(), out ServerType serverType))
@@ -2315,27 +2334,6 @@ namespace OsEngine.MCP.Modules
                 && securitiesClassElement.ValueKind == JsonValueKind.String)
             {
                 screener.SecuritiesClass = securitiesClassElement.GetString();
-                needReload = true;
-            }
-
-            if (parameters.TryGetProperty("time_frame", out JsonElement timeFrameElement)
-                && timeFrameElement.ValueKind == JsonValueKind.String
-                && TryParseSingleEnumName<TimeFrame>(timeFrameElement.GetString(), true, out TimeFrame timeFrame))
-            {
-                screener.TimeFrame = timeFrame;
-
-                if (screener.CandleSeriesRealization != null)
-                {
-                    for (int i = 0; i < screener.CandleSeriesRealization.Parameters.Count; i++)
-                    {
-                        ICandleSeriesParameter param = screener.CandleSeriesRealization.Parameters[i];
-                        if (param.SysName == "TimeFrame" && param.Type == CandlesParameterType.StringCollection)
-                        {
-                            ((CandlesParameterString)param).ValueString = timeFrame.ToString();
-                        }
-                    }
-                }
-
                 needReload = true;
             }
 
@@ -3370,6 +3368,25 @@ namespace OsEngine.MCP.Modules
             return Enum.TryParse(name, ignoreCase, out value) && Enum.IsDefined(typeof(T), value);
         }
 
+        private T RequireEnumField<T>(JsonElement element, string name) where T : struct, Enum
+        {
+            // A string reports its value without JSON quotes; other kinds report raw JSON text.
+            string raw = element.ValueKind == JsonValueKind.String ? element.GetString() : element.GetRawText();
+
+            T parsed;
+            if (element.ValueKind == JsonValueKind.String
+                && TryParseSingleEnumName<T>(element.GetString(), true, out parsed))
+            {
+                return parsed;
+            }
+
+            string error = $"Invalid {name} '{raw}'. Allowed values: " + string.Join(", ", Enum.GetNames(typeof(T)));
+
+            SendLog(error, LogMessageType.Error);
+
+            throw new ArgumentException(error);
+        }
+
         private void ApplyEnumField<TEnum>(JsonElement parameters, string name, Action<TEnum> apply) where TEnum : struct, Enum
         {
             if (parameters.TryGetProperty(name, out JsonElement element)
@@ -4032,6 +4049,12 @@ namespace OsEngine.MCP.Modules
 
         private void ApplyBotConfigTabIndex(BotTabIndex index, BotPanel bot, JsonElement parameters)
         {
+            // Validation runs before the first mutation, including the first-tab sync below.
+            if (parameters.TryGetProperty("time_frame", out JsonElement timeFrameValidateElement))
+            {
+                RequireEnumField<TimeFrame>(timeFrameValidateElement, "time_frame");
+            }
+
             MassSourcesCreator creator = index.Creator;
 
             if (creator == null)
