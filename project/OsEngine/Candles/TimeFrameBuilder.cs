@@ -10,6 +10,8 @@ using System.Text;
 using OsEngine.Candles;
 using OsEngine.Candles.Factory;
 using OsEngine.Candles.Series;
+using OsEngine.Logging;
+using OsEngine.Market;
 
 namespace OsEngine.Entity
 {
@@ -59,6 +61,16 @@ namespace OsEngine.Entity
 
         private StartProgram _startProgram;
 
+        private static string DescribeRawConfigValue(string raw)
+        {
+            if (raw == null)
+            {
+                return "<empty>";
+            }
+            raw = raw.Trim();
+            return raw.Length > 40 ? raw.Substring(0, 40) : raw;
+        }
+
         private void Load()
         {
             if (!File.Exists(@"Engine\" + _name + @"TimeFrameBuilder.txt"))
@@ -76,10 +88,28 @@ namespace OsEngine.Entity
                 {
 
                     TimeFrame frame;
-                    Enum.TryParse(reader.ReadLine(), out frame);
+                    string rawTimeFrame = reader.ReadLine();
+                    // Enum.TryParse accepts out-of-range numeric forms ("99999" -> true); that behaviour is preserved.
+                    if (!Enum.TryParse(rawTimeFrame, out frame))
+                    {
+                        frame = TimeFrame.Sec1;
+                        ServerMaster.SendNewLogMessage(
+                            "Unknown time_frame '" + DescribeRawConfigValue(rawTimeFrame) + "'. Allowed values: "
+                            + string.Join(", ", Enum.GetNames(typeof(TimeFrame)))
+                            + ". File: Engine\\" + _name + @"TimeFrameBuilder.txt, line 1. Falling back to Sec1.",
+                            LogMessageType.Error);
+                    }
                     
                     _saveTradesInCandles = Convert.ToBoolean(reader.ReadLine());
-                    Enum.TryParse(reader.ReadLine(), out _candleCreateType);
+                    string rawCandleMarketDataType = reader.ReadLine();
+                    if (!Enum.TryParse(rawCandleMarketDataType, out _candleCreateType))
+                    {
+                        ServerMaster.SendNewLogMessage(
+                            "Unknown candle_market_data_type '" + DescribeRawConfigValue(rawCandleMarketDataType) + "'. Allowed values: "
+                            + string.Join(", ", Enum.GetNames(typeof(CandleMarketDataType)))
+                            + ". File: Engine\\" + _name + @"TimeFrameBuilder.txt, line 3. Falling back to Tick.",
+                            LogMessageType.Error);
+                    }
 
                     string seriesName = reader.ReadLine();
                     CandleSeriesRealization = CandleFactory.CreateCandleSeriesRealization(seriesName);
@@ -104,9 +134,11 @@ namespace OsEngine.Entity
                     reader.Close();
                 }
             }
-            catch
+            catch (Exception error)
             {
-                // ignore
+                ServerMaster.SendNewLogMessage(
+                    "Error reading Engine\\" + _name + @"TimeFrameBuilder.txt: " + error.ToString(),
+                    LogMessageType.Error);
             }
 
             if (CandleSeriesRealization == null)
