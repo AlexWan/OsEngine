@@ -2014,6 +2014,22 @@ namespace OsEngine.MCP.Modules
         {
             ConnectorCandles connector = tab.Connector;
 
+            // Present enum fields are rejected via RequireEnumField(element, name) before the first mutation.
+            if (parameters.TryGetProperty("server_type", out JsonElement serverTypeValidateElement))
+            {
+                RequireEnumField<ServerType>(serverTypeValidateElement, "server_type");
+            }
+
+            if (parameters.TryGetProperty("commission_type", out JsonElement commissionTypeValidateElement))
+            {
+                RequireEnumField<CommissionType>(commissionTypeValidateElement, "commission_type");
+            }
+
+            if (parameters.TryGetProperty("candle_market_data_type", out JsonElement candleMarketDataTypeValidateElement))
+            {
+                RequireEnumField<CandleMarketDataType>(candleMarketDataTypeValidateElement, "candle_market_data_type");
+            }
+
             if (parameters.TryGetProperty("server_type", out JsonElement serverTypeElement)
                 && serverTypeElement.ValueKind == JsonValueKind.String
                 && TryParseSingleServerType(serverTypeElement.GetString(), out ServerType serverType))
@@ -2236,6 +2252,22 @@ namespace OsEngine.MCP.Modules
         private void ApplyBotConfigTabScreener(BotTabScreener screener, JsonElement parameters)
         {
             bool needReload = false;
+
+            // Present enum fields are rejected via RequireEnumField(element, name) before the first mutation.
+            if (parameters.TryGetProperty("server_type", out JsonElement serverTypeValidateElement))
+            {
+                RequireEnumField<ServerType>(serverTypeValidateElement, "server_type");
+            }
+
+            if (parameters.TryGetProperty("commission_type", out JsonElement commissionTypeValidateElement))
+            {
+                RequireEnumField<CommissionType>(commissionTypeValidateElement, "commission_type");
+            }
+
+            if (parameters.TryGetProperty("candle_market_data_type", out JsonElement candleMarketDataTypeValidateElement))
+            {
+                RequireEnumField<CandleMarketDataType>(candleMarketDataTypeValidateElement, "candle_market_data_type");
+            }
 
             if (parameters.TryGetProperty("server_type", out JsonElement serverTypeElement)
                 && serverTypeElement.ValueKind == JsonValueKind.String
@@ -2621,6 +2653,22 @@ namespace OsEngine.MCP.Modules
         {
             BotManualControl support = tab.ManualPositionSupport;
 
+            // Present enum fields are rejected via RequireEnumField(element, name) before the first mutation.
+            if (parameters.TryGetProperty("type_double_exit_order", out JsonElement typeDoubleExitOrderValidateElement))
+            {
+                RequireEnumField<OrderPriceType>(typeDoubleExitOrderValidateElement, "type_double_exit_order");
+            }
+
+            if (parameters.TryGetProperty("values_type", out JsonElement valuesTypeValidateElement))
+            {
+                RequireEnumField<ManualControlValuesType>(valuesTypeValidateElement, "values_type");
+            }
+
+            if (parameters.TryGetProperty("order_type_time", out JsonElement orderTypeTimeValidateElement))
+            {
+                RequireEnumField<OrderTypeTime>(orderTypeTimeValidateElement, "order_type_time");
+            }
+
             if (parameters.TryGetProperty("stop_is_on", out JsonElement stopIsOnElement)
                 && (stopIsOnElement.ValueKind == JsonValueKind.True || stopIsOnElement.ValueKind == JsonValueKind.False))
             {
@@ -2871,6 +2919,27 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("start_volume must be greater than 0");
             }
 
+            // Creator enums reject via RequireEnumField(element, name) before the grid exists, like the grid_type gate.
+            if (parameters.TryGetProperty("grid_side", out JsonElement gridSideValidateElement))
+            {
+                RequireEnumField<Side>(gridSideValidateElement, "grid_side");
+            }
+
+            if (parameters.TryGetProperty("type_step", out JsonElement typeStepValidateElement))
+            {
+                RequireEnumField<TradeGridValueType>(typeStepValidateElement, "type_step");
+            }
+
+            if (parameters.TryGetProperty("type_profit", out JsonElement typeProfitValidateElement))
+            {
+                RequireEnumField<TradeGridValueType>(typeProfitValidateElement, "type_profit");
+            }
+
+            if (parameters.TryGetProperty("type_volume", out JsonElement typeVolumeValidateElement))
+            {
+                RequireEnumField<TradeGridVolumeType>(typeVolumeValidateElement, "type_volume");
+            }
+
             int gridNumber;
 
             if (MainWindow.GetDispatcher.CheckAccess())
@@ -2940,6 +3009,62 @@ namespace OsEngine.MCP.Modules
 
         private void ApplyBotGridSettings(TradeGrid grid, JsonElement parameters)
         {
+            // Enum fields reject as a set via RequireEnumField(element, name); a refusal leaves the live grid untouched.
+            if (parameters.TryGetProperty("close_forced_regime_order_type", out JsonElement closeForcedValidateElement))
+            {
+                RequireEnumField<OrderPriceType>(closeForcedValidateElement, "close_forced_regime_order_type");
+            }
+
+            if (parameters.TryGetProperty("grid_side", out JsonElement gridSideValidateElement))
+            {
+                RequireEnumField<Side>(gridSideValidateElement, "grid_side");
+            }
+
+            if (parameters.TryGetProperty("type_step", out JsonElement typeStepValidateElement))
+            {
+                RequireEnumField<TradeGridValueType>(typeStepValidateElement, "type_step");
+            }
+
+            if (parameters.TryGetProperty("type_profit", out JsonElement typeProfitValidateElement))
+            {
+                RequireEnumField<TradeGridValueType>(typeProfitValidateElement, "type_profit");
+            }
+
+            if (parameters.TryGetProperty("type_volume", out JsonElement typeVolumeValidateElement))
+            {
+                RequireEnumField<TradeGridVolumeType>(typeVolumeValidateElement, "type_volume");
+            }
+
+            if (parameters.TryGetProperty("profit_regime", out JsonElement profitRegimeValidateElement))
+            {
+                RequireEnumField<OnOffRegime>(profitRegimeValidateElement, "profit_regime");
+            }
+
+            if (parameters.TryGetProperty("profit_value_type", out JsonElement profitValueTypeValidateElement))
+            {
+                RequireEnumField<TradeGridValueType>(profitValueTypeValidateElement, "profit_value_type");
+            }
+
+            if (parameters.TryGetProperty("stop_regime", out JsonElement stopRegimeValidateElement))
+            {
+                RequireEnumField<OnOffRegime>(stopRegimeValidateElement, "stop_regime");
+            }
+
+            if (parameters.TryGetProperty("stop_value_type", out JsonElement stopValueTypeValidateElement))
+            {
+                RequireEnumField<TradeGridValueType>(stopValueTypeValidateElement, "stop_value_type");
+            }
+
+            if (parameters.TryGetProperty("trail_stop_regime", out JsonElement trailStopRegimeValidateElement))
+            {
+                RequireEnumField<OnOffRegime>(trailStopRegimeValidateElement, "trail_stop_regime");
+            }
+
+            if (parameters.TryGetProperty("trail_stop_value_type", out JsonElement trailStopValueTypeValidateElement))
+            {
+                RequireEnumField<TradeGridValueType>(trailStopValueTypeValidateElement, "trail_stop_value_type");
+            }
+
             ApplyBoolField(parameters, "auto_clear_journal_is_on", value => grid.AutoClearJournalIsOn = value);
             ApplyIntField(parameters, "max_close_positions_in_journal", value => grid.MaxClosePositionsInJournal = value);
             ApplyIntField(parameters, "max_open_orders_in_market", value => grid.MaxOpenOrdersInMarket = value);
@@ -3222,6 +3347,27 @@ namespace OsEngine.MCP.Modules
 
         private void ApplyGridCreatorSettings(TradeGridCreator creator, JsonElement parameters)
         {
+            // Present enum fields are rejected via RequireEnumField(element, name) before the first mutation.
+            if (parameters.TryGetProperty("grid_side", out JsonElement gridSideValidateElement))
+            {
+                RequireEnumField<Side>(gridSideValidateElement, "grid_side");
+            }
+
+            if (parameters.TryGetProperty("type_step", out JsonElement typeStepValidateElement))
+            {
+                RequireEnumField<TradeGridValueType>(typeStepValidateElement, "type_step");
+            }
+
+            if (parameters.TryGetProperty("type_profit", out JsonElement typeProfitValidateElement))
+            {
+                RequireEnumField<TradeGridValueType>(typeProfitValidateElement, "type_profit");
+            }
+
+            if (parameters.TryGetProperty("type_volume", out JsonElement typeVolumeValidateElement))
+            {
+                RequireEnumField<TradeGridVolumeType>(typeVolumeValidateElement, "type_volume");
+            }
+
             ApplyEnumField<Side>(parameters, "grid_side", value => creator.GridSide = value);
             ApplyDecimalField(parameters, "first_price", value => creator.FirstPrice = value);
             ApplyIntField(parameters, "line_count_start", value => creator.LineCountStart = value);
@@ -3244,6 +3390,37 @@ namespace OsEngine.MCP.Modules
 
         private void ApplyGridStopAndProfit(TradeGridStopAndProfit stopAndProfit, JsonElement parameters)
         {
+            // Present enum fields are rejected via RequireEnumField(element, name) before the first mutation.
+            if (parameters.TryGetProperty("profit_regime", out JsonElement profitRegimeValidateElement))
+            {
+                RequireEnumField<OnOffRegime>(profitRegimeValidateElement, "profit_regime");
+            }
+
+            if (parameters.TryGetProperty("profit_value_type", out JsonElement profitValueTypeValidateElement))
+            {
+                RequireEnumField<TradeGridValueType>(profitValueTypeValidateElement, "profit_value_type");
+            }
+
+            if (parameters.TryGetProperty("stop_regime", out JsonElement stopRegimeValidateElement))
+            {
+                RequireEnumField<OnOffRegime>(stopRegimeValidateElement, "stop_regime");
+            }
+
+            if (parameters.TryGetProperty("stop_value_type", out JsonElement stopValueTypeValidateElement))
+            {
+                RequireEnumField<TradeGridValueType>(stopValueTypeValidateElement, "stop_value_type");
+            }
+
+            if (parameters.TryGetProperty("trail_stop_regime", out JsonElement trailStopRegimeValidateElement))
+            {
+                RequireEnumField<OnOffRegime>(trailStopRegimeValidateElement, "trail_stop_regime");
+            }
+
+            if (parameters.TryGetProperty("trail_stop_value_type", out JsonElement trailStopValueTypeValidateElement))
+            {
+                RequireEnumField<TradeGridValueType>(trailStopValueTypeValidateElement, "trail_stop_value_type");
+            }
+
             ApplyEnumField<OnOffRegime>(parameters, "profit_regime", value => stopAndProfit.ProfitRegime = value);
             ApplyEnumField<TradeGridValueType>(parameters, "profit_value_type", value => stopAndProfit.ProfitValueType = value);
             ApplyDecimalField(parameters, "profit_value", value => stopAndProfit.ProfitValue = value);
@@ -3370,13 +3547,35 @@ namespace OsEngine.MCP.Modules
             return Enum.TryParse(name, ignoreCase, out value) && Enum.IsDefined(typeof(T), value);
         }
 
+        private T RequireEnumField<T>(JsonElement element, string name) where T : struct, Enum
+        {
+            // A string reports its value without JSON quotes; other kinds report raw JSON text.
+            string raw = element.ValueKind == JsonValueKind.String ? element.GetString() : element.GetRawText();
+
+            T parsed;
+            if (element.ValueKind == JsonValueKind.String
+                && TryParseSingleEnumName<T>(element.GetString(), true, out parsed))
+            {
+                return parsed;
+            }
+
+            if (raw.Length > 100)
+            {
+                raw = raw.Substring(0, 100);
+            }
+
+            string error = $"Invalid {name} '{raw}'. Allowed values: " + string.Join(", ", Enum.GetNames(typeof(T)));
+
+            SendLog(error, LogMessageType.Error);
+
+            throw new ArgumentException(error);
+        }
+
         private void ApplyEnumField<TEnum>(JsonElement parameters, string name, Action<TEnum> apply) where TEnum : struct, Enum
         {
-            if (parameters.TryGetProperty(name, out JsonElement element)
-                && element.ValueKind == JsonValueKind.String
-                && TryParseSingleEnumName<TEnum>(element.GetString(), true, out TEnum value))
+            if (parameters.TryGetProperty(name, out JsonElement element))
             {
-                apply(value);
+                apply(RequireEnumField<TEnum>(element, name));
             }
         }
 
@@ -4032,6 +4231,46 @@ namespace OsEngine.MCP.Modules
 
         private void ApplyBotConfigTabIndex(BotTabIndex index, BotPanel bot, JsonElement parameters)
         {
+            // Payload and auto_formula enums reject via RequireEnumField(element, name) before any mutation.
+            if (parameters.TryGetProperty("server_type", out JsonElement serverTypeValidateElement))
+            {
+                RequireEnumField<ServerType>(serverTypeValidateElement, "server_type");
+            }
+
+            if (parameters.TryGetProperty("commission_type", out JsonElement commissionTypeValidateElement))
+            {
+                RequireEnumField<CommissionType>(commissionTypeValidateElement, "commission_type");
+            }
+
+            if (parameters.TryGetProperty("candle_market_data_type", out JsonElement candleMarketDataTypeValidateElement))
+            {
+                RequireEnumField<CandleMarketDataType>(candleMarketDataTypeValidateElement, "candle_market_data_type");
+            }
+
+            if (parameters.TryGetProperty("auto_formula", out JsonElement autoFormulaValidateElement)
+                && autoFormulaValidateElement.ValueKind == JsonValueKind.Object)
+            {
+                if (autoFormulaValidateElement.TryGetProperty("regime", out JsonElement regimeValidateElement))
+                {
+                    RequireEnumField<IndexAutoFormulaBuilderRegime>(regimeValidateElement, "regime");
+                }
+
+                if (autoFormulaValidateElement.TryGetProperty("day_of_week", out JsonElement dayOfWeekValidateElement))
+                {
+                    RequireEnumField<DayOfWeek>(dayOfWeekValidateElement, "day_of_week");
+                }
+
+                if (autoFormulaValidateElement.TryGetProperty("sort_type", out JsonElement sortTypeValidateElement))
+                {
+                    RequireEnumField<SecuritySortType>(sortTypeValidateElement, "sort_type");
+                }
+
+                if (autoFormulaValidateElement.TryGetProperty("mult_type", out JsonElement multTypeValidateElement))
+                {
+                    RequireEnumField<IndexMultType>(multTypeValidateElement, "mult_type");
+                }
+            }
+
             MassSourcesCreator creator = index.Creator;
 
             if (creator == null)

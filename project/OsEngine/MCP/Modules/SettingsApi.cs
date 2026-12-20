@@ -114,6 +114,12 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("Parameters must be an object");
             }
 
+            // Present enum fields are rejected via RequireEnumField(element, name) before the first mutation.
+            if (parameters.TryGetProperty("memoryCleanerRegime", out JsonElement memoryCleanerRegimeValidateElement))
+            {
+                RequireEnumField<MemoryCleanerRegime>(memoryCleanerRegimeValidateElement, "memoryCleanerRegime");
+            }
+
             if (parameters.TryGetProperty("errorLogMessageBoxIsActive", out JsonElement errorLogMessageBoxIsActive)
                 && (errorLogMessageBoxIsActive.ValueKind == JsonValueKind.True || errorLogMessageBoxIsActive.ValueKind == JsonValueKind.False))
             {
@@ -187,6 +193,31 @@ namespace OsEngine.MCP.Modules
             }
 
             return Enum.TryParse(name, ignoreCase, out value) && Enum.IsDefined(typeof(T), value);
+        }
+
+        // memoryCleanerRegime is the only point guarded here; its accepted set stays exact-case.
+        private T RequireEnumField<T>(JsonElement element, string name) where T : struct, Enum
+        {
+            // A string reports its value without JSON quotes; other kinds report raw JSON text.
+            string raw = element.ValueKind == JsonValueKind.String ? element.GetString() : element.GetRawText();
+
+            T parsed;
+            if (element.ValueKind == JsonValueKind.String
+                && TryParseSingleEnumName<T>(element.GetString(), false, out parsed))
+            {
+                return parsed;
+            }
+
+            if (raw.Length > 100)
+            {
+                raw = raw.Substring(0, 100);
+            }
+
+            string error = $"Invalid {name} '{raw}'. Allowed values: " + string.Join(", ", Enum.GetNames(typeof(T)));
+
+            SendLog(error, LogMessageType.Error);
+
+            throw new ArgumentException(error);
         }
 
         public List<McpTool> GetTools()

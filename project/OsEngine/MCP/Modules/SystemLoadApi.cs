@@ -342,6 +342,27 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("Parameters must be an object");
             }
 
+            // Present enum fields are rejected via RequireEnumField(element, name) before the first mutation.
+            if (parameters.TryGetProperty("ram_period", out JsonElement ramPeriodValidateElement))
+            {
+                RequireEnumField<SavePointPeriod>(ramPeriodValidateElement, "ram_period");
+            }
+
+            if (parameters.TryGetProperty("cpu_period", out JsonElement cpuPeriodValidateElement))
+            {
+                RequireEnumField<SavePointPeriod>(cpuPeriodValidateElement, "cpu_period");
+            }
+
+            if (parameters.TryGetProperty("ecq_period", out JsonElement ecqPeriodValidateElement))
+            {
+                RequireEnumField<SavePointPeriod>(ecqPeriodValidateElement, "ecq_period");
+            }
+
+            if (parameters.TryGetProperty("moq_period", out JsonElement moqPeriodValidateElement))
+            {
+                RequireEnumField<SavePointPeriod>(moqPeriodValidateElement, "moq_period");
+            }
+
             ApplyBool(parameters, "ram_collect_data_is_on", value => SystemUsageAnalyzeMaster.RamCollectDataIsOn = value);
             ApplyPeriod(parameters, "ram_period", value => SystemUsageAnalyzeMaster.RamPeriodSavePoint = value);
             ApplyInt(parameters, "ram_points_max", value => SystemUsageAnalyzeMaster.RamPointsMax = value);
@@ -395,13 +416,40 @@ namespace OsEngine.MCP.Modules
             return Enum.TryParse(name, ignoreCase, out value) && Enum.IsDefined(typeof(T), value);
         }
 
+        private void SendLog(string message, LogMessageType type)
+        {
+            NewLogMessageEvent?.Invoke(message, type);
+        }
+
+        private T RequireEnumField<T>(JsonElement element, string name) where T : struct, Enum
+        {
+            // A string reports its value without JSON quotes; other kinds report raw JSON text.
+            string raw = element.ValueKind == JsonValueKind.String ? element.GetString() : element.GetRawText();
+
+            T parsed;
+            if (element.ValueKind == JsonValueKind.String
+                && TryParseSingleEnumName<T>(element.GetString(), true, out parsed))
+            {
+                return parsed;
+            }
+
+            if (raw.Length > 100)
+            {
+                raw = raw.Substring(0, 100);
+            }
+
+            string error = $"Invalid {name} '{raw}'. Allowed values: " + string.Join(", ", Enum.GetNames(typeof(T)));
+
+            SendLog(error, LogMessageType.Error);
+
+            throw new ArgumentException(error);
+        }
+
         private void ApplyPeriod(JsonElement parameters, string name, Action<SavePointPeriod> apply)
         {
-            if (parameters.TryGetProperty(name, out JsonElement element)
-                && element.ValueKind == JsonValueKind.String
-                && TryParseSingleEnumName<SavePointPeriod>(element.GetString(), true, out SavePointPeriod period))
+            if (parameters.TryGetProperty(name, out JsonElement element))
             {
-                apply(period);
+                apply(RequireEnumField<SavePointPeriod>(element, name));
             }
         }
 
