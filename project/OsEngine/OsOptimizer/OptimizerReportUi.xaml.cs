@@ -1100,7 +1100,7 @@ namespace OsEngine.OsOptimizer
         {
             try
             {
-                if (_chartSeriesResult.ChartAreas[0].CursorX.Position == Double.NaN)
+                if (double.IsNaN(_chartSeriesResult.ChartAreas[0].CursorX.Position))
                 {
                     return;
                 }
@@ -1337,14 +1337,14 @@ namespace OsEngine.OsOptimizer
 
                 // label
 
-                if (_chartSeriesResult.ChartAreas[0].CursorX.Position != Double.NaN)
+                for (int i = 0; i < _chartSeriesResult.Series[0].Points.Count; i++)
                 {
-                    for (int i = 0; i < _chartSeriesResult.Series[0].Points.Count; i++)
-                    {
-                        _chartSeriesResult.Series[0].Points[i].Label = null;
-                        _chartSeriesResult.Series[0].Points[i].LabelForeColor = Themes.ThemeManager.GetColorWinForms("JournalEquityTotalColor");
-                    }
+                    _chartSeriesResult.Series[0].Points[i].Label = null;
+                    _chartSeriesResult.Series[0].Points[i].LabelForeColor = Themes.ThemeManager.GetColorWinForms("JournalEquityTotalColor");
+                }
 
+                if (!double.IsNaN(_chartSeriesResult.ChartAreas[0].CursorX.Position))
+                {
                     int index = (int)_chartSeriesResult.ChartAreas[0].CursorX.Position;
 
                     index--;

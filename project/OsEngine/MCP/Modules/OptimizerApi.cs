@@ -1220,6 +1220,13 @@ namespace OsEngine.MCP.Modules
         {
             bool changed = false;
 
+            if (parameters.TryGetProperty("time_frame", out JsonElement timeFrameElement))
+            {
+                TimeFrame timeFrame = RequireEnumField<TimeFrame>(timeFrameElement, "time_frame");
+                tab.Connector.TimeFrame = timeFrame;
+                changed = true;
+            }
+
             if (parameters.TryGetProperty("security_name", out JsonElement securityNameElement)
                 && securityNameElement.ValueKind == JsonValueKind.String)
             {
@@ -1231,14 +1238,6 @@ namespace OsEngine.MCP.Modules
                 && securityClassElement.ValueKind == JsonValueKind.String)
             {
                 tab.Connector.SecurityClass = securityClassElement.GetString();
-                changed = true;
-            }
-
-            if (parameters.TryGetProperty("time_frame", out JsonElement timeFrameElement)
-                && timeFrameElement.ValueKind == JsonValueKind.String
-                && TryParseSingleEnumName<TimeFrame>(timeFrameElement.GetString(), true, out TimeFrame timeFrame))
-            {
-                tab.Connector.TimeFrame = timeFrame;
                 changed = true;
             }
 
@@ -1287,19 +1286,18 @@ namespace OsEngine.MCP.Modules
         {
             bool needReload = false;
 
+            if (parameters.TryGetProperty("time_frame", out JsonElement timeFrameElement))
+            {
+                TimeFrame timeFrame = RequireEnumField<TimeFrame>(timeFrameElement, "time_frame");
+                screener.TimeFrame = timeFrame;
+                needReload = true;
+            }
+
             if (parameters.TryGetProperty("portfolio_name", out JsonElement portfolioElement)
                 && portfolioElement.ValueKind == JsonValueKind.String
                 && !string.IsNullOrWhiteSpace(portfolioElement.GetString()))
             {
                 screener.PortfolioName = portfolioElement.GetString();
-                needReload = true;
-            }
-
-            if (parameters.TryGetProperty("time_frame", out JsonElement timeFrameElement)
-                && timeFrameElement.ValueKind == JsonValueKind.String
-                && TryParseSingleEnumName<TimeFrame>(timeFrameElement.GetString(), true, out TimeFrame timeFrame))
-            {
-                screener.TimeFrame = timeFrame;
                 needReload = true;
             }
 

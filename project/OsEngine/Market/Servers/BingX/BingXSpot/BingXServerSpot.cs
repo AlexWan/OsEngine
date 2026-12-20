@@ -471,7 +471,13 @@ namespace OsEngine.Market.Servers.BinGxSpot
         public List<Candle> GetLastCandleHistory(Security security, TimeFrameBuilder timeFrameBuilder, int candleCount)
         {
             string tf = GetInterval(timeFrameBuilder.TimeFrameTimeSpan);
-            return RequestCandleHistory(security.Name, tf);
+            int max = GetMaxKlineLimit(tf);
+            if (candleCount > max)
+            {
+                SendLogMessage($"GetLastCandleHistory clamped request {candleCount} to kline max {max} for interval {tf}", LogMessageType.Warning);
+            }
+            int limit = candleCount < 1 ? 1 : candleCount > max ? max : candleCount;
+            return RequestCandleHistory(security.Name, tf, limit);
         }
 
         private List<Candle> RequestCandleHistory(string nameSec, string tameFrame, long limit = 500, long fromTimeStamp = 0, long toTimeStamp = 0)
@@ -593,6 +599,27 @@ namespace OsEngine.Market.Servers.BinGxSpot
             else
             {
                 return $"{timeFrame.Days}d";
+            }
+        }
+
+        // BingX rejects kline limit above the per-interval cap; table from official spot v2 kline docs.
+        private static int GetMaxKlineLimit(string interval)
+        {
+            switch (interval)
+            {
+                case "1m":
+                    return 1440;
+                case "3m":
+                case "5m":
+                case "2h":
+                case "6h":
+                    return 1200;
+                case "8h":
+                    return 1080;
+                case "12h":
+                    return 720;
+                default:
+                    return 1000;
             }
         }
 
