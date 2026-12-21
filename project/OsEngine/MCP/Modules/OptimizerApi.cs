@@ -292,7 +292,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_dividends_set_config",
-                    Description = "Set dividends, margin and taxes configuration. All fields are optional",
+                    Description = "Set dividends, margin and taxes configuration. All fields are optional. Must not be called while the optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -368,7 +368,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_trade_settings_set",
-                    Description = "Set optimizer trade settings. All fields are optional. clearing and non_trade_periods replace the whole list",
+                    Description = "Set optimizer trade settings. All fields are optional. clearing and non_trade_periods replace the whole list. Must not be called while the optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -395,7 +395,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_cache_set",
-                    Description = "Set the indicator caching setting of the optimizer. All fields are optional",
+                    Description = "Set the indicator caching setting of the optimizer. All fields are optional. Must not be called while the optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -464,7 +464,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_set_threads",
-                    Description = "Set the number of optimization threads (1..256)",
+                    Description = "Set the number of optimization threads (1..256). Must not be called while the optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -680,7 +680,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_position_support_set",
-                    Description = "Set position support settings for optimization runs. All fields are optional. second_to_open/second_to_close are in seconds",
+                    Description = "Set position support settings for optimization runs. All fields are optional. second_to_open/second_to_close are in seconds. Must not be called while the optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -889,6 +889,8 @@ namespace OsEngine.MCP.Modules
             {
                 throw new ArgumentException("Parameters must be an object");
             }
+
+            EnsureOptimizationIdle("optimizer_dividends_set_config");
 
             McpConfigPayloadValidator.Validate(parameters, "optimizer_dividends_set_config", SendLog);
 
@@ -1459,6 +1461,8 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("Parameters must be an object");
             }
 
+            EnsureOptimizationIdle("optimizer_trade_settings_set");
+
             OptimizerMaster master = GetMasterRequired();
 
             // Present enum fields are rejected via RequireEnumField(element, name) before the first mutation.
@@ -1647,6 +1651,8 @@ namespace OsEngine.MCP.Modules
             {
                 throw new ArgumentException("Parameters must be an object");
             }
+
+            EnsureOptimizationIdle("optimizer_position_support_set");
 
             OptimizerMaster master = GetMasterRequired();
             BotManualControl support = master.ManualControl;
@@ -1850,6 +1856,8 @@ namespace OsEngine.MCP.Modules
             {
                 throw new ArgumentException("Parameters must be an object");
             }
+
+            EnsureOptimizationIdle("optimizer_cache_set");
 
             OptimizerMaster master = GetMasterRequired();
 
@@ -2440,6 +2448,8 @@ namespace OsEngine.MCP.Modules
 
         private object SetThreads(JsonElement parameters)
         {
+            EnsureOptimizationIdle("optimizer_set_threads");
+
             // FEATURE-0139 (AC9): единая граница OptimizerMaster.MaxThreadsCount и единый
             // предикат; поведение «вне диапазона — ArgumentException» сохранено
             if (parameters.ValueKind != JsonValueKind.Object
