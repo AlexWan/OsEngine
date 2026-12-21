@@ -4155,6 +4155,8 @@ namespace OsEngine.Market.Servers.BCS
 
                 bool isMyOrder = false;
                 int orderUserNumber = 0;
+                Guid matchedGuid = Guid.Empty;
+                bool replacedEditTerminal = false;
 
                 lock (_orderNumbersLocker)
                 {
@@ -4164,11 +4166,25 @@ namespace OsEngine.Market.Servers.BCS
                         && _numberByGuidOrders.TryGetValue(originalId, out orderUserNumber))
                     {
                         isMyOrder = true;
+                        matchedGuid = originalId;
                     }
                     else if (Guid.TryParse(orderEvent.clientOrderId, out Guid currentId)
                         && _numberByGuidOrders.TryGetValue(currentId, out orderUserNumber))
                     {
                         isMyOrder = true;
+                        matchedGuid = currentId;
+                    }
+
+                    // Any terminal event under a replaced id is the edit's own cancel, not the live order's end
+                    replacedEditTerminal = (stateType == OrderStateType.Done || stateType == OrderStateType.Cancel || stateType == OrderStateType.Fail)
+                        && matchedGuid != Guid.Empty
+                        && _replacedOrderGuids != null
+                        && _replacedOrderGuids.Contains(matchedGuid);
+
+                    if (isMyOrder && !replacedEditTerminal
+                        && (stateType == OrderStateType.Done || stateType == OrderStateType.Cancel || stateType == OrderStateType.Fail))
+                    {
+                        MarkOrderFinished(orderUserNumber);
                     }
                 }
 
@@ -4225,7 +4241,11 @@ namespace OsEngine.Market.Servers.BCS
                 {
                     newOrder.NumberUser = orderUserNumber;
 
-                    AddOrderIdAndUserNum(orderEvent.data.orderId, orderUserNumber);
+                    // Seeding a gated edit event binds the live order to the replaced id
+                    if (!replacedEditTerminal)
+                    {
+                        AddOrderIdAndUserNum(orderEvent.data.orderId, orderUserNumber, matchedGuid);
+                    }
                 }
 
                 newOrder.NumberMarket = orderEvent.data.orderNumber;
@@ -4665,6 +4685,13 @@ namespace OsEngine.Market.Servers.BCS
         private Queue<int> _orderQueue = new Queue<int>();
         private List<List<string>> _changedOrderNumsMarket = [];
         private Dictionary<string, int> _userNumberByOrderId = new Dictionary<string, int>();
+        // User numbers marked terminal by WS/REST events; queue cleanup evicts only these. Any full reset of the mapping dictionaries must clear this list too.
+        private List<int> _finishedOrderNumbers;
+        // A price edit cancels the old broker order under a new id; Cancel events for replaced ids belong to the edit, not to the order lifecycle.
+        private List<Guid> _replacedOrderGuids;
+        // Broker order ids resolved to client order ids; REST recovery records carry broker ids only.
+        private Dictionary<string, Guid> _guidByOrderId;
+        private const int FinishedMappingValveThreshold = 2000;
 
         // первоначальный номер -> последний номер после смены цены (постоянный,
         // в отличие от цепочек _changedOrderNumsMarket, которые удаляются на финале)
@@ -4893,6 +4920,8 @@ namespace OsEngine.Market.Servers.BCS
                 return;
             }
 
+            Guid seededEditGuid = Guid.Empty;
+
             try
             {
                 string endPoint = "trade-api-bff-operations/api/v1/orders/edit";
@@ -4932,6 +4961,19 @@ namespace OsEngine.Market.Servers.BCS
 
                 orderId = guid.ToString();
 
+                // Seeding before the request: the edit's own terminal WS event can arrive before the REST response
+                lock (_orderNumbersLocker)
+                {
+                    _replacedOrderGuids ??= [];
+                    _replacedOrderGuids.Add(guid);
+                    while (_replacedOrderGuids.Count > 1000)
+                    {
+                        _replacedOrderGuids.RemoveAt(0);
+                    }
+                }
+
+                seededEditGuid = guid;
+
                 jsonContent.Add("orderIdType", 1);
                 jsonContent.Add("orderId", orderId);
                 jsonContent.Add("clientOrderId", clientOrderId.ToString());
@@ -4961,23 +5003,41 @@ namespace OsEngine.Market.Servers.BCS
                     }
                     else
                     {
+                        RollbackReplacedEditSeed(guid);
                         SendLogMessage($"Order Id: {response.clientOrderId} change price error. Status: {response.status}", LogMessageType.Error);
                     }
                 }
                 else if (changeOrderResponse.StatusCode == HttpStatusCode.Forbidden)
                 {
+                    RollbackReplacedEditSeed(guid);
                     string responseMsg = changeOrderResponse.Content.ReadAsStringAsync().Result;
                     SendLogMessage($"Change price order forbidden. Status: {changeOrderResponse.StatusCode} || msg:{responseMsg}", LogMessageType.Error);
                 }
                 else
                 {
+                    RollbackReplacedEditSeed(guid);
                     string responseMsg = changeOrderResponse.Content.ReadAsStringAsync().Result;
                     SendLogMessage($"Change price order error. Body: {jsonRequest}\n Status: {changeOrderResponse.StatusCode} || msg:{responseMsg}", LogMessageType.Error);
                 }
             }
             catch (Exception exception)
             {
+                RollbackReplacedEditSeed(seededEditGuid);
                 SendLogMessage("Change price order request error: " + exception.ToString(), LogMessageType.Error);
+            }
+        }
+
+        // Drops a pre-request edit seed when the exchange did not accept the edit
+        private void RollbackReplacedEditSeed(Guid guid)
+        {
+            if (guid == Guid.Empty)
+            {
+                return;
+            }
+
+            lock (_orderNumbersLocker)
+            {
+                _replacedOrderGuids?.Remove(guid);
             }
         }
 
@@ -5418,9 +5478,20 @@ namespace OsEngine.Market.Servers.BCS
                     order.SecurityClassCode = record.classCode;
                 }
 
-                if (_userNumberByOrderId.TryGetValue(record.orderId, out int userNumber))
+                bool replacedEditRecord = false;
+
+                lock (_orderNumbersLocker)
                 {
-                    order.NumberUser = userNumber;
+                    if (_userNumberByOrderId.TryGetValue(record.orderId, out int userNumber))
+                    {
+                        order.NumberUser = userNumber;
+                    }
+
+                    // An edit cancels the original order; its terminal REST record must not finish the live replacement
+                    replacedEditRecord = _guidByOrderId != null
+                        && _replacedOrderGuids != null
+                        && _guidByOrderId.TryGetValue(record.orderId, out Guid recordGuid)
+                        && _replacedOrderGuids.Contains(recordGuid);
                 }
 
                 order.NumberMarket = record.orderNum;
@@ -5456,6 +5527,13 @@ namespace OsEngine.Market.Servers.BCS
                 {
                     order.State = OrderStateType.Active;
                     order.TimeCreate = ConvertUtsStringToDateTimeRu(record.updateDateTime);
+                }
+
+                if (order.NumberUser != 0
+                    && !replacedEditRecord
+                    && (order.State == OrderStateType.Done || order.State == OrderStateType.Cancel))
+                {
+                    MarkOrderFinished(order.NumberUser);
                 }
 
                 if (recordType == "1")
@@ -5655,7 +5733,11 @@ namespace OsEngine.Market.Servers.BCS
                 _numberByGuidOrders[clientOrderId] = userNumber;
                 _orderQueue.Enqueue(userNumber);
 
-                if (_guidByNumberOrders.Count >= 500)
+                if (_guidByNumberOrders.Count > FinishedMappingValveThreshold)
+                {
+                    RemoveFirstElementsQueue(FinishedMappingValveThreshold);
+                }
+                else if (_guidByNumberOrders.Count >= 500)
                 {
                     RemoveFirstElementsQueue(50);
                 }
@@ -5680,43 +5762,147 @@ namespace OsEngine.Market.Servers.BCS
             }
         }
 
-        private void AddOrderIdAndUserNum(string orderId, int userNumber)
+        private void AddOrderIdAndUserNum(string orderId, int userNumber, Guid clientOrderId)
         {
             lock (_orderNumbersLocker)
             {
                 _userNumberByOrderId.TryAdd(orderId, userNumber);
+
+                _guidByOrderId ??= [];
+                _guidByOrderId[orderId] = clientOrderId;
             }
         }
 
         private void RemoveFirstElementsQueue(int count)
         {
-            List<string> keys = [];
+            string valveWarning = null;
 
-            for (int i = 0; i < count && _orderQueue.Count > 0; i++)
+            lock (_orderNumbersLocker)
             {
-                int key = _orderQueue.Dequeue();
+                int evicted = 0;
+                int scanLimit = _orderQueue.Count;
+                List<int> active = [];
 
-                if (_guidByNumberOrders.TryGetValue(key, out Guid value))
+                // The whole queue is scanned and live keys are re-enqueued in order, so a partial trim never rotates FIFO
+                for (int i = 0; i < scanLimit; i++)
                 {
-                    _numberByGuidOrders.Remove(value);
-                    _guidByNumberOrders.Remove(key);
+                    int key = _orderQueue.Dequeue();
 
-                    Dictionary<string, int>.Enumerator entor = _userNumberByOrderId.GetEnumerator();
-
-                    while (entor.MoveNext())
+                    // stale queue token: mapping already removed, the token is dropped
+                    if (!_guidByNumberOrders.ContainsKey(key))
                     {
-                        if (entor.Current.Value == key)
+                        continue;
+                    }
+
+                    if (evicted < count && _finishedOrderNumbers != null && _finishedOrderNumbers.Contains(key))
+                    {
+                        RemoveOrderMappingEntry(key);
+                        evicted++;
+                    }
+                    else
+                    {
+                        active.Add(key);
+                    }
+                }
+
+                // The valve runs only on an explicit valve-sized request, so routine trims never force-evict live entries
+                if (count >= FinishedMappingValveThreshold && evicted < count
+                    && _guidByNumberOrders.Count >= FinishedMappingValveThreshold)
+                {
+                    valveWarning = "BCS order-mapping safety valve: current count " + _guidByNumberOrders.Count
+                        + " reached threshold " + FinishedMappingValveThreshold
+                        + " without enough terminal-marked candidates, forcing FIFO eviction";
+
+                    int forced = Math.Min(Math.Min(count - evicted, 50), active.Count);
+
+                    for (int i = 0; i < forced; i++)
+                    {
+                        RemoveOrderMappingEntry(active[i]);
+                    }
+
+                    active.RemoveRange(0, forced);
+                }
+
+                for (int i = 0; i < active.Count; i++)
+                {
+                    _orderQueue.Enqueue(active[i]);
+                }
+            }
+
+            // A throwing log subscriber must not abort the enqueue pass that restores the queue under the live mappings
+            if (valveWarning != null)
+            {
+                SendLogMessage(valveWarning, LogMessageType.Warning);
+            }
+        }
+
+        // Marks a finished user number as evictable. Terminal states only; see GetOrderState for the WS mapping.
+        private void MarkOrderFinished(int userNumber)
+        {
+            lock (_orderNumbersLocker)
+            {
+                _finishedOrderNumbers ??= [];
+
+                if (!_finishedOrderNumbers.Contains(userNumber))
+                {
+                    _finishedOrderNumbers.Add(userNumber);
+                }
+            }
+        }
+
+        // Removes one mapping entry and its secondary keys. Callers hold _orderNumbersLocker.
+        private void RemoveOrderMappingEntry(int userNumber)
+        {
+            if (_guidByNumberOrders.TryGetValue(userNumber, out Guid guid))
+            {
+                _numberByGuidOrders.Remove(guid);
+                _guidByNumberOrders.Remove(userNumber);
+
+                if (_guidByOrderId != null)
+                {
+                    List<string> idKeys = null;
+                    Dictionary<string, Guid>.Enumerator idEntor = _guidByOrderId.GetEnumerator();
+
+                    while (idEntor.MoveNext())
+                    {
+                        if (idEntor.Current.Value == guid)
                         {
-                            keys.Add(entor.Current.Key);
+                            idKeys ??= [];
+                            idKeys.Add(idEntor.Current.Key);
+                        }
+                    }
+
+                    if (idKeys != null)
+                    {
+                        for (int i = 0; i < idKeys.Count; i++)
+                        {
+                            _guidByOrderId.Remove(idKeys[i]);
                         }
                     }
                 }
             }
 
-            for (int j = 0; j < keys.Count; j++)
+            List<string> keys = null;
+            Dictionary<string, int>.Enumerator entor = _userNumberByOrderId.GetEnumerator();
+
+            while (entor.MoveNext())
             {
-                _userNumberByOrderId.Remove(keys[j]);
+                if (entor.Current.Value == userNumber)
+                {
+                    keys ??= [];
+                    keys.Add(entor.Current.Key);
+                }
             }
+
+            if (keys != null)
+            {
+                for (int i = 0; i < keys.Count; i++)
+                {
+                    _userNumberByOrderId.Remove(keys[i]);
+                }
+            }
+
+            _finishedOrderNumbers?.Remove(userNumber);
         }
 
         private readonly object _securitiesLocker = new object();
