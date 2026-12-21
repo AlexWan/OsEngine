@@ -609,7 +609,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_load_report_db",
-                    Description = "Load a saved optimization run from the SQLite database by run_id (replaces current results)",
+                    Description = "Load a saved optimization run from the SQLite database by run_id (replaces current results). Must not be called while the optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -3066,6 +3066,8 @@ namespace OsEngine.MCP.Modules
 
         private object LoadReportDb(JsonElement parameters)
         {
+            EnsureOptimizationIdle("optimizer_load_report_db");
+
             SortBotsType? dbSortType;
             int dbLimit;
             ValidateReportFields(parameters, out dbSortType, out dbLimit);
