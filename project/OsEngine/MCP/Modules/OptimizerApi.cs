@@ -1773,6 +1773,55 @@ namespace OsEngine.MCP.Modules
             throw new ArgumentException(error);
         }
 
+        // Optional fields must reject before the first mutation; the preamble in every report tool validates before GetMasterRequired, file I/O and db.Load.
+        private void ValidateReportFields(JsonElement parameters, out SortBotsType? sortType, out int limit)
+        {
+            sortType = null;
+            limit = 0;
+
+            if (parameters.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+
+            if (parameters.TryGetProperty("sort_type", out JsonElement sortElement))
+            {
+                sortType = RequireEnumField<SortBotsType>(sortElement, "sort_type");
+            }
+
+            if (parameters.TryGetProperty("limit", out JsonElement limitElement))
+            {
+                limit = RequireInt32Field(limitElement, "limit", 0, int.MaxValue, "integer 0..2147483647 (0 = all)");
+            }
+        }
+
+        // Mirrors RequireEnumField reporting: string kind reports its unquoted value, other kinds report raw JSON text.
+        private int RequireInt32Field(JsonElement element, string name, int min, int max, string allowedText)
+        {
+            string raw = element.ValueKind == JsonValueKind.String ? element.GetString() : element.GetRawText();
+
+            int parsed;
+            // TryGetInt32 accepts whole numbers in range only; fractional JSON like 10.0 has no int32 representation and rejects
+            if (element.ValueKind == JsonValueKind.Number
+                && element.TryGetInt32(out parsed)
+                && parsed >= min
+                && parsed <= max)
+            {
+                return parsed;
+            }
+
+            if (raw.Length > 100)
+            {
+                raw = raw.Substring(0, 100);
+            }
+
+            string error = $"Invalid {name} '{raw}'. Allowed values: " + allowedText;
+
+            SendLog(error, LogMessageType.Error);
+
+            throw new ArgumentException(error);
+        }
+
         private void ApplyEnumField<TEnum>(JsonElement parameters, string name, Action<TEnum> apply) where TEnum : struct, Enum
         {
             if (parameters.TryGetProperty(name, out JsonElement element))
@@ -2595,29 +2644,12 @@ namespace OsEngine.MCP.Modules
 
         private object GetReport(JsonElement parameters)
         {
+            SortBotsType? sortType;
+            int limit;
+            ValidateReportFields(parameters, out sortType, out limit);
+
             OptimizerMaster master = GetMasterRequired();
             List<OptimizerFazeReport> reports = master._optimizerExecutor.ReportsToFazes;
-
-            SortBotsType? sortType = null;
-
-            if (parameters.ValueKind == JsonValueKind.Object
-                && parameters.TryGetProperty("sort_type", out JsonElement sortElement)
-                && sortElement.ValueKind == JsonValueKind.String
-                && TryParseSingleEnumName<SortBotsType>(sortElement.GetString(), true, out SortBotsType parsedSort))
-            {
-                sortType = parsedSort;
-            }
-
-            int limit = 0;
-
-            if (parameters.ValueKind == JsonValueKind.Object
-                && parameters.TryGetProperty("limit", out JsonElement limitElement)
-                && limitElement.ValueKind == JsonValueKind.Number
-                && limitElement.TryGetInt32(out int limitValue)
-                && limitValue > 0)
-            {
-                limit = limitValue;
-            }
 
             List<object> fazes = new List<object>();
             int totalReports = 0;
@@ -2743,6 +2775,10 @@ namespace OsEngine.MCP.Modules
 
         private object LoadReport(JsonElement parameters)
         {
+            SortBotsType? loadedSortType;
+            int loadedLimit;
+            ValidateReportFields(parameters, out loadedSortType, out loadedLimit);
+
             if (parameters.ValueKind != JsonValueKind.Object
                 || !parameters.TryGetProperty("path", out JsonElement pathElement)
                 || pathElement.ValueKind != JsonValueKind.String
@@ -2898,6 +2934,10 @@ namespace OsEngine.MCP.Modules
 
         private object LoadReportDb(JsonElement parameters)
         {
+            SortBotsType? dbSortType;
+            int dbLimit;
+            ValidateReportFields(parameters, out dbSortType, out dbLimit);
+
             long runId = GetRunId(parameters);
 
             OptimizerReportDb db = new OptimizerReportDb();
