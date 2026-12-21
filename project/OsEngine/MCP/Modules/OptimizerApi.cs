@@ -301,7 +301,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_dividends_set_config",
-                    Description = "Set dividends, margin and taxes configuration. All fields are optional",
+                    Description = "Set dividends, margin and taxes configuration. All fields are optional. Must not be called while the optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -402,7 +402,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_trade_settings_set",
-                    Description = "Set optimizer trade settings. All fields are optional. clearing and non_trade_periods replace the whole list",
+                    Description = "Set optimizer trade settings. All fields are optional. clearing and non_trade_periods replace the whole list. Must not be called while the optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -429,7 +429,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_cache_set",
-                    Description = "Set the indicator caching setting of the optimizer. All fields are optional",
+                    Description = "Set the indicator caching setting of the optimizer. All fields are optional. Must not be called while the optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -498,7 +498,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_set_threads",
-                    Description = "Set the number of optimization threads (1..256)",
+                    Description = "Set the number of optimization threads (1..256). Must not be called while the optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -714,7 +714,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_position_support_set",
-                    Description = "Set position support settings for optimization runs. All fields are optional. second_to_open/second_to_close are in seconds",
+                    Description = "Set position support settings for optimization runs. All fields are optional. second_to_open/second_to_close are in seconds. Must not be called while the optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -923,6 +923,8 @@ namespace OsEngine.MCP.Modules
             {
                 throw new ArgumentException("Parameters must be an object");
             }
+
+            EnsureOptimizationIdle("optimizer_dividends_set_config");
 
             McpConfigPayloadValidator.Validate(parameters, "optimizer_dividends_set_config", SendLog);
 
@@ -1581,6 +1583,8 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("Parameters must be an object");
             }
 
+            EnsureOptimizationIdle("optimizer_trade_settings_set");
+
             OptimizerMaster master = GetMasterRequired();
 
             // Present enum fields are rejected via RequireEnumField(element, name) before the first mutation.
@@ -1770,6 +1774,8 @@ namespace OsEngine.MCP.Modules
                 throw new ArgumentException("Parameters must be an object");
             }
 
+            EnsureOptimizationIdle("optimizer_position_support_set");
+
             OptimizerMaster master = GetMasterRequired();
             BotManualControl support = master.ManualControl;
 
@@ -1895,6 +1901,55 @@ namespace OsEngine.MCP.Modules
             throw new ArgumentException(error);
         }
 
+        // Optional fields must reject before the first mutation; the preamble in every report tool validates before GetMasterRequired, file I/O and db.Load.
+        private void ValidateReportFields(JsonElement parameters, out SortBotsType? sortType, out int limit)
+        {
+            sortType = null;
+            limit = 0;
+
+            if (parameters.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+
+            if (parameters.TryGetProperty("sort_type", out JsonElement sortElement))
+            {
+                sortType = RequireEnumField<SortBotsType>(sortElement, "sort_type");
+            }
+
+            if (parameters.TryGetProperty("limit", out JsonElement limitElement))
+            {
+                limit = RequireInt32Field(limitElement, "limit", 0, int.MaxValue, "integer 0..2147483647 (0 = all)");
+            }
+        }
+
+        // Mirrors RequireEnumField reporting: string kind reports its unquoted value, other kinds report raw JSON text.
+        private int RequireInt32Field(JsonElement element, string name, int min, int max, string allowedText)
+        {
+            string raw = element.ValueKind == JsonValueKind.String ? element.GetString() : element.GetRawText();
+
+            int parsed;
+            // TryGetInt32 accepts whole numbers in range only; fractional JSON like 10.0 has no int32 representation and rejects
+            if (element.ValueKind == JsonValueKind.Number
+                && element.TryGetInt32(out parsed)
+                && parsed >= min
+                && parsed <= max)
+            {
+                return parsed;
+            }
+
+            if (raw.Length > 100)
+            {
+                raw = raw.Substring(0, 100);
+            }
+
+            string error = $"Invalid {name} '{raw}'. Allowed values: " + allowedText;
+
+            SendLog(error, LogMessageType.Error);
+
+            throw new ArgumentException(error);
+        }
+
         private void ApplyEnumField<TEnum>(JsonElement parameters, string name, Action<TEnum> apply) where TEnum : struct, Enum
         {
             if (parameters.TryGetProperty(name, out JsonElement element))
@@ -1923,6 +1978,8 @@ namespace OsEngine.MCP.Modules
             {
                 throw new ArgumentException("Parameters must be an object");
             }
+
+            EnsureOptimizationIdle("optimizer_cache_set");
 
             OptimizerMaster master = GetMasterRequired();
 
@@ -2513,6 +2570,8 @@ namespace OsEngine.MCP.Modules
 
         private object SetThreads(JsonElement parameters)
         {
+            EnsureOptimizationIdle("optimizer_set_threads");
+
             // FEATURE-0139 (AC9): единая граница OptimizerMaster.MaxThreadsCount и единый
             // предикат; поведение «вне диапазона — ArgumentException» сохранено
             if (parameters.ValueKind != JsonValueKind.Object
@@ -2717,29 +2776,12 @@ namespace OsEngine.MCP.Modules
 
         private object GetReport(JsonElement parameters)
         {
+            SortBotsType? sortType;
+            int limit;
+            ValidateReportFields(parameters, out sortType, out limit);
+
             OptimizerMaster master = GetMasterRequired();
             List<OptimizerFazeReport> reports = master._optimizerExecutor.ReportsToFazes;
-
-            SortBotsType? sortType = null;
-
-            if (parameters.ValueKind == JsonValueKind.Object
-                && parameters.TryGetProperty("sort_type", out JsonElement sortElement)
-                && sortElement.ValueKind == JsonValueKind.String
-                && TryParseSingleEnumName<SortBotsType>(sortElement.GetString(), true, out SortBotsType parsedSort))
-            {
-                sortType = parsedSort;
-            }
-
-            int limit = 0;
-
-            if (parameters.ValueKind == JsonValueKind.Object
-                && parameters.TryGetProperty("limit", out JsonElement limitElement)
-                && limitElement.ValueKind == JsonValueKind.Number
-                && limitElement.TryGetInt32(out int limitValue)
-                && limitValue > 0)
-            {
-                limit = limitValue;
-            }
 
             List<object> fazes = new List<object>();
             int totalReports = 0;
@@ -2865,6 +2907,10 @@ namespace OsEngine.MCP.Modules
 
         private object LoadReport(JsonElement parameters)
         {
+            SortBotsType? loadedSortType;
+            int loadedLimit;
+            ValidateReportFields(parameters, out loadedSortType, out loadedLimit);
+
             if (parameters.ValueKind != JsonValueKind.Object
                 || !parameters.TryGetProperty("path", out JsonElement pathElement)
                 || pathElement.ValueKind != JsonValueKind.String
@@ -3020,6 +3066,10 @@ namespace OsEngine.MCP.Modules
 
         private object LoadReportDb(JsonElement parameters)
         {
+            SortBotsType? dbSortType;
+            int dbLimit;
+            ValidateReportFields(parameters, out dbSortType, out dbLimit);
+
             long runId = GetRunId(parameters);
 
             OptimizerReportDb db = new OptimizerReportDb();

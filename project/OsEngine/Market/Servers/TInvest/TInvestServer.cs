@@ -1715,7 +1715,29 @@ namespace OsEngine.Market.Servers.TInvest
 
                     if (source.PositionOnBoard != null)
                     {
-                        clone.PositionOnBoard = new List<PositionOnBoard>(source.PositionOnBoard);
+                        List<PositionOnBoard> positions = new List<PositionOnBoard>(source.PositionOnBoard.Count);
+
+                        for (int j = 0; j < source.PositionOnBoard.Count; j++)
+                        {
+                            PositionOnBoard sourcePosition = source.PositionOnBoard[j];
+
+                            if (sourcePosition == null)
+                            {
+                                continue;
+                            }
+
+                            PositionOnBoard positionClone = new PositionOnBoard();
+                            positionClone.ValueBegin = sourcePosition.ValueBegin;
+                            positionClone.ValueCurrent = sourcePosition.ValueCurrent;
+                            positionClone.ValueBlocked = sourcePosition.ValueBlocked;
+                            positionClone.UnrealizedPnl = sourcePosition.UnrealizedPnl;
+                            positionClone.PortfolioName = sourcePosition.PortfolioName;
+                            positionClone.SecurityNameCode = sourcePosition.SecurityNameCode;
+                            positionClone.SecurityNameClass = sourcePosition.SecurityNameClass;
+                            positions.Add(positionClone);
+                        }
+
+                        clone.PositionOnBoard = positions;
                     }
 
                     snapshot.Add(clone);

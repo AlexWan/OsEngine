@@ -837,13 +837,63 @@ namespace OsEngine.Market.Servers.TInvest
 
                 if (updated)
                 {
-                    PortfolioEvent?.Invoke(_myPortfolios);
+                    // The host merge mutates and retains payload objects: publish a deep snapshot under the locker, never the live list.
+                    List<Portfolio> snapshot;
+
+                    lock (_portfoliosLocker)
+                    {
+                        snapshot = ClonePortfolios(_myPortfolios);
+                    }
+
+                    PortfolioEvent?.Invoke(snapshot);
                 }
             }
             catch (Exception ex)
             {
                 SendLogMessage(ex.ToString(), LogMessageType.Error);
             }
+        }
+
+        private List<Portfolio> ClonePortfolios(List<Portfolio> source)
+        {
+            List<Portfolio> result = new List<Portfolio>();
+
+            for (int i = 0; i < source.Count; i++)
+            {
+                Portfolio portfolio = source[i];
+                Portfolio clone = new Portfolio();
+                clone.Number = portfolio.Number;
+                clone.ValueBegin = portfolio.ValueBegin;
+                clone.ValueCurrent = portfolio.ValueCurrent;
+                clone.ValueBlocked = portfolio.ValueBlocked;
+                clone.ValueLiquidCash = portfolio.ValueLiquidCash;
+                clone.UnrealizedPnl = portfolio.UnrealizedPnl;
+                clone.ServerType = portfolio.ServerType;
+                clone.ServerUniqueName = portfolio.ServerUniqueName;
+                clone.PositionOnBoard = new List<PositionOnBoard>();
+
+                // A portfolio created from a strategy id lives with null positions until the first successful load.
+                if (portfolio.PositionOnBoard != null)
+                {
+                    for (int j = 0; j < portfolio.PositionOnBoard.Count; j++)
+                    {
+                        PositionOnBoard position = portfolio.PositionOnBoard[j];
+                        PositionOnBoard positionClone = new PositionOnBoard();
+                        positionClone.PortfolioName = position.PortfolioName;
+                        positionClone.SecurityNameCode = position.SecurityNameCode;
+                        positionClone.SecurityNameClass = position.SecurityNameClass;
+                        positionClone.ValueBegin = position.ValueBegin;
+                        positionClone.ValueCurrent = position.ValueCurrent;
+                        positionClone.ValueBlocked = position.ValueBlocked;
+                        positionClone.UnrealizedPnl = position.UnrealizedPnl;
+                        clone.PositionOnBoard.Add(positionClone);
+                    }
+                }
+
+                result.Add(clone);
+            }
+
+            return result;
         }
 
         private bool UpdateStrategies()
