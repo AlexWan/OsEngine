@@ -370,7 +370,10 @@ namespace OsEngine.Market.Servers.Bitfinex.BitfinexFutures
 
         private RateGate _rateGatePortfolio = new RateGate(1, TimeSpan.FromMilliseconds(690));
 
-        public List<Portfolio> Portfolios;
+        private List<Portfolio> _placeholderPortfolios;
+
+        // Public Portfolios returns a snapshot so outside readers cannot mutate the placeholder store.
+        public List<Portfolio> Portfolios => AServer.ClonePortfolios(_placeholderPortfolios);
 
         private void ThreadGetPortfolios()
         {
@@ -402,9 +405,9 @@ namespace OsEngine.Market.Servers.Bitfinex.BitfinexFutures
 
         public void GetPortfolios()
         {
-            if (Portfolios == null)
+            if (_placeholderPortfolios == null)
             {
-                Portfolios = new List<Portfolio>();
+                _placeholderPortfolios = new List<Portfolio>();
 
                 Portfolio portfolioInitial = new Portfolio
                 {
@@ -415,13 +418,13 @@ namespace OsEngine.Market.Servers.Bitfinex.BitfinexFutures
                     ServerType = ServerType.BitfinexFutures
                 };
 
-                Portfolios.Add(portfolioInitial);
+                _placeholderPortfolios.Add(portfolioInitial);
             }
 
             CreateQueryPortfolio(true);
             CreateQueryPositions(true);
 
-            PortfolioEvent?.Invoke(Portfolios);
+            PortfolioEvent?.Invoke(_placeholderPortfolios);
         }
 
         public void CreateQueryPortfolio(bool updateValueBegin)
