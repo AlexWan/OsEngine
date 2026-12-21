@@ -5,6 +5,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Text;
@@ -38,6 +39,44 @@ namespace OsEngine.McpApi.TestStand.Tests
         private string _originalFolderPath = string.Empty;
         private bool _originalTaxesIsOn;
         private string _originalMarginRegime = "Off";
+        private bool _originalFundingMoexIsOn;
+        private bool _originalFundingBybitIsOn;
+        private bool _originalFundingBinanceIsOn;
+        private string _originalFundingMoexTimeZone = string.Empty;
+        private string _originalFundingBybitTimeZone = string.Empty;
+        private string _originalFundingBinanceTimeZone = string.Empty;
+        private bool _fundingConfigCaptured;
+
+        // фиксированное окно в прошлом (3 месяца) для E2E фандинга:
+        // у архивных источников (BinanceData/BybitData) данные текущего месяца ещё не полны,
+        // а 3 месяца дают больше событий фандинга, чтобы начисление гарантированно случилось
+        private static readonly DateTime FundFromUtc = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        private static readonly DateTime FundToUtc = new DateTime(2026, 11, 30, 23, 59, 59, DateTimeKind.Utc);
+
+        private sealed class FundingExchangeCase
+        {
+            public string Exchange;
+            public string Security;
+            public string SecurityClass;
+            public string ServerType;
+            public string SetName;
+        }
+
+        private sealed class FundingFileSnapshot
+        {
+            public string Path = string.Empty;
+            public bool Existed;
+            public byte[] Content = Array.Empty<byte>();
+        }
+
+        private sealed class FundingRobotSnapshot
+        {
+            public string PreviousStrategy = string.Empty;
+            public bool PreviousIsScript;
+            public readonly List<FundingFileSnapshot> Files = new List<FundingFileSnapshot>();
+        }
+
         private string _originalStrategy = string.Empty;
         private bool _originalIsScript;
         private JsonElement _originalTradeSettings;
@@ -75,15 +114,17 @@ namespace OsEngine.McpApi.TestStand.Tests
                 TestDataSetConfig();
                 TestDataGetStatus();
                 TestDividendsConfig();
+                TestFundingConfig();
+                TestReport();
                 TestTradeSettings();
                 TestPositionSupport();
                 TestPhases();
                 TestFilters();
                 TestBotGetSet();
                 TestParams();
+                TestFundingAccrual();
                 TestPassCountAndThreads();
                 TestStartStopStatus();
-                TestReport();
                 TestBotSetUnknown();
                 TestOptimizerRun();
                 TestFixedParamsPreservedInReport();
@@ -320,6 +361,864 @@ namespace OsEngine.McpApi.TestStand.Tests
                 _context.PrintResponse("");
                 _context.RecordFail(Module, setMethod, error.Message);
             }
+        }
+
+        private void TestFundingConfig()
+        {
+            const string getMethod = "optimizer_funding_get_config";
+            const string setMethod = "optimizer_funding_set_config";
+
+            try
+            {
+                object getRequest = new { };
+                _context.PrintRequest(Module, getMethod, getRequest);
+                string getResponse = _context.Client.ToolsCall(getMethod, getRequest);
+                _context.PrintResponse(getResponse);
+
+                if (!TryParseConfig(getResponse, getMethod, out JsonElement getConfig))
+                {
+                    return;
+                }
+
+                _originalFundingMoexIsOn = getConfig.GetProperty("moex_is_on").GetBoolean();
+                _originalFundingBybitIsOn = getConfig.GetProperty("bybit_is_on").GetBoolean();
+                _originalFundingBinanceIsOn = getConfig.GetProperty("binance_is_on").GetBoolean();
+                _originalFundingMoexTimeZone = getConfig.GetProperty("moex_time_zone").GetString() ?? string.Empty;
+                _originalFundingBybitTimeZone = getConfig.GetProperty("bybit_time_zone").GetString() ?? string.Empty;
+                _originalFundingBinanceTimeZone = getConfig.GetProperty("binance_time_zone").GetString() ?? string.Empty;
+                _fundingConfigCaptured = true;
+
+                string flippedMoexTimeZone = _originalFundingMoexTimeZone == "Russian Standard Time" ? "UTC" : "Russian Standard Time";
+
+                object setRequest = new
+                {
+                    moex_is_on = !_originalFundingMoexIsOn,
+                    bybit_is_on = !_originalFundingBybitIsOn,
+                    binance_is_on = !_originalFundingBinanceIsOn,
+                    moex_time_zone = flippedMoexTimeZone
+                };
+                _context.PrintRequest(Module, setMethod, setRequest);
+                string setResponse = _context.Client.ToolsCall(setMethod, setRequest);
+                _context.PrintResponse(setResponse);
+
+                if (!TryParseConfig(setResponse, setMethod, out JsonElement setConfig))
+                {
+                    return;
+                }
+
+                if (setConfig.GetProperty("moex_is_on").GetBoolean() != !_originalFundingMoexIsOn
+                    || setConfig.GetProperty("bybit_is_on").GetBoolean() != !_originalFundingBybitIsOn
+                    || setConfig.GetProperty("binance_is_on").GetBoolean() != !_originalFundingBinanceIsOn
+                    || setConfig.GetProperty("moex_time_zone").GetString() != flippedMoexTimeZone)
+                {
+                    _context.RecordFail(Module, setMethod, "funding config was not applied");
+                    return;
+                }
+
+                string invalidResponse = _context.Client.ToolsCall(setMethod, new
+                {
+                    moex_is_on = _originalFundingMoexIsOn,
+                    moex_time_zone = "InvalidZone"
+                });
+
+                if (IsSuccessResponse(invalidResponse, out _))
+                {
+                    _context.RecordFail(Module, setMethod, "invalid time zone was accepted");
+                    return;
+                }
+
+                string currentResponse = _context.Client.ToolsCall(getMethod, new { });
+
+                if (!TryParseConfig(currentResponse, getMethod, out JsonElement currentConfig))
+                {
+                    return;
+                }
+
+                bool unchanged = currentConfig.GetProperty("moex_is_on").GetBoolean() == setConfig.GetProperty("moex_is_on").GetBoolean()
+                    && currentConfig.GetProperty("bybit_is_on").GetBoolean() == setConfig.GetProperty("bybit_is_on").GetBoolean()
+                    && currentConfig.GetProperty("binance_is_on").GetBoolean() == setConfig.GetProperty("binance_is_on").GetBoolean()
+                    && currentConfig.GetProperty("moex_time_zone").GetString() == setConfig.GetProperty("moex_time_zone").GetString()
+                    && currentConfig.GetProperty("bybit_time_zone").GetString() == setConfig.GetProperty("bybit_time_zone").GetString()
+                    && currentConfig.GetProperty("binance_time_zone").GetString() == setConfig.GetProperty("binance_time_zone").GetString();
+
+                if (!unchanged)
+                {
+                    _context.RecordFail(Module, setMethod, "invalid payload partially changed funding config");
+                    return;
+                }
+
+                _context.RecordPass(Module, setMethod, "funding config updated; invalid payload left settings unchanged");
+            }
+            catch (Exception error)
+            {
+                _context.PrintResponse("");
+                _context.RecordFail(Module, setMethod, error.Message);
+            }
+            finally
+            {
+                if (_fundingConfigCaptured)
+                {
+                    RestoreOriginalFundingConfig();
+                }
+            }
+        }
+
+        private void TestFundingAccrual()
+        {
+            string exchangeFilter = Environment.GetEnvironmentVariable("OSENGINE_FUNDING_TEST_EXCHANGE") ?? string.Empty;
+
+            FundingExchangeCase[] cases = new[]
+            {
+                new FundingExchangeCase { Exchange = "MOEX", Security = "CNYRUBF", ServerType = "MoexDataServer", SetName = "McpFundingMoex" },
+                new FundingExchangeCase { Exchange = "Bybit", Security = "BTCUSDT.P", ServerType = "BybitData", SetName = "McpFundingBybit" },
+                new FundingExchangeCase { Exchange = "Binance", Security = "BTCUSDT", SecurityClass = "FUT_USDT-M_USDT", ServerType = "BinanceData", SetName = "McpFundingBinance" }
+            };
+
+            for (int i = 0; i < cases.Length; i++)
+            {
+                if (string.IsNullOrWhiteSpace(exchangeFilter) == false
+                    && string.Equals(cases[i].Exchange, exchangeFilter, StringComparison.OrdinalIgnoreCase) == false)
+                {
+                    continue;
+                }
+
+                RunFundingAccrualCase(cases[i]);
+            }
+        }
+
+        private void RunFundingAccrualCase(FundingExchangeCase exchangeCase)
+        {
+            string method = "funding_accrual_" + exchangeCase.Exchange.ToLowerInvariant();
+
+            if (!DownloadFundingForCase(exchangeCase, out string fundingError))
+            {
+                _context.RecordFail(Module, method, fundingError);
+                return;
+            }
+
+            if (!DownloadCandlesForCase(exchangeCase, out string candlesError))
+            {
+                _context.RecordFail(Module, method, candlesError);
+                return;
+            }
+
+            object dataRequest = new
+            {
+                source_type = "Set",
+                set_name = exchangeCase.SetName,
+                date_from = FundFromUtc.ToString("yyyy-MM-dd'T'HH:mm:ss"),
+                date_to = FundToUtc.ToString("yyyy-MM-dd'T'HH:mm:ss")
+            };
+
+            if (!ApplyDataConfigUntilStable(dataRequest, exchangeCase.SetName, "2026-09-01", "2026-11-30"))
+            {
+                _context.RecordFail(Module, method, "data config was not applied");
+                return;
+            }
+
+            if (!WaitForStorageLoaded(1))
+            {
+                _context.RecordFail(Module, method, "optimizer storage was not loaded");
+                return;
+            }
+
+            JsonElement originalFundingConfig = default;
+            FundingRobotSnapshot robotSnapshot = new FundingRobotSnapshot();
+
+            try
+            {
+                string fundingConfigResponse = _context.Client.ToolsCall("optimizer_funding_get_config", new { });
+
+                if (!TryParseConfig(fundingConfigResponse, "optimizer_funding_get_config", out JsonElement fundingConfig))
+                {
+                    return;
+                }
+
+                originalFundingConfig = fundingConfig.Clone();
+                CaptureFundingRobotSnapshot(robotSnapshot);
+                SetFundingCaseConfig(exchangeCase, true);
+
+                // стартовый депозит как в тестере (модуль 10) — объём робота считается от депозита,
+                // иначе начисления разойдутся в кратное число раз
+                _context.Client.ToolsCall("optimizer_trade_settings_set", new { start_deposit = 1000000 });
+
+                string botResponse = _context.Client.ToolsCall("optimizer_bot_set", new { strategy_name = "SmaTrendSample" });
+
+                if (!TryParseConfig(botResponse, "optimizer_bot_set", out _))
+                {
+                    _context.RecordFail(Module, method, "failed to select robot");
+                    return;
+                }
+
+                string tabsResponse = _context.Client.ToolsCall("optimizer_bot_tab_get_config", new { });
+
+                if (!TryParseConfig(tabsResponse, "optimizer_bot_tab_get_config", out JsonElement tabsConfig)
+                    || tabsConfig.GetProperty("count").GetInt32() == 0)
+                {
+                    _context.RecordFail(Module, method, "no tabs in robot");
+                    return;
+                }
+
+                CaptureFundingTabFiles(robotSnapshot, tabsConfig);
+
+                foreach (JsonElement tab in tabsConfig.GetProperty("tabs").EnumerateArray())
+                {
+                    string tabName = tab.GetProperty("tab_name").GetString() ?? string.Empty;
+
+                    object tabSetRequest = new
+                    {
+                        tab_name = tabName,
+                        security_name = exchangeCase.Security + ".txt",
+                        time_frame = "Min30"
+                    };
+
+                    string tabSetResponse = _context.Client.ToolsCall("optimizer_bot_tab_set_config", tabSetRequest);
+
+                    if (!TryParseConfig(tabSetResponse, "optimizer_bot_tab_set_config", out _))
+                    {
+                        _context.RecordFail(Module, method, "failed to configure robot tab");
+                        return;
+                    }
+                }
+
+                _context.Client.ToolsCall("optimizer_filters_set", new
+                {
+                    filter_profit_is_on = false,
+                    filter_max_draw_down_is_on = false,
+                    filter_middle_profit_is_on = false,
+                    filter_profit_factor_is_on = false,
+                    filter_deals_count_is_on = false
+                });
+
+                _context.Client.ToolsCall("optimizer_params_set", new
+                {
+                    parameters = new object[]
+                    {
+                        new { name = "Regime", value = "On" },
+                        new { name = "Sma length", value = 10, start = 10, stop = 10, step = 1, on = true },
+                        new { name = "Base Stop Percent", value = 50m }
+                    }
+                });
+
+                _context.Client.ToolsCall("optimizer_phases_set", new
+                {
+                    time_start = FundFromUtc.ToString("yyyy-MM-dd'T'HH:mm:ss"),
+                    time_end = FundToUtc.ToString("yyyy-MM-dd'T'HH:mm:ss"),
+                    iteration_count = 1,
+                    last_in_sample = true
+                });
+
+                if (!RunAndGetReportMetrics(out int positionsOn, out decimal profitOn, out TimeSpan durationOn, method))
+                {
+                    return;
+                }
+
+                SetFundingCaseConfig(exchangeCase, false);
+
+                if (!RunAndGetReportMetrics(out int positionsOff, out decimal profitOff, out TimeSpan durationOff, method))
+                {
+                    return;
+                }
+
+                double deltaPercent = durationOff.TotalSeconds > 0
+                    ? (durationOn.TotalSeconds - durationOff.TotalSeconds) / durationOff.TotalSeconds * 100
+                    : 0;
+                string timing = $", time ON={durationOn.TotalSeconds:F3}s, OFF={durationOff.TotalSeconds:F3}s, delta={deltaPercent:F1}%";
+
+                if (positionsOn > positionsOff && profitOn != profitOff)
+                {
+                    _context.RecordPass(Module, method,
+                        $"funding smoke passed on {exchangeCase.Exchange}: positions {positionsOff}->{positionsOn}, profit {profitOff}->{profitOn}{timing}");
+                }
+                else
+                {
+                    _context.RecordFail(Module, method,
+                        $"funding smoke found no accrual on {exchangeCase.Exchange}: positions {positionsOff}->{positionsOn}, profit {profitOff}->{profitOn}{timing}");
+                }
+
+                if (exchangeCase.Exchange == "Bybit")
+                {
+                    RunFundingRobotAutoSmoke(exchangeCase, robotSnapshot);
+                }
+            }
+            catch (Exception error)
+            {
+                _context.RecordFail(Module, method, error.Message);
+            }
+            finally
+            {
+                RestoreFundingRobotSnapshot(robotSnapshot);
+
+                if (originalFundingConfig.ValueKind == JsonValueKind.Object)
+                {
+                    RestoreFundingConfig(originalFundingConfig, "funding case " + exchangeCase.Exchange);
+                }
+            }
+        }
+
+        private void RunFundingRobotAutoSmoke(FundingExchangeCase exchangeCase, FundingRobotSnapshot robotSnapshot)
+        {
+            const string method = "funding_robot_auto_optimizer";
+
+            try
+            {
+                string botResponse = _context.Client.ToolsCall("optimizer_bot_set", new { strategy_name = "FundingHistoryScreener" });
+
+                if (!TryParseConfig(botResponse, "optimizer_bot_set", out _))
+                {
+                    _context.RecordFail(Module, method, "failed to select FundingHistoryScreener");
+                    return;
+                }
+
+                string tabsResponse = _context.Client.ToolsCall("optimizer_bot_tab_get_config", new { });
+
+                if (!TryParseConfig(tabsResponse, "optimizer_bot_tab_get_config", out JsonElement tabsConfig)
+                    || tabsConfig.GetProperty("count").GetInt32() == 0)
+                {
+                    _context.RecordFail(Module, method, "no screener tabs in FundingHistoryScreener");
+                    return;
+                }
+
+                CaptureFundingTabFiles(robotSnapshot, tabsConfig);
+
+                foreach (JsonElement tab in tabsConfig.GetProperty("tabs").EnumerateArray())
+                {
+                    string tabName = tab.GetProperty("tab_name").GetString() ?? string.Empty;
+                    string tabSetResponse = _context.Client.ToolsCall("optimizer_bot_tab_set_config", new
+                    {
+                        tab_name = tabName,
+                        time_frame = "Min30",
+                        securities = new object[]
+                        {
+                            new { name = exchangeCase.Security + ".txt", class_name = "", is_on = true }
+                        }
+                    });
+
+                    if (!TryParseConfig(tabSetResponse, "optimizer_bot_tab_set_config", out _))
+                    {
+                        _context.RecordFail(Module, method, "failed to configure FundingHistoryScreener tab");
+                        return;
+                    }
+                }
+
+                string paramsResponse = _context.Client.ToolsCall("optimizer_params_set", new
+                {
+                    parameters = new object[]
+                    {
+                        new { name = "Regime", value = "On" },
+                        new { name = "Funding exchange", value = "Auto" },
+                        new { name = "Min history count", value = 1 },
+                        new { name = "Min average abs funding", value = 0m },
+                        new { name = "Max settled age days", value = 500 }
+                    }
+                });
+
+                if (!TryParseConfig(paramsResponse, "optimizer_params_set", out _))
+                {
+                    _context.RecordFail(Module, method, "failed to configure FundingHistoryScreener parameters");
+                    return;
+                }
+
+                if (!RunAndGetReportMetrics(out int positions, out decimal profit, out TimeSpan duration, method))
+                {
+                    return;
+                }
+
+                if (positions > 0)
+                {
+                    _context.RecordPass(Module, method,
+                        $"Auto resolved Bybit set metadata, positions={positions}, time={duration.TotalSeconds:F3}s");
+                }
+                else
+                {
+                    _context.RecordFail(Module, method, "Auto produced no trades in optimizer");
+                }
+            }
+            catch (Exception error)
+            {
+                _context.RecordFail(Module, method, error.Message);
+            }
+        }
+
+        private void SetFundingCaseConfig(FundingExchangeCase exchangeCase, bool enabled)
+        {
+            string response = _context.Client.ToolsCall("optimizer_funding_set_config", new
+            {
+                moex_is_on = enabled && exchangeCase.Exchange == "MOEX",
+                bybit_is_on = enabled && exchangeCase.Exchange == "Bybit",
+                binance_is_on = enabled && exchangeCase.Exchange == "Binance",
+                moex_time_zone = "Russian Standard Time",
+                bybit_time_zone = "UTC",
+                binance_time_zone = "UTC"
+            });
+
+            if (!IsSuccessResponse(response, out _))
+            {
+                throw new InvalidOperationException("optimizer_funding_set_config failed: " + response);
+            }
+        }
+
+        private void CaptureFundingRobotSnapshot(FundingRobotSnapshot snapshot)
+        {
+            string response = _context.Client.ToolsCall("optimizer_bot_get", new { });
+
+            if (!IsSuccessResponse(response, out string text))
+            {
+                throw new InvalidOperationException("optimizer_bot_get failed before funding smoke: " + response);
+            }
+
+            using (JsonDocument document = JsonDocument.Parse(text))
+            {
+                JsonElement root = document.RootElement;
+                snapshot.PreviousStrategy = root.GetProperty("strategy_name").GetString() ?? string.Empty;
+                snapshot.PreviousIsScript = root.GetProperty("is_script").GetBoolean();
+            }
+
+            string engineDirectory = GetFundingEngineDirectory();
+            snapshot.Files.Add(CaptureFundingFile(Path.Combine(engineDirectory, "SmaTrendSample_StandartOptimizerParameters.txt")));
+            snapshot.Files.Add(CaptureFundingFile(Path.Combine(engineDirectory, "SmaTrendSample_StandartOptimizerParametersOnOff.txt")));
+            snapshot.Files.Add(CaptureFundingFile(Path.Combine(engineDirectory, "FundingHistoryScreener_StandartOptimizerParameters.txt")));
+            snapshot.Files.Add(CaptureFundingFile(Path.Combine(engineDirectory, "FundingHistoryScreener_StandartOptimizerParametersOnOff.txt")));
+        }
+
+        private void CaptureFundingTabFiles(FundingRobotSnapshot snapshot, JsonElement tabsConfig)
+        {
+            string engineDirectory = GetFundingEngineDirectory();
+
+            foreach (JsonElement tab in tabsConfig.GetProperty("tabs").EnumerateArray())
+            {
+                string tabName = tab.GetProperty("tab_name").GetString() ?? string.Empty;
+
+                if (string.IsNullOrWhiteSpace(tabName))
+                {
+                    throw new InvalidOperationException("Funding smoke found a tab with empty tab_name");
+                }
+
+                snapshot.Files.Add(CaptureFundingFile(Path.Combine(engineDirectory, tabName + "ConnectorPrime.txt")));
+                snapshot.Files.Add(CaptureFundingFile(Path.Combine(engineDirectory, tabName + "TimeFrameBuilder.txt")));
+
+                if (tab.TryGetProperty("tab_type", out JsonElement tabType)
+                    && tabType.GetString() == "Screener")
+                {
+                    snapshot.Files.Add(CaptureFundingFile(Path.Combine(engineDirectory, tabName + "ScreenerSet.txt")));
+                }
+            }
+        }
+
+        private string GetFundingEngineDirectory()
+        {
+            string binDirectory = Path.GetDirectoryName(_context.OsEnginePath) ?? string.Empty;
+            return Path.Combine(binDirectory, "Engine");
+        }
+
+        private FundingFileSnapshot CaptureFundingFile(string path)
+        {
+            FundingFileSnapshot snapshot = new FundingFileSnapshot();
+            snapshot.Path = path;
+            snapshot.Existed = File.Exists(path);
+
+            if (snapshot.Existed)
+            {
+                snapshot.Content = File.ReadAllBytes(path);
+            }
+
+            return snapshot;
+        }
+
+        private void RestoreFundingRobotSnapshot(FundingRobotSnapshot snapshot)
+        {
+            if (string.IsNullOrWhiteSpace(snapshot.PreviousStrategy) == false)
+            {
+                RestoreCall("funding temporary strategy", "optimizer_bot_set", new { strategy_name = "TwoTimeFramesBot" });
+            }
+
+            for (int i = 0; i < snapshot.Files.Count; i++)
+            {
+                try
+                {
+                    RestoreFundingFile(snapshot.Files[i]);
+                }
+                catch (Exception error)
+                {
+                    Console.WriteLine($"  [OPTIMIZER] WARNING: restore funding file '{snapshot.Files[i].Path}' failed: {error.Message}");
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(snapshot.PreviousStrategy) == false
+                && snapshot.PreviousStrategy != "TwoTimeFramesBot")
+            {
+                RestoreCall("funding previous strategy", "optimizer_bot_set", new
+                {
+                    strategy_name = snapshot.PreviousStrategy,
+                    is_script = snapshot.PreviousIsScript
+                });
+            }
+        }
+
+        private void RestoreFundingFile(FundingFileSnapshot snapshot)
+        {
+            if (snapshot.Existed)
+            {
+                File.WriteAllBytes(snapshot.Path, snapshot.Content);
+            }
+            else if (File.Exists(snapshot.Path))
+            {
+                File.Delete(snapshot.Path);
+            }
+        }
+
+        private bool DownloadFundingForCase(FundingExchangeCase exchangeCase, out string error)
+        {
+            error = string.Empty;
+
+            try
+            {
+                string start = _context.Client.ToolsCall("wiki_funding_download_start", new
+                {
+                    exchange = exchangeCase.Exchange,
+                    securities = new[] { exchangeCase.Security },
+                    mode = "Range",
+                    date_from = FundFromUtc.ToString("o"),
+                    date_to = FundToUtc.ToString("o")
+                });
+
+                if (!IsSuccessResponse(start, out _))
+                {
+                    error = "wiki_funding_download_start failed for " + exchangeCase.Security + ": " + start;
+                    return false;
+                }
+
+                DateTime deadline = DateTime.Now.AddSeconds(120);
+                string lastStatus = string.Empty;
+
+                while (DateTime.Now < deadline)
+                {
+                    string status = _context.Client.ToolsCall("wiki_funding_download_status", new { });
+
+                    if (IsSuccessResponse(status, out string statusText))
+                    {
+                        lastStatus = statusText;
+
+                        using (JsonDocument document = JsonDocument.Parse(statusText))
+                        {
+                            JsonElement root = document.RootElement;
+
+                            if (root.TryGetProperty("is_running", out JsonElement isRunning)
+                                && !isRunning.GetBoolean())
+                            {
+                                bool success = root.TryGetProperty("success", out JsonElement successElement)
+                                    && successElement.ValueKind == JsonValueKind.True;
+
+                                if (!success)
+                                {
+                                    error = "funding download failed for " + exchangeCase.Security + ": " + statusText;
+                                    return false;
+                                }
+
+                                if (root.TryGetProperty("no_data", out JsonElement noData)
+                                    && noData.ValueKind == JsonValueKind.Array)
+                                {
+                                    foreach (JsonElement item in noData.EnumerateArray())
+                                    {
+                                        if (string.Equals(item.GetString(), exchangeCase.Security, StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            error = "funding download returned no_data for " + exchangeCase.Security + ": " + statusText;
+                                            return false;
+                                        }
+                                    }
+                                }
+
+                                return VerifyFundingHistory(exchangeCase, out error);
+                            }
+                        }
+                    }
+
+                    Thread.Sleep(1000);
+                }
+
+                error = "timeout waiting funding download for " + exchangeCase.Security + ". Last status: " + lastStatus;
+                return false;
+            }
+            catch (Exception exception)
+            {
+                error = "funding download exception for " + exchangeCase.Security + ": " + exception;
+                return false;
+            }
+        }
+
+        private bool VerifyFundingHistory(FundingExchangeCase exchangeCase, out string error)
+        {
+            error = string.Empty;
+            string response = _context.Client.ToolsCall("wiki_funding_get_history", new
+            {
+                security_name = exchangeCase.Security,
+                exchange = exchangeCase.Exchange,
+                date_from = FundFromUtc.ToString("o"),
+                date_to = FundToUtc.ToString("o"),
+                limit = 1,
+                refresh = true
+            });
+
+            if (!IsSuccessResponse(response, out string text))
+            {
+                error = "wiki_funding_get_history failed for " + exchangeCase.Security + ": " + response;
+                return false;
+            }
+
+            using (JsonDocument document = JsonDocument.Parse(text))
+            {
+                int count = document.RootElement.TryGetProperty("count", out JsonElement countElement)
+                    ? countElement.GetInt32()
+                    : 0;
+
+                if (count == 0)
+                {
+                    error = "funding history is empty after download for " + exchangeCase.Security + ": " + text;
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool DownloadCandlesForCase(FundingExchangeCase exchangeCase, out string error)
+        {
+            error = string.Empty;
+
+            try
+            {
+                // в режиме оптимизатора OsData недоступен — перезапускаем процесс в главное окно
+                _context.RestartOsEngine(string.Empty);
+                _context.Client.ToolsCall("terminal_open_mode", new { mode = "data" });
+
+                if (!WaitForOsDataMode())
+                {
+                    error = "OsData mode is not available for " + exchangeCase.Security;
+                    return false;
+                }
+
+                _context.Client.ToolsCall("server_management_activate", new { type = exchangeCase.ServerType });
+                Thread.Sleep(2000);
+                _context.Client.ToolsCall("server_instance_connect", new { type = exchangeCase.ServerType, number = 0 });
+
+                if (!WaitForServerSecuritiesForFunding(exchangeCase.ServerType))
+                {
+                    error = "no securities from " + exchangeCase.ServerType + " for " + exchangeCase.Security;
+                    return false;
+                }
+
+                try { _context.Client.ToolsCall("data_set_off", new { name = exchangeCase.SetName }); } catch { }
+                try { _context.Client.ToolsCall("data_delete_set", new { name = exchangeCase.SetName }); } catch { }
+
+                string create = _context.Client.ToolsCall("data_create_set", new
+                {
+                    name = exchangeCase.SetName,
+                    source = exchangeCase.ServerType,
+                    source_name = exchangeCase.ServerType,
+                    timeframes = new[] { "Min30" },
+                    date_from = FundFromUtc.ToString("yyyy-MM-dd'T'HH:mm:ss"),
+                    date_to = FundToUtc.ToString("yyyy-MM-dd'T'HH:mm:ss")
+                });
+
+                if (!IsSuccessResponse(create, out _))
+                {
+                    error = "data_create_set failed for " + exchangeCase.SetName + ": " + create;
+                    return false;
+                }
+
+                object securityInput;
+
+                if (string.IsNullOrEmpty(exchangeCase.SecurityClass))
+                {
+                    securityInput = new { name = exchangeCase.Security };
+                }
+                else
+                {
+                    securityInput = new { name = exchangeCase.Security, @class = exchangeCase.SecurityClass };
+                }
+
+                string add = _context.Client.ToolsCall("data_set_securities_add", new
+                {
+                    name = exchangeCase.SetName,
+                    securities = new object[] { securityInput }
+                });
+
+                if (!IsSuccessResponse(add, out _))
+                {
+                    error = "data_set_securities_add failed for " + exchangeCase.Security + ": " + add;
+                    return false;
+                }
+
+                string setOn = _context.Client.ToolsCall("data_set_on", new { name = exchangeCase.SetName });
+
+                if (!IsSuccessResponse(setOn, out _))
+                {
+                    error = "data_set_on failed for " + exchangeCase.SetName + ": " + setOn;
+                    return false;
+                }
+
+                bool loaded = WaitForFundingSetLoaded(exchangeCase.SetName, exchangeCase.Security, out error);
+                _context.Client.ToolsCall("data_set_off", new { name = exchangeCase.SetName });
+                return loaded;
+            }
+            catch (Exception exception)
+            {
+                error = "candle download exception for " + exchangeCase.Security + ": " + exception;
+                return false;
+            }
+            finally
+            {
+                // возвращаем процесс в режим оптимизатора
+                _context.RestartOsEngine("-optimizer");
+
+                // ждём готовность мастера оптимизатора, иначе следующий тест
+                // упирается в "Optimizer mode is not open" (особенно при быстром падении скачивания)
+                if (!WaitForOptimizer())
+                {
+                    Console.WriteLine("  [OPTIMIZER] WARNING: optimizer master is not ready after funding data download");
+                }
+            }
+        }
+
+        private bool WaitForServerSecuritiesForFunding(string serverType)
+        {
+            DateTime deadline = DateTime.Now.AddSeconds(120);
+
+            while (DateTime.Now < deadline)
+            {
+                string response = _context.Client.ToolsCall("server_instance_get_securities", new { type = serverType });
+
+                if (IsSuccessResponse(response, out string text))
+                {
+                    using (JsonDocument document = JsonDocument.Parse(text))
+                    {
+                        if (document.RootElement.TryGetProperty("count", out JsonElement countElement)
+                            && countElement.GetInt32() > 0)
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                Thread.Sleep(2000);
+            }
+
+            return false;
+        }
+
+        private bool WaitForFundingSetLoaded(string setName, string security, out string error)
+        {
+            error = string.Empty;
+            DateTime deadline = DateTime.Now.AddSeconds(600);
+            int zeroSeconds = 0;
+            decimal lastPercent = 0;
+            string lastStatus = string.Empty;
+            int lastObjectsCount = 0;
+
+            while (DateTime.Now < deadline)
+            {
+                string setResponse = _context.Client.ToolsCall("data_get_set_status", new { name = setName });
+
+                if (IsSuccessResponse(setResponse, out string setText))
+                {
+                    using (JsonDocument document = JsonDocument.Parse(setText))
+                    {
+                        if (document.RootElement.TryGetProperty("percent_load", out JsonElement percentElement)
+                            && percentElement.ValueKind == JsonValueKind.Number)
+                        {
+                            lastPercent = percentElement.GetDecimal();
+                        }
+                    }
+                }
+
+                string securityResponse = _context.Client.ToolsCall("data_get_security_status", new
+                {
+                    name = setName,
+                    security = security,
+                    timeframe = "Min30"
+                });
+
+                if (IsSuccessResponse(securityResponse, out string securityText))
+                {
+                    using (JsonDocument document = JsonDocument.Parse(securityText))
+                    {
+                        lastStatus = document.RootElement.TryGetProperty("status", out JsonElement statusElement)
+                            ? statusElement.GetString() ?? string.Empty
+                            : string.Empty;
+
+                        lastObjectsCount = document.RootElement.TryGetProperty("objects_count", out JsonElement objectsElement)
+                            ? objectsElement.GetInt32()
+                            : 0;
+                    }
+                }
+
+                if (lastPercent >= 100m && lastObjectsCount > 0)
+                {
+                    return true;
+                }
+
+                zeroSeconds = lastPercent > 0m || lastObjectsCount > 0 ? 0 : zeroSeconds + 3;
+
+                // архивные источники (BinanceData/BybitData) листируют S3 + качают месячный zip —
+                // первая свеча может появиться заметно позже
+                if (zeroSeconds >= 180)
+                {
+                    break;
+                }
+
+                Thread.Sleep(3000);
+            }
+
+            error = $"timeout waiting set '{setName}' security '{security}': "
+                + $"percent_load={lastPercent}, status={lastStatus}, objects_count={lastObjectsCount}";
+            return false;
+        }
+
+        private bool RunAndGetReportMetrics(out int positions, out decimal profit, out TimeSpan duration, string method)
+        {
+            positions = 0;
+            profit = 0m;
+            duration = TimeSpan.Zero;
+
+            Stopwatch stopwatch = Stopwatch.StartNew();
+            string startResponse = _context.Client.ToolsCall("optimizer_start", new { });
+
+            if (!TryParseConfig(startResponse, "optimizer_start", out JsonElement startConfig)
+                || startConfig.GetProperty("started").GetBoolean() != true)
+            {
+                stopwatch.Stop();
+                duration = stopwatch.Elapsed;
+                _context.RecordFail(Module, method, "optimization was not started");
+                return false;
+            }
+
+            bool finished = WaitForOptimizationEnd();
+            stopwatch.Stop();
+            duration = stopwatch.Elapsed;
+
+            if (!finished)
+            {
+                _context.RecordFail(Module, method, "optimization did not finish in time");
+                return false;
+            }
+
+            string reportResponse = _context.Client.ToolsCall("optimizer_get_report", new { });
+
+            if (!TryParseConfig(reportResponse, "optimizer_get_report", out JsonElement reportConfig))
+            {
+                return false;
+            }
+
+            foreach (JsonElement faze in reportConfig.GetProperty("fazes").EnumerateArray())
+            {
+                foreach (JsonElement report in faze.GetProperty("reports").EnumerateArray())
+                {
+                    positions += report.GetProperty("positions_count").GetInt32();
+                    profit += report.GetProperty("total_profit").GetDecimal();
+                }
+            }
+
+            return true;
         }
 
         private void TestTradeSettings()
@@ -2397,6 +3296,32 @@ namespace OsEngine.McpApi.TestStand.Tests
             }
         }
 
+        private void RestoreOriginalFundingConfig()
+        {
+            RestoreCall("funding", "optimizer_funding_set_config", new
+            {
+                moex_is_on = _originalFundingMoexIsOn,
+                bybit_is_on = _originalFundingBybitIsOn,
+                binance_is_on = _originalFundingBinanceIsOn,
+                moex_time_zone = _originalFundingMoexTimeZone,
+                bybit_time_zone = _originalFundingBybitTimeZone,
+                binance_time_zone = _originalFundingBinanceTimeZone
+            });
+        }
+
+        private void RestoreFundingConfig(JsonElement config, string name)
+        {
+            RestoreCall(name, "optimizer_funding_set_config", new
+            {
+                moex_is_on = config.GetProperty("moex_is_on").GetBoolean(),
+                bybit_is_on = config.GetProperty("bybit_is_on").GetBoolean(),
+                binance_is_on = config.GetProperty("binance_is_on").GetBoolean(),
+                moex_time_zone = config.GetProperty("moex_time_zone").GetString(),
+                bybit_time_zone = config.GetProperty("bybit_time_zone").GetString(),
+                binance_time_zone = config.GetProperty("binance_time_zone").GetString()
+            });
+        }
+
         private void RestoreSettings()
         {
             // каждый шаг восстанавливаем независимо и проверяем ответ:
@@ -2434,6 +3359,11 @@ namespace OsEngine.McpApi.TestStand.Tests
                 taxes_is_on = _originalTaxesIsOn,
                 margin_regime = _originalMarginRegime
             });
+
+            if (_fundingConfigCaptured)
+            {
+                RestoreOriginalFundingConfig();
+            }
 
             if (_originalTradeSettings.ValueKind == JsonValueKind.Object)
             {

@@ -13,6 +13,7 @@ using Newtonsoft.Json;
 using OsEngine.Entity;
 using OsEngine.Language;
 using OsEngine.Logging;
+using OsEngine.Market.FundingLayer;
 using OsEngine.Market.Servers.Tester;
 using OsEngine.OsOptimizer;
 
@@ -176,6 +177,98 @@ namespace OsEngine.Market.Servers.Optimizer
         }
         private int _tradesInMemoryCount = 1000;
 
+        private readonly FundingSettings _fundingSettings = new FundingSettings();
+
+        public bool FundingMoexIsOn
+        {
+            get { return _fundingSettings.MoexIsOn; }
+            set
+            {
+                if (value == _fundingSettings.MoexIsOn)
+                {
+                    return;
+                }
+
+                _fundingSettings.MoexIsOn = value;
+                Save();
+            }
+        }
+
+        public bool FundingBybitIsOn
+        {
+            get { return _fundingSettings.BybitIsOn; }
+            set
+            {
+                if (value == _fundingSettings.BybitIsOn)
+                {
+                    return;
+                }
+
+                _fundingSettings.BybitIsOn = value;
+                Save();
+            }
+        }
+
+        public bool FundingBinanceIsOn
+        {
+            get { return _fundingSettings.BinanceIsOn; }
+            set
+            {
+                if (value == _fundingSettings.BinanceIsOn)
+                {
+                    return;
+                }
+
+                _fundingSettings.BinanceIsOn = value;
+                Save();
+            }
+        }
+
+        public string FundingMoexTimeZoneId
+        {
+            get { return _fundingSettings.MoexTimeZoneId; }
+            set
+            {
+                if (value == _fundingSettings.MoexTimeZoneId)
+                {
+                    return;
+                }
+
+                _fundingSettings.MoexTimeZoneId = value;
+                Save();
+            }
+        }
+
+        public string FundingBybitTimeZoneId
+        {
+            get { return _fundingSettings.BybitTimeZoneId; }
+            set
+            {
+                if (value == _fundingSettings.BybitTimeZoneId)
+                {
+                    return;
+                }
+
+                _fundingSettings.BybitTimeZoneId = value;
+                Save();
+            }
+        }
+
+        public string FundingBinanceTimeZoneId
+        {
+            get { return _fundingSettings.BinanceTimeZoneId; }
+            set
+            {
+                if (value == _fundingSettings.BinanceTimeZoneId)
+                {
+                    return;
+                }
+
+                _fundingSettings.BinanceTimeZoneId = value;
+                Save();
+            }
+        }
+
         private void Load()
         {
             if (!File.Exists(@"Engine\" + _name + @"OptimizerDataStorage.txt"))
@@ -222,6 +315,36 @@ namespace OsEngine.Market.Servers.Optimizer
                         }
                     }
 
+                    if (reader.EndOfStream == false)
+                    {
+                        _fundingSettings.MoexIsOn = Convert.ToBoolean(reader.ReadLine());
+                    }
+
+                    if (reader.EndOfStream == false)
+                    {
+                        _fundingSettings.BybitIsOn = Convert.ToBoolean(reader.ReadLine());
+                    }
+
+                    if (reader.EndOfStream == false)
+                    {
+                        _fundingSettings.BinanceIsOn = Convert.ToBoolean(reader.ReadLine());
+                    }
+
+                    if (reader.EndOfStream == false)
+                    {
+                        _fundingSettings.MoexTimeZoneId = reader.ReadLine();
+                    }
+
+                    if (reader.EndOfStream == false)
+                    {
+                        _fundingSettings.BybitTimeZoneId = reader.ReadLine();
+                    }
+
+                    if (reader.EndOfStream == false)
+                    {
+                        _fundingSettings.BinanceTimeZoneId = reader.ReadLine();
+                    }
+
                     reader.Close();
                 }
             }
@@ -260,6 +383,12 @@ namespace OsEngine.Market.Servers.Optimizer
                     writer.WriteLine(_taxesIsOn);
                     writer.WriteLine(_removeTradesFromMemory);
                     writer.WriteLine(_tradesInMemoryCount);
+                    writer.WriteLine(_fundingSettings.MoexIsOn);
+                    writer.WriteLine(_fundingSettings.BybitIsOn);
+                    writer.WriteLine(_fundingSettings.BinanceIsOn);
+                    writer.WriteLine(_fundingSettings.MoexTimeZoneId);
+                    writer.WriteLine(_fundingSettings.BybitTimeZoneId);
+                    writer.WriteLine(_fundingSettings.BinanceTimeZoneId);
                     writer.Close();
                 }
             }

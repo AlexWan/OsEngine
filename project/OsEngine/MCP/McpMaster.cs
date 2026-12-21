@@ -2128,6 +2128,8 @@ namespace OsEngine.MCP
                     case "optimizer_data_get_status":
                     case "optimizer_dividends_get_config":
                     case "optimizer_dividends_set_config":
+                    case "optimizer_funding_get_config":
+                    case "optimizer_funding_set_config":
                     case "optimizer_bot_get":
                     case "optimizer_bot_set":
                     case "optimizer_bot_tab_get_config":

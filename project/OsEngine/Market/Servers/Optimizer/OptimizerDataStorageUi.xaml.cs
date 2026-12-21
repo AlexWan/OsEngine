@@ -15,6 +15,10 @@ using System.Windows.Forms;
 using OsEngine.Entity;
 using OsEngine.Language;
 using OsEngine.Logging;
+using OsEngine.Market.FundingLayer;
+using OsEngine.Market.FundingLayer.Binance;
+using OsEngine.Market.FundingLayer.Bybit;
+using OsEngine.Market.FundingLayer.Moex;
 using OsEngine.Market.Servers.Tester;
 using OsEngine.OsOptimizer;
 using OsEngine.Wiki;
@@ -134,6 +138,50 @@ namespace OsEngine.Market.Servers.Optimizer
             CheckBoxDividendsIsOn.Checked += CheckBoxDividendsIsOn_Checked;
             CheckBoxDividendsIsOn.Unchecked += CheckBoxDividendsIsOn_Unchecked;
 
+            LabelTabItemFunding.Header = OsLocalization.Market.LabelTabItemFunding;
+
+            CheckBoxFundingMoexIsOn.Content = OsLocalization.Market.LabelDividendsIsOn;
+            CheckBoxFundingBybitIsOn.Content = OsLocalization.Market.LabelDividendsIsOn;
+            CheckBoxFundingBinanceIsOn.Content = OsLocalization.Market.LabelDividendsIsOn;
+
+            LabelFundingMoexTimeZone.Content = OsLocalization.Market.LabelFundingTimeZone;
+            LabelFundingBybitTimeZone.Content = OsLocalization.Market.LabelFundingTimeZone;
+            LabelFundingBinanceTimeZone.Content = OsLocalization.Market.LabelFundingTimeZone;
+
+            ButtonDownloadFundingMoex.Content = OsLocalization.Market.LabelFundingDownload;
+            ButtonDownloadFundingBybit.Content = OsLocalization.Market.LabelFundingDownload;
+            ButtonDownloadFundingBinance.Content = OsLocalization.Market.LabelFundingDownload;
+
+            ButtonOpenFundingMoex.Content = OsLocalization.Market.LabelFundingOpenBase;
+            ButtonOpenFundingBybit.Content = OsLocalization.Market.LabelFundingOpenBase;
+            ButtonOpenFundingBinance.Content = OsLocalization.Market.LabelFundingOpenBase;
+
+            InitFundingTab(CheckBoxFundingMoexIsOn, ComboBoxFundingMoexTimeZone,
+                _server.FundingMoexIsOn, _server.FundingMoexTimeZoneId,
+                CheckBoxFundingMoexIsOn_Checked, CheckBoxFundingMoexIsOn_Unchecked, ComboBoxFundingMoexTimeZone_SelectionChanged);
+
+            InitFundingTab(CheckBoxFundingBybitIsOn, ComboBoxFundingBybitTimeZone,
+                _server.FundingBybitIsOn, _server.FundingBybitTimeZoneId,
+                CheckBoxFundingBybitIsOn_Checked, CheckBoxFundingBybitIsOn_Unchecked, ComboBoxFundingBybitTimeZone_SelectionChanged);
+
+            InitFundingTab(CheckBoxFundingBinanceIsOn, ComboBoxFundingBinanceTimeZone,
+                _server.FundingBinanceIsOn, _server.FundingBinanceTimeZoneId,
+                CheckBoxFundingBinanceIsOn_Checked, CheckBoxFundingBinanceIsOn_Unchecked, ComboBoxFundingBinanceTimeZone_SelectionChanged);
+
+            ButtonDownloadFundingMoex.Click += ButtonDownloadFundingMoex_Click;
+            ButtonDownloadFundingBybit.Click += ButtonDownloadFundingBybit_Click;
+            ButtonDownloadFundingBinance.Click += ButtonDownloadFundingBinance_Click;
+            ButtonOpenFundingMoex.Click += ButtonOpenFundingMoex_Click;
+            ButtonOpenFundingBybit.Click += ButtonOpenFundingBybit_Click;
+            ButtonOpenFundingBinance.Click += ButtonOpenFundingBinance_Click;
+
+            FundingUpdateMaster.ProgressChangedEvent += FundingJobManager_ProgressChangedEvent;
+            FundingUpdateMaster.FinishedEvent += FundingJobManager_FinishedEvent;
+
+            RefreshFundingStatus(FundingExchange.Moex);
+            RefreshFundingStatus(FundingExchange.Bybit);
+            RefreshFundingStatus(FundingExchange.Binance);
+
             LabelTabItemMargin.Header = OsLocalization.Market.LabelTabItemMargin;
             LabelTabItemTaxes.Header = OsLocalization.Market.LabelTabItemTaxes;
             LabelMarginRegime.Content = OsLocalization.Market.LabelMarginRegime;
@@ -219,6 +267,35 @@ namespace OsEngine.Market.Servers.Optimizer
 
                 CheckBoxDividendsIsOn.Checked -= CheckBoxDividendsIsOn_Checked;
                 CheckBoxDividendsIsOn.Unchecked -= CheckBoxDividendsIsOn_Unchecked;
+
+                CheckBoxFundingMoexIsOn.Checked -= CheckBoxFundingMoexIsOn_Checked;
+                CheckBoxFundingMoexIsOn.Unchecked -= CheckBoxFundingMoexIsOn_Unchecked;
+                ComboBoxFundingMoexTimeZone.SelectionChanged -= ComboBoxFundingMoexTimeZone_SelectionChanged;
+                CheckBoxFundingBybitIsOn.Checked -= CheckBoxFundingBybitIsOn_Checked;
+                CheckBoxFundingBybitIsOn.Unchecked -= CheckBoxFundingBybitIsOn_Unchecked;
+                ComboBoxFundingBybitTimeZone.SelectionChanged -= ComboBoxFundingBybitTimeZone_SelectionChanged;
+                CheckBoxFundingBinanceIsOn.Checked -= CheckBoxFundingBinanceIsOn_Checked;
+                CheckBoxFundingBinanceIsOn.Unchecked -= CheckBoxFundingBinanceIsOn_Unchecked;
+                ComboBoxFundingBinanceTimeZone.SelectionChanged -= ComboBoxFundingBinanceTimeZone_SelectionChanged;
+
+                ButtonDownloadFundingMoex.Click -= ButtonDownloadFundingMoex_Click;
+                ButtonDownloadFundingBybit.Click -= ButtonDownloadFundingBybit_Click;
+                ButtonDownloadFundingBinance.Click -= ButtonDownloadFundingBinance_Click;
+                ButtonOpenFundingMoex.Click -= ButtonOpenFundingMoex_Click;
+                ButtonOpenFundingBybit.Click -= ButtonOpenFundingBybit_Click;
+                ButtonOpenFundingBinance.Click -= ButtonOpenFundingBinance_Click;
+
+                FundingUpdateMaster.ProgressChangedEvent -= FundingJobManager_ProgressChangedEvent;
+                FundingUpdateMaster.FinishedEvent -= FundingJobManager_FinishedEvent;
+
+                if (_fundingDownloadUi != null)
+                {
+                    _fundingDownloadUi.DownloadRequestedEvent -= FundingDownloadUi_DownloadRequested;
+                    _fundingDownloadUi.Closed -= FundingDownloadUi_Closed;
+                    _fundingDownloadUi.Close();
+                    _fundingDownloadUi = null;
+                }
+
                 CheckBoxTaxesIsOn.Click -= CheckBoxTaxesIsOn_Click;
                 ComboBoxMarginRegime.SelectionChanged -= ComboBoxMarginRegime_SelectionChanged;
                 ButtonHelpDividends.Click -= ButtonHelpDividends_Click;
@@ -1201,6 +1278,353 @@ namespace OsEngine.Market.Servers.Optimizer
             _gridNonTradePeriods.DataSource = null;
             _gridNonTradePeriods.Dispose();
             _gridNonTradePeriods = null;
+        }
+
+        #endregion
+
+        #region Funding
+
+        private void InitFundingTab(System.Windows.Controls.CheckBox checkBox, System.Windows.Controls.ComboBox comboBox, bool isOn, string timeZoneId,
+            RoutedEventHandler checkedHandler, RoutedEventHandler uncheckedHandler, SelectionChangedEventHandler comboHandler)
+        {
+            checkBox.IsChecked = isOn;
+            checkBox.Checked += checkedHandler;
+            checkBox.Unchecked += uncheckedHandler;
+
+            FundingTimeZoneHelper.FillComboBox(comboBox, timeZoneId);
+            comboBox.SelectionChanged += comboHandler;
+        }
+
+        private void CheckBoxFundingMoexIsOn_Checked(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (_server != null)
+                {
+                    _server.FundingMoexIsOn = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                _master?.SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void CheckBoxFundingMoexIsOn_Unchecked(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (_server != null)
+                {
+                    _server.FundingMoexIsOn = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                _master?.SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void CheckBoxFundingBybitIsOn_Checked(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (_server != null)
+                {
+                    _server.FundingBybitIsOn = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                _master?.SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void CheckBoxFundingBybitIsOn_Unchecked(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (_server != null)
+                {
+                    _server.FundingBybitIsOn = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                _master?.SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void CheckBoxFundingBinanceIsOn_Checked(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (_server != null)
+                {
+                    _server.FundingBinanceIsOn = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                _master?.SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void CheckBoxFundingBinanceIsOn_Unchecked(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                if (_server != null)
+                {
+                    _server.FundingBinanceIsOn = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                _master?.SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void ComboBoxFundingMoexTimeZone_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            try
+            {
+                string timeZoneId;
+                if (FundingTimeZoneHelper.TryGetSelectedId(ComboBoxFundingMoexTimeZone, out timeZoneId))
+                {
+                    _server.FundingMoexTimeZoneId = timeZoneId;
+                }
+            }
+            catch (Exception ex)
+            {
+                _master?.SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void ComboBoxFundingBybitTimeZone_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            try
+            {
+                string timeZoneId;
+                if (FundingTimeZoneHelper.TryGetSelectedId(ComboBoxFundingBybitTimeZone, out timeZoneId))
+                {
+                    _server.FundingBybitTimeZoneId = timeZoneId;
+                }
+            }
+            catch (Exception ex)
+            {
+                _master?.SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void ComboBoxFundingBinanceTimeZone_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            try
+            {
+                string timeZoneId;
+                if (FundingTimeZoneHelper.TryGetSelectedId(ComboBoxFundingBinanceTimeZone, out timeZoneId))
+                {
+                    _server.FundingBinanceTimeZoneId = timeZoneId;
+                }
+            }
+            catch (Exception ex)
+            {
+                _master?.SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private WikiFundingDownloadUi _fundingDownloadUi;
+
+        private void ButtonDownloadFundingMoex_Click(object sender, RoutedEventArgs e)
+        {
+            try { ShowFundingDownloadDialog(FundingExchange.Moex); }
+            catch (Exception ex) { _master?.SendLogMessage(ex.ToString(), LogMessageType.Error); }
+        }
+
+        private void ButtonDownloadFundingBybit_Click(object sender, RoutedEventArgs e)
+        {
+            try { ShowFundingDownloadDialog(FundingExchange.Bybit); }
+            catch (Exception ex) { _master?.SendLogMessage(ex.ToString(), LogMessageType.Error); }
+        }
+
+        private void ButtonDownloadFundingBinance_Click(object sender, RoutedEventArgs e)
+        {
+            try { ShowFundingDownloadDialog(FundingExchange.Binance); }
+            catch (Exception ex) { _master?.SendLogMessage(ex.ToString(), LogMessageType.Error); }
+        }
+
+        private void ButtonOpenFundingMoex_Click(object sender, RoutedEventArgs e)
+        {
+            try { OpenFundingFolder(FundingExchange.Moex); }
+            catch (Exception ex) { _master?.SendLogMessage(ex.ToString(), LogMessageType.Error); }
+        }
+
+        private void ButtonOpenFundingBybit_Click(object sender, RoutedEventArgs e)
+        {
+            try { OpenFundingFolder(FundingExchange.Bybit); }
+            catch (Exception ex) { _master?.SendLogMessage(ex.ToString(), LogMessageType.Error); }
+        }
+
+        private void ButtonOpenFundingBinance_Click(object sender, RoutedEventArgs e)
+        {
+            try { OpenFundingFolder(FundingExchange.Binance); }
+            catch (Exception ex) { _master?.SendLogMessage(ex.ToString(), LogMessageType.Error); }
+        }
+
+        private void ShowFundingDownloadDialog(FundingExchange exchange)
+        {
+            if (FundingUpdateMaster.IsRunning)
+            {
+                return;
+            }
+
+            _fundingDownloadUi = new WikiFundingDownloadUi(exchange);
+            _fundingDownloadUi.DownloadRequestedEvent += FundingDownloadUi_DownloadRequested;
+            _fundingDownloadUi.Closed += FundingDownloadUi_Closed;
+            _fundingDownloadUi.Show();
+        }
+
+        private void FundingDownloadUi_DownloadRequested(List<FundingUpdateRequest> requests)
+        {
+            try
+            {
+                if (requests != null && requests.Count > 0)
+                {
+                    FundingUpdateMaster.Start(requests);
+                }
+            }
+            catch (Exception ex)
+            {
+                _master?.SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void FundingDownloadUi_Closed(object sender, EventArgs e)
+        {
+            try
+            {
+                if (_fundingDownloadUi != null)
+                {
+                    _fundingDownloadUi.DownloadRequestedEvent -= FundingDownloadUi_DownloadRequested;
+                    _fundingDownloadUi.Closed -= FundingDownloadUi_Closed;
+                    _fundingDownloadUi = null;
+                }
+            }
+            catch (Exception ex)
+            {
+                _master?.SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void OpenFundingFolder(FundingExchange exchange)
+        {
+            string folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Wiki", "Funding", ExchangeFolderName(exchange));
+
+            if (Directory.Exists(folder) == false)
+            {
+                Directory.CreateDirectory(folder);
+            }
+
+            Process.Start("explorer.exe", folder);
+        }
+
+        private string ExchangeFolderName(FundingExchange exchange)
+        {
+            switch (exchange)
+            {
+                case FundingExchange.Moex: return "MoexDataServer";
+                case FundingExchange.Bybit: return "Bybit";
+                case FundingExchange.Binance: return "BinanceFutures";
+            }
+
+            return "";
+        }
+
+        private void FundingJobManager_ProgressChangedEvent(int done, int total)
+        {
+            try
+            {
+                if (Dispatcher.CheckAccess() == false)
+                {
+                    Dispatcher.Invoke(new Action(delegate { SetProgressText(FundingUpdateMaster.CurrentExchange, done, total, false); }));
+                    return;
+                }
+
+                SetProgressText(FundingUpdateMaster.CurrentExchange, done, total, false);
+            }
+            catch (Exception ex)
+            {
+                _master?.SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void FundingJobManager_FinishedEvent(FundingUpdateResult result)
+        {
+            try
+            {
+                if (Dispatcher.CheckAccess() == false)
+                {
+                    Dispatcher.Invoke(new Action(delegate
+                    {
+                        RefreshFundingStatus(FundingUpdateMaster.CurrentExchange);
+                        SetProgressText(FundingUpdateMaster.CurrentExchange, FundingUpdateMaster.Total, FundingUpdateMaster.Total, true);
+                    }));
+                    return;
+                }
+
+                RefreshFundingStatus(FundingUpdateMaster.CurrentExchange);
+                SetProgressText(FundingUpdateMaster.CurrentExchange, FundingUpdateMaster.Total, FundingUpdateMaster.Total, true);
+            }
+            catch (Exception ex)
+            {
+                _master?.SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void SetProgressText(FundingExchange exchange, int done, int total, bool finished)
+        {
+            System.Windows.Controls.Label label = null;
+
+            switch (exchange)
+            {
+                case FundingExchange.Moex: label = LabelFundingMoexProgress; break;
+                case FundingExchange.Bybit: label = LabelFundingBybitProgress; break;
+                case FundingExchange.Binance: label = LabelFundingBinanceProgress; break;
+            }
+
+            if (label != null)
+            {
+                string text = done + "/" + total;
+
+                if (finished)
+                {
+                    text += " (" + OsLocalization.ConvertToLocString("Eng:done_Ru:готово_") + ")";
+                }
+
+                label.Content = text;
+            }
+        }
+
+        private void RefreshFundingStatus(FundingExchange exchange)
+        {
+            string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Wiki", "Funding");
+            int count = 0;
+
+            switch (exchange)
+            {
+                case FundingExchange.Moex: count = new MoexFundingStore(root).GetSecurityNames().Count; break;
+                case FundingExchange.Bybit: count = new BybitFundingStore(root).GetSecurityNames().Count; break;
+                case FundingExchange.Binance: count = new BinanceFundingStore(root).GetSecurityNames().Count; break;
+            }
+
+            string text = count + " " + OsLocalization.Market.LabelFundingSecurities;
+
+            switch (exchange)
+            {
+                case FundingExchange.Moex: LabelFundingMoexStatus.Content = text; break;
+                case FundingExchange.Bybit: LabelFundingBybitStatus.Content = text; break;
+                case FundingExchange.Binance: LabelFundingBinanceStatus.Content = text; break;
+            }
         }
 
         #endregion

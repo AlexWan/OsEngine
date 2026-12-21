@@ -123,7 +123,7 @@
 | `wiki_funding_get_database_status` | Статус локальной базы фандинга `Wiki/Funding` (`exchange`, `refresh`): папка, число бумаг, пропущенные ставки, имена на биржу |
 | `wiki_funding_get_history` | Settled-события фандинга бумаги из локальной базы, без сети (`security_name`, `exchange`, `date_from`, `date_to`, `limit`, `refresh`) |
 | `wiki_funding_get_available_instruments` | Список линейных бессрочных фьючерсов биржи (публичный HTTP, `exchange`, `filter`) |
-| `wiki_funding_download_start` | Запустить фоновую закачку фандинга в `Wiki/Funding` (`exchange`, `securities`/`all`, `mode`, `date_from`, `date_to`) |
+| `wiki_funding_download_start` | Запустить фоновую закачку фандинга в `Wiki/Funding` (`exchange`, `securities`/`all`, `mode`, `date_from`, `date_to`). `mode`: `Incremental` (по умолчанию), `Range`, `Full`, без учёта регистра; неизвестный режим отклоняется. Для `Range` обе даты обязательны; если обе даты заданы, требуется `date_from <= date_to`. Типы известных полей проверяются до запуска задачи |
 | `wiki_funding_download_status` | Прогресс и результат текущей закачки фандинга |
 | `wiki_funding_download_cancel` | Отменить текущую закачку фандинга |
 | `wiki_funding_autoupdate_get_config` | Конфиг автообновления фандинга по биржам: секции `moex`/`bybit`/`binance`, каждая с `exchange`, `enabled`, `interval_minutes`, `is_running`, `last_run_utc`, `last_inserted`, `last_updated`, `last_success` |
@@ -184,8 +184,8 @@
 | `tester_get_status` | Статус тестера: режим, текущее время, начало/конец, fast-forward, прогресс, флаг data_exhausted (true on any pause at data EOF) |
 | `tester_get_report` | Полный отчёт прогона: `date`, `robots` (имя + параметры + источники с бумагой/ТФ/портфелем/комиссией/сопровождением), `data_set`, `tester_settings`, `statistics_full` (в т.ч. `capital_utilization_percent`), `robot_results`, `positions`, `cash_flows` (налоги/маржа/дивиденды/фандинг) |
 | `tester_charges_get_config` / `tester_charges_set_config` | Начисления в тестере: `dividends_is_on`, `taxes_is_on`, `margin_regime` |
-| `tester_funding_get_config` / `tester_funding_set_config` | Фандинг тестера: флаги и таймзоны трёх бирж (`moex_is_on`/`bybit_is_on`/`binance_is_on`, `moex_time_zone`/`bybit_time_zone`/`binance_time_zone`) |
-| `tester_funding_get_records` | Снимок начислений фандинга прогона (фильтры по бирже/бумаге/роботу, пагинация, сумма по фильтру) |
+| `tester_funding_get_config` / `tester_funding_set_config` | Фандинг тестера: частичное изменение шести полей (`moex_is_on`/`bybit_is_on`/`binance_is_on`, `moex_time_zone`/`bybit_time_zone`/`binance_time_zone`). Принимаются только известные поля правильных типов и таймзоны `UTC`/`Russian Standard Time`; весь payload проверяется до применения, ошибка не меняет настройки частично |
+| `tester_funding_get_records` | Снимок начислений фандинга прогона (фильтры по бирже/бумаге/роботу, пагинация, сумма по фильтру). `exchange`: omitted/empty — без фильтра; неправильный тип и неизвестное непустое значение отклоняются. Числовой `filtered_sum` корректно интерпретируется как денежная сумма только при одной валюте среди отобранных записей; для смешанных валют складывать его как единый результат нельзя |
 | `system_load_get_current` | Последние точки загруженности системы (RAM, CPU, очереди) |
 | `system_load_get_history` | История точек загруженности по типу (`Ram`, `Cpu`, `Ecq`, `Moq`) |
 | `system_load_get_settings` | Настройки сбора загруженности |
@@ -206,6 +206,7 @@
 | `optimizer_data_get_config` / `optimizer_data_set_config` | Источник данных оптимизатора (сет/папка, тип данных, диапазон). Нельзя менять источник и диапазон дат во время работы |
 | `optimizer_data_get_status` | Статус хранилища данных оптимизатора |
 | `optimizer_dividends_get_config` / `optimizer_dividends_set_config` | Дивиденды/маржа/налоги оптимизатора |
+| `optimizer_funding_get_config` / `optimizer_funding_set_config` | Фандинг оптимизатора (MOEX/Bybit/Binance: флаги + таймзоны). Частичное обновление принимает только шесть известных полей правильных типов и таймзоны `UTC`/`Russian Standard Time`; ошибочный payload отклоняется целиком, без частичного применения |
 | `optimizer_bot_get` / `optimizer_bot_set` | Текущий робот оптимизации / выбор робота |
 | `optimizer_trade_settings_get` / `optimizer_trade_settings_set` | Комиссия, тип исполнения, проскальзывания, депозит, отзыв ордеров внутри дня (`clearing`), неторговые периоды (`non_trade_periods`) |
 | `optimizer_cache_get` / `optimizer_cache_set` | Кеширование индикаторов оптимизатора (`cache_indicators_is_on`) |

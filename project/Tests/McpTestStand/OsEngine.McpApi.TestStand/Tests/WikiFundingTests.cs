@@ -3,6 +3,8 @@
  * Ваши права на использование кода регулируются данной лицензией http://o-s-a.net/doc/license_simple_engine.pdf
  */
 
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -12,7 +14,9 @@ namespace OsEngine.McpApi.TestStand.Tests
     /// <summary>
     /// Модуль 25 — WikiFunding: контракт wiki_funding_* (зеркало модуля 12 WikiDividends).
     /// Проверяет tools/list, структуру статуса базы, историю, список инструментов,
-    /// валидацию параметров и live-скачивание MOEX (Range) с бэкапом/восстановлением JSON.
+    /// валидацию параметров и live-скачивание за фиксированный ноябрь 2026. По умолчанию проверяется MOEX;
+    /// фильтр Bybit/Binance включает соответствующий live-кейс. Все кейсы проверяют результат скачивания,
+    /// байтовое восстановление JSON и обновление кэша OsEngine после восстановления.
     /// </summary>
     public class WikiFundingTests
     {
@@ -21,6 +25,13 @@ namespace OsEngine.McpApi.TestStand.Tests
         private const string MoexSecurity = "CNYRUBF";
 
         private const string UnknownSecurity = "ThisFundingDoesNotExist12345";
+
+        private sealed class FundingLiveCase
+        {
+            public string Exchange = string.Empty;
+            public string SecurityName = string.Empty;
+            public string StorageFolder = string.Empty;
+        }
 
         private readonly TestContext _context;
 
@@ -41,7 +52,7 @@ namespace OsEngine.McpApi.TestStand.Tests
             TestAvailableInstrumentsUnknownExchange();
             TestDownloadRangeWithoutDates();
             TestDownloadCancelIdle();
-            TestDownloadMoexRangeLive();
+            TestDownloadRangeLive();
             TestAutoUpdateConfig();
         }
 
@@ -221,6 +232,11 @@ namespace OsEngine.McpApi.TestStand.Tests
 
         private void TestAvailableInstrumentsMoex()
         {
+            if (!IsMoexLiveSelected())
+            {
+                return;
+            }
+
             const string method = "wiki_funding_get_available_instruments";
             object request = new { exchange = "MOEX" };
 
@@ -365,32 +381,74 @@ namespace OsEngine.McpApi.TestStand.Tests
             }
         }
 
-        private void TestDownloadMoexRangeLive()
+        private void TestDownloadRangeLive()
+        {
+            string exchangeFilter = GetFundingLiveExchangeFilter();
+            FundingLiveCase[] cases =
+            {
+                new FundingLiveCase { Exchange = "MOEX", SecurityName = "CNYRUBF", StorageFolder = "MoexDataServer" },
+                new FundingLiveCase { Exchange = "Bybit", SecurityName = "BTCUSDT.P", StorageFolder = "Bybit" },
+                new FundingLiveCase { Exchange = "Binance", SecurityName = "BTCUSDT", StorageFolder = "BinanceFutures" }
+            };
+
+            for (int i = 0; i < cases.Length; i++)
+            {
+                if (string.IsNullOrWhiteSpace(exchangeFilter))
+                {
+                    if (cases[i].Exchange != "MOEX")
+                    {
+                        continue;
+                    }
+                }
+                else if (string.Equals(cases[i].Exchange, exchangeFilter, StringComparison.OrdinalIgnoreCase) == false)
+                {
+                    continue;
+                }
+
+                RunDownloadRangeLiveCase(cases[i]);
+            }
+        }
+
+        private string GetFundingLiveExchangeFilter()
+        {
+            return Environment.GetEnvironmentVariable("OSENGINE_FUNDING_TEST_EXCHANGE") ?? string.Empty;
+        }
+
+        private bool IsMoexLiveSelected()
+        {
+            string exchangeFilter = GetFundingLiveExchangeFilter();
+            return string.IsNullOrWhiteSpace(exchangeFilter)
+                || string.Equals(exchangeFilter, "MOEX", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void RunDownloadRangeLiveCase(FundingLiveCase liveCase)
         {
             const string method = "wiki_funding_download_start";
             const string statusMethod = "wiki_funding_download_status";
 
             string osEngineBin = Path.GetDirectoryName(_context.OsEnginePath) ?? string.Empty;
-            string fundingBase = Path.Combine(osEngineBin, "Wiki", "Funding");
-            string moexDir = Path.Combine(fundingBase, "MoexDataServer");
-            string filePath = Path.Combine(moexDir, MoexSecurity + ".json");
+            string exchangeDir = Path.Combine(osEngineBin, "Wiki", "Funding", liveCase.StorageFolder);
+            string filePath = Path.Combine(exchangeDir, liveCase.SecurityName + ".json");
 
-            string backup = null;
-
-            if (File.Exists(filePath))
-            {
-                backup = File.ReadAllText(filePath);
-            }
+            byte[]? backup = null;
+            bool fileExisted = false;
+            bool backupCaptured = false;
+            bool passed = false;
+            string resultMessage = string.Empty;
+            string failure = string.Empty;
 
             try
             {
-                DateTime to = DateTime.UtcNow;
-                DateTime from = to.AddDays(-7);
+                fileExisted = File.Exists(filePath);
+                backup = fileExisted ? File.ReadAllBytes(filePath) : null;
+                backupCaptured = true;
 
+                DateTime from = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+                DateTime to = new DateTime(2026, 11, 30, 23, 59, 59, DateTimeKind.Utc);
                 object request = new
                 {
-                    exchange = "MOEX",
-                    securities = new[] { MoexSecurity },
+                    exchange = liveCase.Exchange,
+                    securities = new[] { liveCase.SecurityName },
                     mode = "Range",
                     date_from = from.ToString("o"),
                     date_to = to.ToString("o")
@@ -399,17 +457,20 @@ namespace OsEngine.McpApi.TestStand.Tests
                 _context.PrintRequest(Module, method, request);
                 string started = _context.Client.ToolsCall(method, request);
                 _context.PrintResponse(started);
+                ThrowIfToolError(started);
 
                 bool finished = false;
                 int inserted = 0;
                 int total = 0;
+                string lastStatus = string.Empty;
 
                 for (int i = 0; i < 60; i++)
                 {
                     string status = _context.Client.ToolsCall(statusMethod, new { });
-                    string statusResult = ExtractToolResult(status);
+                    ThrowIfToolError(status);
+                    lastStatus = ExtractToolResult(status);
 
-                    using (JsonDocument document = JsonDocument.Parse(statusResult))
+                    using (JsonDocument document = JsonDocument.Parse(lastStatus))
                     {
                         JsonElement root = document.RootElement;
 
@@ -418,16 +479,32 @@ namespace OsEngine.McpApi.TestStand.Tests
                         {
                             finished = true;
 
-                            if (root.TryGetProperty("inserted", out JsonElement insertedElement))
+                            bool downloadSucceeded = root.TryGetProperty("success", out JsonElement successElement)
+                                && successElement.ValueKind == JsonValueKind.True;
+
+                            if (!downloadSucceeded)
                             {
-                                inserted = insertedElement.GetInt32();
+                                throw new InvalidOperationException(liveCase.Exchange + " download completed with success=false: " + lastStatus);
                             }
 
-                            if (root.TryGetProperty("total", out JsonElement totalElement))
+                            if (root.TryGetProperty("no_data", out JsonElement noData)
+                                && noData.ValueKind == JsonValueKind.Array)
                             {
-                                total = totalElement.GetInt32();
+                                foreach (JsonElement item in noData.EnumerateArray())
+                                {
+                                    if (string.Equals(item.GetString(), liveCase.SecurityName, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        throw new InvalidOperationException(liveCase.Exchange + " download returned no_data: " + lastStatus);
+                                    }
+                                }
                             }
 
+                            inserted = root.TryGetProperty("inserted", out JsonElement insertedElement)
+                                ? insertedElement.GetInt32()
+                                : 0;
+                            total = root.TryGetProperty("total", out JsonElement totalElement)
+                                ? totalElement.GetInt32()
+                                : 0;
                             break;
                         }
                     }
@@ -437,27 +514,143 @@ namespace OsEngine.McpApi.TestStand.Tests
 
                 if (!finished)
                 {
-                    _context.RecordFail(Module, method, "download did not finish within 60 seconds");
-                    return;
+                    throw new InvalidOperationException(liveCase.Exchange + " download did not finish within 60 seconds. Last status: " + lastStatus);
                 }
 
-                _context.RecordPass(Module, method, $"finished, total={total}, inserted={inserted}");
+                int historyCount = ValidateDownloadedFundingHistory(liveCase, from, to);
+                resultMessage = $"{liveCase.Exchange} download verified, total={total}, inserted={inserted}, history={historyCount}; backup and cache restored";
+                passed = true;
             }
             catch (Exception error)
             {
-                _context.PrintResponse("");
-                _context.RecordFail(Module, method, error.Message);
+                failure = error.Message;
             }
             finally
             {
-                if (backup != null)
+                if (backupCaptured)
                 {
-                    Directory.CreateDirectory(moexDir);
-                    File.WriteAllText(filePath, backup);
+                    try
+                    {
+                        if (fileExisted)
+                        {
+                            Directory.CreateDirectory(exchangeDir);
+                            File.WriteAllBytes(filePath, backup ?? throw new InvalidOperationException(liveCase.Exchange + " backup is missing"));
+                        }
+                        else if (File.Exists(filePath))
+                        {
+                            File.Delete(filePath);
+                        }
+                    }
+                    catch (Exception error)
+                    {
+                        passed = false;
+                        failure = string.IsNullOrEmpty(failure) ? error.Message : failure + "; file restore failed: " + error.Message;
+                    }
+
+                    try
+                    {
+                        RefreshRestoredFundingCache(liveCase);
+                    }
+                    catch (Exception error)
+                    {
+                        passed = false;
+                        failure = string.IsNullOrEmpty(failure) ? error.Message : failure + "; cache restore failed: " + error.Message;
+                    }
                 }
-                else if (File.Exists(filePath))
+            }
+
+            if (passed)
+            {
+                _context.RecordPass(Module, method, resultMessage);
+            }
+            else
+            {
+                _context.PrintResponse("");
+                _context.RecordFail(Module, method, failure);
+            }
+        }
+
+        private int ValidateDownloadedFundingHistory(FundingLiveCase liveCase, DateTime from, DateTime to)
+        {
+            JsonElement history = GetFundingHistory(liveCase, from, to, 1000);
+            int count = history.TryGetProperty("count", out JsonElement countElement)
+                ? countElement.GetInt32()
+                : 0;
+            JsonElement events = history.GetProperty("events");
+
+            if (count <= 0 || events.ValueKind != JsonValueKind.Array || events.GetArrayLength() == 0)
+            {
+                throw new InvalidOperationException(liveCase.Exchange + " history is empty after Range download");
+            }
+
+            foreach (JsonElement fundingEvent in events.EnumerateArray())
+            {
+                string timeText = fundingEvent.GetProperty("event_time_utc").GetString() ?? string.Empty;
+
+                if (!DateTimeOffset.TryParse(timeText, CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out DateTimeOffset eventTime))
                 {
-                    File.Delete(filePath);
+                    throw new InvalidOperationException("Invalid event_time_utc in downloaded " + liveCase.Exchange + " history: " + timeText);
+                }
+
+                if (eventTime.UtcDateTime < from || eventTime.UtcDateTime > to)
+                {
+                    throw new InvalidOperationException("Downloaded " + liveCase.Exchange + " event is outside requested Range: " + timeText);
+                }
+            }
+
+            return count;
+        }
+
+        private void RefreshRestoredFundingCache(FundingLiveCase liveCase)
+        {
+            JsonElement history = GetFundingHistory(liveCase, null, null, 1);
+
+            if (!history.TryGetProperty("count", out _)
+                || !history.TryGetProperty("events", out JsonElement events)
+                || events.ValueKind != JsonValueKind.Array)
+            {
+                throw new InvalidOperationException("Restored " + liveCase.Exchange + " history response is invalid");
+            }
+        }
+
+        private JsonElement GetFundingHistory(FundingLiveCase liveCase, DateTime? from, DateTime? to, int limit)
+        {
+            Dictionary<string, object> request = new Dictionary<string, object>
+            {
+                { "security_name", liveCase.SecurityName },
+                { "exchange", liveCase.Exchange },
+                { "limit", limit },
+                { "refresh", true }
+            };
+
+            if (from.HasValue)
+            {
+                request["date_from"] = from.Value.ToString("o");
+            }
+
+            if (to.HasValue)
+            {
+                request["date_to"] = to.Value.ToString("o");
+            }
+
+            string response = _context.Client.ToolsCall("wiki_funding_get_history", request);
+            ThrowIfToolError(response);
+
+            using (JsonDocument document = JsonDocument.Parse(ExtractToolResult(response)))
+            {
+                return document.RootElement.Clone();
+            }
+        }
+
+        private void ThrowIfToolError(string response)
+        {
+            using (JsonDocument document = JsonDocument.Parse(response))
+            {
+                if (document.RootElement.TryGetProperty("IsError", out JsonElement isError)
+                    && isError.ValueKind == JsonValueKind.True)
+                {
+                    throw new InvalidOperationException("MCP tool returned error: " + response);
                 }
             }
         }

@@ -4,26 +4,38 @@
  */
 
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.Json;
 
 namespace OsEngine.OsTester.TestStand.Tests
 {
     /// <summary>
-    /// Модуль 10 — Funding: настройки фандинга тестера (round-trip + негативы) и E2E-проверка,
-    /// что тестер применяет фандинг из Wiki/Funding (начисления в журнале совпадают с базой).
+    /// Модуль 10 — Funding: настройки фандинга тестера (round-trip + негативы), smoke/интеграционные E2E
+    /// со сверкой каждой выданной записи с settled-базой и robot smoke с обязательными сделками.
     /// </summary>
-    public class FundingTests : OsTesterTestsBase
+    public partial class FundingTests : OsTesterTestsBase
     {
         /// <summary>
         /// Параметры E2E-проверки начисления фандинга для одной биржи.
         /// </summary>
         private sealed class ExchangeCase
         {
-            public string Exchange;       // "MOEX", "Bybit", "Binance" (для wiki_funding_* и tester_funding_get_records)
-            public string Security;       // имя бумаги в хранилище OsEngine
-            public string SecurityClass;  // класс бумаги (для различения spot/futures у BinanceData), "" если не нужен
-            public string ServerType;     // коннектор свечей в OsData
-            public string SetName;        // имя сета OsData
+            public string Exchange = string.Empty;       // "MOEX", "Bybit", "Binance" (для wiki_funding_* и tester_funding_get_records)
+            public string Security = string.Empty;       // имя бумаги в хранилище OsEngine
+            public string SecurityClass = string.Empty;  // класс бумаги (для различения spot/futures у BinanceData), "" если не нужен
+            public string ServerType = string.Empty;     // коннектор свечей в OsData
+            public string SetName = string.Empty;        // имя сета OsData
+            public string TimeZoneId = string.Empty;     // таймзона начисления и преобразования EventTime в UTC
+        }
+
+        private sealed class SettledFundingEvent
+        {
+            public DateTimeOffset EventTimeUtc;
+            public decimal? FundingRate;
+            public decimal SwapRate;
+            public decimal? SettlePrice;
+            public decimal? MarkPrice;
+            public string RateType = string.Empty;
         }
 
         // Фиксированное окно в прошлом (полный месяц): у архивных источников (BinanceData/BybitData)
@@ -35,7 +47,7 @@ namespace OsEngine.OsTester.TestStand.Tests
 
         private string _tab = string.Empty;
 
-        public FundingTests(TestContext context) : base(context, "Funding")
+        public FundingTests(TestContext context, string module = "Funding") : base(context, module)
         {
         }
 
@@ -52,81 +64,132 @@ namespace OsEngine.OsTester.TestStand.Tests
         private void TestFundingConfigRoundTrip()
         {
             const string method = "funding_config_roundtrip";
+            JsonElement originalRoot = default;
 
-            string original = QuietCall("tester_funding_get_config", new { });
-
-            if (!TryParseJson(original, out JsonElement originalRoot))
+            try
             {
-                RecordFail(method, "не удалось прочитать конфиг");
-                return;
+                if (!TryCaptureFundingConfig(out originalRoot))
+                {
+                    RecordFail(method, "не удалось прочитать исходный конфиг");
+                    return;
+                }
+
+                string set = ToolsCall("tester_funding_set_config", new
+                {
+                    moex_is_on = true,
+                    bybit_is_on = true,
+                    binance_is_on = true,
+                    moex_time_zone = "UTC",
+                    bybit_time_zone = "UTC",
+                    binance_time_zone = "UTC"
+                });
+
+                if (IsError(set))
+                {
+                    RecordFail(method, "set_config вернул ошибку: " + GetErrorText(set));
+                    return;
+                }
+
+                string got = QuietCall("tester_funding_get_config", new { });
+
+                if (!TryParseJson(got, out JsonElement gotRoot))
+                {
+                    RecordFail(method, "не удалось прочитать конфиг после set");
+                    return;
+                }
+
+                bool applied =
+                    GetBool(gotRoot, "moex_is_on") == true
+                    && GetBool(gotRoot, "bybit_is_on") == true
+                    && GetBool(gotRoot, "binance_is_on") == true
+                    && GetString(gotRoot, "moex_time_zone") == "UTC"
+                    && GetString(gotRoot, "bybit_time_zone") == "UTC"
+                    && GetString(gotRoot, "binance_time_zone") == "UTC";
+
+                if (applied)
+                {
+                    RecordPass(method, "флаги и таймзоны применились");
+                }
+                else
+                {
+                    RecordFail(method, "настройки не применились");
+                }
             }
-
-            string set = ToolsCall("tester_funding_set_config", new
+            catch (Exception error)
             {
-                moex_is_on = true,
-                bybit_is_on = true,
-                binance_is_on = true,
-                moex_time_zone = "UTC",
-                bybit_time_zone = "UTC",
-                binance_time_zone = "UTC"
-            });
-
-            if (IsError(set))
-            {
-                RecordFail(method, "set_config вернул ошибку: " + GetErrorText(set));
-                return;
+                RecordFail(method, "round-trip exception: " + error.Message);
             }
-
-            string got = QuietCall("tester_funding_get_config", new { });
-
-            if (!TryParseJson(got, out JsonElement gotRoot))
+            finally
             {
-                RecordFail(method, "не удалось прочитать конфиг после set");
-                return;
-            }
-
-            bool applied =
-                GetBool(gotRoot, "moex_is_on") == true
-                && GetBool(gotRoot, "bybit_is_on") == true
-                && GetBool(gotRoot, "binance_is_on") == true
-                && GetString(gotRoot, "moex_time_zone") == "UTC"
-                && GetString(gotRoot, "bybit_time_zone") == "UTC"
-                && GetString(gotRoot, "binance_time_zone") == "UTC";
-
-            // вернуть исходные значения
-            ToolsCall("tester_funding_set_config", new
-            {
-                moex_is_on = GetBool(originalRoot, "moex_is_on"),
-                bybit_is_on = GetBool(originalRoot, "bybit_is_on"),
-                binance_is_on = GetBool(originalRoot, "binance_is_on"),
-                moex_time_zone = GetString(originalRoot, "moex_time_zone"),
-                bybit_time_zone = GetString(originalRoot, "bybit_time_zone"),
-                binance_time_zone = GetString(originalRoot, "binance_time_zone")
-            });
-
-            if (applied)
-            {
-                RecordPass(method, "флаги и таймзоны применились и восстановлены");
-            }
-            else
-            {
-                RecordFail(method, "настройки не применились");
+                if (originalRoot.ValueKind == JsonValueKind.Object)
+                {
+                    RestoreFundingConfig(originalRoot, method);
+                }
             }
         }
 
         private void TestFundingConfigInvalidTimeZone()
         {
             const string method = "funding_config_invalid_timezone";
+            JsonElement originalRoot = default;
 
-            string response = ToolsCall("tester_funding_set_config", new { moex_time_zone = "InvalidZone" });
-
-            if (IsError(response))
+            try
             {
-                RecordPass(method, "невалидная таймзона отклонена");
+                if (!TryCaptureFundingConfig(out originalRoot))
+                {
+                    RecordFail(method, "не удалось сохранить исходный funding-конфиг");
+                    return;
+                }
+
+                string mixedResponse = ToolsCall("tester_funding_set_config", new
+                {
+                    moex_is_on = !GetBool(originalRoot, "moex_is_on"),
+                    moex_time_zone = "InvalidZone"
+                });
+
+                if (!IsError(mixedResponse))
+                {
+                    RecordFail(method, "невалидная таймзона не отклонена");
+                    return;
+                }
+
+                string wrongTypeResponse = ToolsCall("tester_funding_set_config", new { moex_is_on = "true" });
+
+                if (!IsError(wrongTypeResponse))
+                {
+                    RecordFail(method, "неправильный тип moex_is_on не отклонён");
+                    return;
+                }
+
+                string unknownFieldResponse = ToolsCall("tester_funding_set_config", new { unknown_field = true });
+
+                if (!IsError(unknownFieldResponse))
+                {
+                    RecordFail(method, "неизвестное поле не отклонено");
+                    return;
+                }
+
+                string got = QuietCall("tester_funding_get_config", new { });
+
+                if (!TryParseJson(got, out JsonElement current)
+                    || !FundingConfigsEqual(originalRoot, current))
+                {
+                    RecordFail(method, "ошибочные payload частично изменили funding-конфиг");
+                    return;
+                }
+
+                RecordPass(method, "таймзона, типы и неизвестные поля отклонены без частичных изменений");
             }
-            else
+            catch (Exception error)
             {
-                RecordFail(method, "ожидалась ошибка для невалидной таймзоны");
+                RecordFail(method, "config validation exception: " + error.Message);
+            }
+            finally
+            {
+                if (originalRoot.ValueKind == JsonValueKind.Object)
+                {
+                    RestoreFundingConfig(originalRoot, method);
+                }
             }
         }
 
@@ -136,16 +199,24 @@ namespace OsEngine.OsTester.TestStand.Tests
 
         private void TestFundingAccrual()
         {
-            // E2E на всех трёх биржах: тестер применяет фандинг из Wiki/Funding.
+            // Smoke/интеграционные E2E: каждая выданная запись сверяется с базой,
+            // но полнота начисления всех возможных событий прогона отдельно не доказывается.
+            string exchangeFilter = Environment.GetEnvironmentVariable("OSENGINE_FUNDING_TEST_EXCHANGE") ?? string.Empty;
             ExchangeCase[] cases =
             {
-                new ExchangeCase { Exchange = "MOEX",    Security = "CNYRUBF",  SecurityClass = "",               ServerType = "MoexDataServer", SetName = "McpFundingMoex" },
-                new ExchangeCase { Exchange = "Binance", Security = "BTCUSDT",  SecurityClass = "FUT_USDT-M_USDT", ServerType = "BinanceData",    SetName = "McpFundingBinance" },
-                new ExchangeCase { Exchange = "Bybit",   Security = "BTCUSDT.P", SecurityClass = "",              ServerType = "BybitData",     SetName = "McpFundingBybit" }
+                new ExchangeCase { Exchange = "MOEX",    Security = "CNYRUBF",  SecurityClass = "",               ServerType = "MoexDataServer", SetName = "McpFundingMoex",   TimeZoneId = "Russian Standard Time" },
+                new ExchangeCase { Exchange = "Binance", Security = "BTCUSDT",  SecurityClass = "FUT_USDT-M_USDT", ServerType = "BinanceData",    SetName = "McpFundingBinance", TimeZoneId = "UTC" },
+                new ExchangeCase { Exchange = "Bybit",   Security = "BTCUSDT.P", SecurityClass = "",              ServerType = "BybitData",     SetName = "McpFundingBybit",   TimeZoneId = "UTC" }
             };
 
             for (int i = 0; i < cases.Length; i++)
             {
+                if (string.IsNullOrWhiteSpace(exchangeFilter) == false
+                    && string.Equals(cases[i].Exchange, exchangeFilter, StringComparison.OrdinalIgnoreCase) == false)
+                {
+                    continue;
+                }
+
                 RunAccrualCase(cases[i]);
             }
         }
@@ -158,6 +229,12 @@ namespace OsEngine.OsTester.TestStand.Tests
             if (!DownloadFunding(exchangeCase.Exchange, exchangeCase.Security))
             {
                 RecordFail(method, "не удалось скачать фандинг " + exchangeCase.Security);
+                return;
+            }
+
+            if (!TryGetSettledFundingEvents(exchangeCase, out List<SettledFundingEvent> settledEvents, out string historyError))
+            {
+                RecordFail(method, historyError);
                 return;
             }
 
@@ -177,10 +254,18 @@ namespace OsEngine.OsTester.TestStand.Tests
                 return;
             }
 
-            SetExchangeEnabled(exchangeCase.Exchange, true);
+            JsonElement originalConfig = default;
 
             try
             {
+                if (!TryCaptureFundingConfig(out originalConfig))
+                {
+                    RecordFail(method, "не удалось сохранить исходный funding-конфиг");
+                    return;
+                }
+
+                SetFundingCaseConfig(exchangeCase, true);
+
                 // 4) робот: медленный SMA + широкий стоп, чтобы позиция держалась несколько
                 //    часов/дней и гарантированно пересекала время начисления фандинга
                 _bot = CreateOne("SmaTrendSample", "funding_e2e_" + exchangeCase.Exchange.ToLowerInvariant());
@@ -234,12 +319,20 @@ namespace OsEngine.OsTester.TestStand.Tests
                 }
 
                 // 5) проверить начисления
-                VerifyAccrual(exchangeCase.Exchange, method);
+                VerifyAccrual(exchangeCase, settledEvents, method);
+            }
+            catch (Exception error)
+            {
+                RecordFail(method, "funding E2E exception: " + error.Message);
             }
             finally
             {
-                SetExchangeEnabled(exchangeCase.Exchange, false);
                 DeleteAllRobots();
+
+                if (originalConfig.ValueKind == JsonValueKind.Object)
+                {
+                    RestoreFundingConfig(originalConfig, method);
+                }
             }
         }
 
@@ -278,17 +371,27 @@ namespace OsEngine.OsTester.TestStand.Tests
                 return;
             }
 
-            // 2) робот
-            _bot = CreateOne("FundingHistoryScreener", "funding_robot_smoke");
-
-            if (string.IsNullOrEmpty(_bot))
-            {
-                RecordFail(method, "робот не создан");
-                return;
-            }
+            JsonElement originalConfig = default;
 
             try
             {
+                if (!TryCaptureFundingConfig(out originalConfig))
+                {
+                    RecordFail(method, "не удалось сохранить funding-конфиг перед robot smoke");
+                    return;
+                }
+
+                SetFundingDisabledForRobotSmoke();
+
+                // 2) робот
+                _bot = CreateOne("FundingHistoryScreener", "funding_robot_smoke");
+
+                if (string.IsNullOrEmpty(_bot))
+                {
+                    RecordFail(method, "робот не создан");
+                    return;
+                }
+
                 // 3) параметры: вкл. торговлю и ослабляем фильтр фандинга, чтобы он мог входить
                 if (!SetBotParamsStrict(_bot, new Dictionary<string, object>
                 {
@@ -338,34 +441,86 @@ namespace OsEngine.OsTester.TestStand.Tests
                     return;
                 }
 
-                RecordPass(method, "робот отработал без ошибок (сделок: " + metrics.Trades + ")");
+                if (metrics.Trades <= 0)
+                {
+                    RecordFail(method, "прогон завершился, но робот не совершил ни одной сделки");
+                    return;
+                }
+
+                RecordPass(method, "прогон завершён, робот совершил сделок: " + metrics.Trades);
+            }
+            catch (Exception error)
+            {
+                RecordFail(method, "robot smoke exception: " + error.Message);
             }
             finally
             {
                 DeleteAllRobots();
+
+                if (originalConfig.ValueKind == JsonValueKind.Object)
+                {
+                    RestoreFundingConfig(originalConfig, method);
+                }
             }
         }
 
-        private void SetExchangeEnabled(string exchange, bool enabled)
+        private void SetFundingCaseConfig(ExchangeCase exchangeCase, bool enabled)
         {
-            if (exchange == "MOEX")
+            string response = ToolsCall("tester_funding_set_config", new
             {
-                ToolsCall("tester_funding_set_config", new { moex_is_on = enabled });
-            }
-            else if (exchange == "Binance")
+                moex_is_on = enabled && exchangeCase.Exchange == "MOEX",
+                bybit_is_on = enabled && exchangeCase.Exchange == "Bybit",
+                binance_is_on = enabled && exchangeCase.Exchange == "Binance",
+                moex_time_zone = "Russian Standard Time",
+                bybit_time_zone = "UTC",
+                binance_time_zone = "UTC"
+            });
+
+            if (IsError(response))
             {
-                ToolsCall("tester_funding_set_config", new { binance_is_on = enabled });
-            }
-            else if (exchange == "Bybit")
-            {
-                ToolsCall("tester_funding_set_config", new { bybit_is_on = enabled });
+                throw new InvalidOperationException("tester_funding_set_config failed: " + GetErrorText(response));
             }
         }
 
-        private void VerifyAccrual(string exchange, string method)
+        private void SetFundingDisabledForRobotSmoke()
         {
-            // записи начислений
-            string records = QuietCall("tester_funding_get_records", new { exchange = exchange });
+            string response = ToolsCall("tester_funding_set_config", new
+            {
+                moex_is_on = false,
+                bybit_is_on = false,
+                binance_is_on = false
+            });
+
+            if (IsError(response))
+            {
+                throw new InvalidOperationException("failed to disable funding for robot smoke: " + GetErrorText(response));
+            }
+        }
+
+        private void VerifyAccrual(ExchangeCase exchangeCase, List<SettledFundingEvent> settledEvents, string method)
+        {
+            List<string> errors = new List<string>();
+            string unknownExchange = QuietCall("tester_funding_get_records", new { exchange = "Unknown" });
+
+            if (!IsError(unknownExchange))
+            {
+                RecordFail(method, "unknown exchange в tester_funding_get_records не отклонена");
+                return;
+            }
+
+            string wrongExchangeType = QuietCall("tester_funding_get_records", new { exchange = 1 });
+
+            if (!IsError(wrongExchangeType))
+            {
+                RecordFail(method, "неправильный тип exchange в tester_funding_get_records не отклонён");
+                return;
+            }
+
+            string records = QuietCall("tester_funding_get_records", new
+            {
+                exchange = exchangeCase.Exchange,
+                limit = 1000
+            });
 
             if (!TryParseJson(records, out JsonElement recordsRoot))
             {
@@ -383,10 +538,26 @@ namespace OsEngine.OsTester.TestStand.Tests
                 ? sumElement.GetDecimal()
                 : 0m;
 
-            // cash_flows в отчёте
-            string report = QuietCall("tester_get_report", new { });
+            if (filteredCount <= 0)
+            {
+                errors.Add("tester_funding_get_records не содержит начислений");
+            }
 
+            if (!recordsRoot.TryGetProperty("records", out JsonElement recordItems)
+                || recordItems.ValueKind != JsonValueKind.Array)
+            {
+                RecordFail(method, "в tester_funding_get_records отсутствует массив records");
+                return;
+            }
+
+            if (recordItems.GetArrayLength() != filteredCount)
+            {
+                errors.Add($"filtered_count={filteredCount}, но получено записей={recordItems.GetArrayLength()}");
+            }
+
+            string report = QuietCall("tester_get_report", new { });
             int fundingCashFlows = 0;
+            decimal cashFlowSum = 0m;
 
             if (TryParseJson(report, out JsonElement reportRoot)
                 && reportRoot.TryGetProperty("cash_flows", out JsonElement cashFlows)
@@ -394,30 +565,235 @@ namespace OsEngine.OsTester.TestStand.Tests
             {
                 foreach (JsonElement entry in cashFlows.EnumerateArray())
                 {
-                    string type = entry.TryGetProperty("type", out JsonElement typeElement)
-                        ? typeElement.GetString() ?? string.Empty
-                        : string.Empty;
-
-                    if (type == "funding")
+                    if (GetString(entry, "type") == "funding"
+                        && GetString(entry, "exchange") == exchangeCase.Exchange)
                     {
                         fundingCashFlows++;
+                        cashFlowSum += GetDecimal(entry, "amount");
                     }
                 }
             }
-
-            if (filteredCount > 0 && fundingCashFlows > 0)
+            else
             {
-                RecordPass(method, $"фандинг начислен: {filteredCount} событий, сумма {filteredSum}, cash_flows={fundingCashFlows}");
+                errors.Add("не удалось прочитать cash_flows из tester_get_report");
+            }
+
+            if (fundingCashFlows != filteredCount)
+            {
+                errors.Add($"records={filteredCount}, cash_flows={fundingCashFlows}");
+            }
+
+            if (cashFlowSum != filteredSum)
+            {
+                errors.Add($"filtered_sum={filteredSum}, cash_flows_sum={cashFlowSum}");
+            }
+
+            foreach (JsonElement record in recordItems.EnumerateArray())
+            {
+                string validationError = ValidateFundingRecord(exchangeCase, settledEvents, record);
+
+                if (validationError != null)
+                {
+                    errors.Add(validationError);
+                }
+            }
+
+            if (errors.Count == 0)
+            {
+                RecordPass(method, $"smoke: {filteredCount} записей сверены с settled-базой, "
+                    + $"сумма={filteredSum}, cash_flows={fundingCashFlows}");
+                return;
+            }
+
+            int shownCount = Math.Min(errors.Count, 5);
+            string details = string.Join(" | ", errors.GetRange(0, shownCount));
+
+            if (errors.Count > shownCount)
+            {
+                details += $" | ещё ошибок={errors.Count - shownCount}";
+            }
+
+            RecordFail(method, details);
+        }
+
+        private string? ValidateFundingRecord(ExchangeCase exchangeCase,
+            List<SettledFundingEvent> settledEvents, JsonElement record)
+        {
+            string eventTimeText = GetString(record, "event_time");
+
+            if (!DateTime.TryParse(eventTimeText, CultureInfo.InvariantCulture,
+                DateTimeStyles.RoundtripKind, out DateTime eventLocal))
+            {
+                return "некорректное event_time в записи: " + eventTimeText;
+            }
+
+            TimeZoneInfo timeZone = TimeZoneInfo.FindSystemTimeZoneById(exchangeCase.TimeZoneId);
+            DateTime eventUtc = TimeZoneInfo.ConvertTimeToUtc(
+                DateTime.SpecifyKind(eventLocal, DateTimeKind.Unspecified), timeZone);
+            SettledFundingEvent? settled = null;
+
+            for (int i = 0; i < settledEvents.Count; i++)
+            {
+                if (settledEvents[i].EventTimeUtc.UtcDateTime == eventUtc)
+                {
+                    settled = settledEvents[i];
+                    break;
+                }
+            }
+
+            if (settled == null)
+            {
+                return $"для записи не найдено settled-событие: {eventTimeText}";
+            }
+
+            if (settled.RateType == "Special")
+            {
+                return $"начислено Binance Special-событие: {eventTimeText}";
+            }
+
+            if (GetString(record, "security_name") != exchangeCase.Security)
+            {
+                return $"security_name не совпадает: {GetString(record, "security_name")}";
+            }
+
+            decimal? recordRate = GetNullableDecimal(record, "rate");
+
+            if (recordRate != settled.FundingRate)
+            {
+                return $"ставка не совпадает на {eventTimeText}: record={recordRate}, base={settled.FundingRate}";
+            }
+
+            decimal price = GetDecimal(record, "price");
+            decimal volume = GetDecimal(record, "volume");
+            decimal amount = GetDecimal(record, "amount");
+            string direction = GetString(record, "direction");
+            decimal sign;
+
+            if (direction == "Sell")
+            {
+                sign = -1m;
+            }
+            else if (direction == "Buy")
+            {
+                sign = 1m;
             }
             else
             {
-                RecordFail(method, $"фандинг не начислен: records={filteredCount}, cash_flows={fundingCashFlows}");
+                return $"неизвестное direction={direction}";
             }
+
+            decimal expectedAmount;
+
+            if (exchangeCase.Exchange == "MOEX")
+            {
+                decimal recordSwapRate = GetDecimal(record, "swap_rate");
+
+                if (recordSwapRate != settled.SwapRate)
+                {
+                    return $"swap_rate не совпадает на {eventTimeText}";
+                }
+
+                if (settled.SettlePrice.HasValue && price != settled.SettlePrice.Value)
+                {
+                    return $"settle_price не совпадает на {eventTimeText}";
+                }
+
+                expectedAmount = -sign * volume * settled.SwapRate;
+            }
+            else
+            {
+                if (settled.MarkPrice.HasValue && price != settled.MarkPrice.Value)
+                {
+                    return $"mark_price не совпадает на {eventTimeText}";
+                }
+
+                if (!settled.FundingRate.HasValue)
+                {
+                    return $"в базе нет funding_rate на {eventTimeText}";
+                }
+
+                expectedAmount = -sign * volume * price * settled.FundingRate.Value;
+            }
+
+            if (amount != expectedAmount)
+            {
+                return $"сумма не совпадает на {eventTimeText}: record={amount}, expected={expectedAmount}";
+            }
+
+            return null;
         }
 
         #endregion
 
         #region Data preparation
+
+        private bool TryGetSettledFundingEvents(ExchangeCase exchangeCase,
+            out List<SettledFundingEvent> settledEvents, out string error)
+        {
+            settledEvents = new List<SettledFundingEvent>();
+            error = string.Empty;
+
+            try
+            {
+                string response = QuietCall("wiki_funding_get_history", new
+                {
+                    security_name = exchangeCase.Security,
+                    exchange = exchangeCase.Exchange,
+                    date_from = FundFromUtc.ToString("o"),
+                    date_to = FundToUtc.ToString("o"),
+                    limit = 1000,
+                    refresh = true
+                });
+
+                if (!TryParseJson(response, out JsonElement root))
+                {
+                    error = "не удалось прочитать settled-историю " + exchangeCase.Security;
+                    return false;
+                }
+
+                if (!root.TryGetProperty("events", out JsonElement events)
+                    || events.ValueKind != JsonValueKind.Array)
+                {
+                    error = "в settled-истории нет events для " + exchangeCase.Security;
+                    return false;
+                }
+
+                foreach (JsonElement fundingEvent in events.EnumerateArray())
+                {
+                    string timeText = GetString(fundingEvent, "event_time_utc");
+
+                    if (!DateTimeOffset.TryParse(timeText, CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out DateTimeOffset eventTimeUtc))
+                    {
+                        error = "некорректное event_time_utc в базе: " + timeText;
+                        return false;
+                    }
+
+                    settledEvents.Add(new SettledFundingEvent
+                    {
+                        EventTimeUtc = eventTimeUtc,
+                        FundingRate = GetNullableDecimal(fundingEvent, "funding_rate"),
+                        SwapRate = GetDecimal(fundingEvent, "swap_rate"),
+                        SettlePrice = GetNullableDecimal(fundingEvent, "settle_price"),
+                        MarkPrice = GetNullableDecimal(fundingEvent, "mark_price"),
+                        RateType = GetString(fundingEvent, "rate_type")
+                    });
+                }
+
+                if (settledEvents.Count == 0)
+                {
+                    error = "settled-история пуста для " + exchangeCase.Security;
+                    return false;
+                }
+
+                return true;
+            }
+            catch (Exception exception)
+            {
+                error = "ошибка чтения settled-истории: " + exception.Message;
+                return false;
+            }
+        }
 
         private bool DownloadFunding(string exchange, string securityName)
         {
@@ -618,6 +994,60 @@ namespace OsEngine.OsTester.TestStand.Tests
 
         #region Helpers
 
+        private bool TryCaptureFundingConfig(out JsonElement snapshot)
+        {
+            snapshot = default;
+            string response = QuietCall("tester_funding_get_config", new { });
+
+            if (!TryParseJson(response, out JsonElement root))
+            {
+                return false;
+            }
+
+            snapshot = root.Clone();
+            return true;
+        }
+
+        private bool RestoreFundingConfig(JsonElement snapshot, string method)
+        {
+            string response = ToolsCall("tester_funding_set_config", new
+            {
+                moex_is_on = GetBool(snapshot, "moex_is_on"),
+                bybit_is_on = GetBool(snapshot, "bybit_is_on"),
+                binance_is_on = GetBool(snapshot, "binance_is_on"),
+                moex_time_zone = GetString(snapshot, "moex_time_zone"),
+                bybit_time_zone = GetString(snapshot, "bybit_time_zone"),
+                binance_time_zone = GetString(snapshot, "binance_time_zone")
+            });
+
+            if (IsError(response))
+            {
+                RecordFail(method, "не удалось восстановить funding-конфиг: " + GetErrorText(response));
+                return false;
+            }
+
+            string got = QuietCall("tester_funding_get_config", new { });
+
+            if (!TryParseJson(got, out JsonElement current)
+                || FundingConfigsEqual(snapshot, current) == false)
+            {
+                RecordFail(method, "funding-конфиг после восстановления не совпадает с исходным");
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool FundingConfigsEqual(JsonElement expected, JsonElement actual)
+        {
+            return GetBool(expected, "moex_is_on") == GetBool(actual, "moex_is_on")
+                && GetBool(expected, "bybit_is_on") == GetBool(actual, "bybit_is_on")
+                && GetBool(expected, "binance_is_on") == GetBool(actual, "binance_is_on")
+                && GetString(expected, "moex_time_zone") == GetString(actual, "moex_time_zone")
+                && GetString(expected, "bybit_time_zone") == GetString(actual, "bybit_time_zone")
+                && GetString(expected, "binance_time_zone") == GetString(actual, "binance_time_zone");
+        }
+
         private string CreateOne(string strategyName, string desiredName)
         {
             string response = ToolsCall("bot_create", new { strategy_name = strategyName, name = desiredName });
@@ -664,6 +1094,20 @@ namespace OsEngine.OsTester.TestStand.Tests
             });
 
             return !IsError(response);
+        }
+
+        private static decimal GetDecimal(JsonElement root, string name)
+        {
+            return root.TryGetProperty(name, out JsonElement element) && element.ValueKind == JsonValueKind.Number
+                ? element.GetDecimal()
+                : 0m;
+        }
+
+        private static decimal? GetNullableDecimal(JsonElement root, string name)
+        {
+            return root.TryGetProperty(name, out JsonElement element) && element.ValueKind == JsonValueKind.Number
+                ? element.GetDecimal()
+                : (decimal?)null;
         }
 
         private static bool GetBool(JsonElement root, string name)

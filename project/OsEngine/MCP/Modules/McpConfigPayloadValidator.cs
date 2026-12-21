@@ -31,8 +31,10 @@ namespace OsEngine.MCP.Modules
             "tester_execution_set_config",
             "tester_portfolio_set_config",
             "tester_charges_set_config",
+            "tester_funding_set_config",
             "optimizer_data_set_config",
             "optimizer_dividends_set_config",
+            "optimizer_funding_set_config",
             "optimizer_bot_tab_set_config"
         };
 

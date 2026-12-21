@@ -116,16 +116,16 @@ namespace OsEngine.Tests.FundingUnits
             MoexFundingStore store = new MoexFundingStore(root);
             Directory.CreateDirectory(store.DirectoryPath);
 
+            string securityName = "AVGF_" + Guid.NewGuid().ToString("N");
             MoexFundingFile file = new MoexFundingFile();
-            file.SecurityName = "AVGF";
+            file.SecurityName = securityName;
             file.Events.Add(new MoexFundingEvent { EventTimeUtc = new DateTimeOffset(2026, 11, 16, 16, 0, 0, TimeSpan.Zero), TradeDate = "2026-11-16", SwapRate = 0.10m, SettlePrice = 100m });
             file.Events.Add(new MoexFundingEvent { EventTimeUtc = new DateTimeOffset(2026, 11, 17, 16, 0, 0, TimeSpan.Zero), TradeDate = "2026-11-17", SwapRate = 0.20m, SettlePrice = 100m });
             file.Events.Add(new MoexFundingEvent { EventTimeUtc = new DateTimeOffset(2026, 11, 18, 16, 0, 0, TimeSpan.Zero), TradeDate = "2026-11-18", SwapRate = 0.30m, SettlePrice = 100m });
-            store.Save(file);
-
             try
             {
-                WikiFundingAverage avg = WikiMaster.GetFundingAverageRate("AVGF", "MOEX", 2, 2);
+                store.Save(file);
+                WikiFundingAverage avg = WikiMaster.GetFundingAverageRate(securityName, "MOEX", 2, 2);
 
                 Check("A1 средняя есть", avg != null && avg.has_value, avg == null ? "null" : "has_value=" + avg.has_value);
                 Check("A2 средняя = 0.0025", avg != null && avg.has_value && avg.average_rate == 0.0025m, avg == null ? "null" : "rate=" + avg.average_rate);
@@ -133,7 +133,7 @@ namespace OsEngine.Tests.FundingUnits
                 Check("A3 count = 2", avg != null && avg.count == 2, avg == null ? "null" : "count=" + avg.count);
                 Check("A4 последнее событие 2026-11-18", avg != null && avg.last_event_time_utc != null && avg.last_event_time_utc.Contains("2026-11-18"), avg == null ? "null" : avg.last_event_time_utc);
 
-                WikiFundingAverage few = WikiMaster.GetFundingAverageRate("AVGF", "MOEX", 5, 5);
+                WikiFundingAverage few = WikiMaster.GetFundingAverageRate(securityName, "MOEX", 5, 5);
                 Check("A5 мало событий -> false", few != null && few.has_value == false, few == null ? "null" : "has_value=" + few.has_value);
 
                 WikiFundingAverage none = WikiMaster.GetFundingAverageRate("NO_AVG_SECURITY", "MOEX", 2, 2);
@@ -142,7 +142,67 @@ namespace OsEngine.Tests.FundingUnits
             finally
             {
                 store.ClearCache();
-                try { File.Delete(store.GetFilePath("AVGF")); } catch { }
+                try { File.Delete(store.GetFilePath(securityName)); } catch { }
+            }
+
+            TestWikiMasterAverageRateNullTail(root);
+            TestWikiMasterAverageRateSpecialTail(root);
+        }
+
+        private static void TestWikiMasterAverageRateNullTail(string root)
+        {
+            MoexFundingStore store = new MoexFundingStore(root);
+            string securityName = "AVGN_" + Guid.NewGuid().ToString("N");
+            MoexFundingFile file = new MoexFundingFile();
+            file.SecurityName = securityName;
+            file.Events.Add(new MoexFundingEvent { EventTimeUtc = new DateTimeOffset(2026, 11, 16, 16, 0, 0, TimeSpan.Zero), SwapRate = 0.10m, SettlePrice = 100m });
+            file.Events.Add(new MoexFundingEvent { EventTimeUtc = new DateTimeOffset(2026, 11, 17, 16, 0, 0, TimeSpan.Zero), SwapRate = 0.20m, SettlePrice = 100m });
+            file.Events.Add(new MoexFundingEvent { EventTimeUtc = new DateTimeOffset(2026, 11, 18, 16, 0, 0, TimeSpan.Zero), SwapRate = 0.30m, SettlePrice = null });
+            file.Events.Add(new MoexFundingEvent { EventTimeUtc = new DateTimeOffset(2026, 11, 19, 16, 0, 0, TimeSpan.Zero), SwapRate = 0.40m, SettlePrice = null });
+
+            try
+            {
+                store.Save(file);
+                WikiFundingAverage average = WikiMaster.GetFundingAverageRate(securityName, "MOEX", 2, 2);
+                Check("A7 хвост null расширяет окно до валидных ставок",
+                    average != null && average.has_value && average.count == 2
+                    && average.average_rate == 0.0015m
+                    && average.last_event_time_utc.Contains("2026-11-17"),
+                    average == null ? "null" : "has_value=" + average.has_value + ", rate=" + average.average_rate);
+            }
+            finally
+            {
+                store.ClearCache();
+                try { File.Delete(store.GetFilePath(securityName)); } catch { }
+            }
+        }
+
+        private static void TestWikiMasterAverageRateSpecialTail(string root)
+        {
+            BinanceFundingStore store = new BinanceFundingStore(root);
+            Directory.CreateDirectory(store.DirectoryPath);
+            string securityName = "AVGS_" + Guid.NewGuid().ToString("N");
+            BinanceFundingFile file = new BinanceFundingFile();
+            file.SecurityName = securityName;
+            file.Events.Add(new BinanceFundingEvent { EventTimeUtc = new DateTimeOffset(2026, 11, 16, 8, 0, 0, TimeSpan.Zero), FundingRate = 0.001m, MarkPrice = 100m, RateType = "Regular" });
+            file.Events.Add(new BinanceFundingEvent { EventTimeUtc = new DateTimeOffset(2026, 11, 17, 8, 0, 0, TimeSpan.Zero), FundingRate = 0.003m, MarkPrice = 100m, RateType = "Regular" });
+            file.Events.Add(new BinanceFundingEvent { EventTimeUtc = new DateTimeOffset(2026, 11, 18, 8, 0, 0, TimeSpan.Zero), FundingRate = 0.010m, MarkPrice = 100m, RateType = "Special" });
+            file.Events.Add(new BinanceFundingEvent { EventTimeUtc = new DateTimeOffset(2026, 11, 19, 8, 0, 0, TimeSpan.Zero), FundingRate = 0.020m, MarkPrice = 100m, RateType = "Special" });
+
+            try
+            {
+                store.Save(file);
+                WikiFundingAverage average = WikiMaster.GetFundingAverageRate(securityName, "Binance", 2, 2);
+                Check("A8 хвост Special расширяет окно до валидных ставок",
+                    average != null && average.has_value && average.count == 2
+                    && average.average_rate == 0.002m
+                    && average.last_event_time_utc.Contains("2026-11-17"),
+                    average == null ? "null" : "has_value=" + average.has_value + ", rate=" + average.average_rate);
+            }
+            finally
+            {
+                store.ClearCache();
+                try { File.Delete(store.GetFilePath(securityName)); } catch { }
             }
         }
     }
