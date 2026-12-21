@@ -615,11 +615,11 @@ namespace OsEngine.Market
                         {
                             _portfolios.RemoveAll(portfolio => portfolio != null
                                 && portfolio.ServerUniqueName != null
-                                && portfolio.ServerUniqueName.Contains(eventServerName)
+                                && portfolio.ServerUniqueName == eventServerName
                                 && !portfolios.Exists(incoming => incoming != null
                                     && incoming.ServerUniqueName != null
                                     && incoming.Number == portfolio.Number
-                                    && portfolio.ServerUniqueName.Contains(incoming.ServerUniqueName)));
+                                    && portfolio.ServerUniqueName == incoming.ServerUniqueName));
                         }
                     }
                 }
