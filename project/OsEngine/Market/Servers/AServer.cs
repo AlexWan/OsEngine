@@ -2606,6 +2606,68 @@ namespace OsEngine.Market.Servers
                     }
                 }
 
+                // Removal mirrors composition only for servers whose events are declared authoritative full snapshots.
+                if (ServerPermission != null && ServerPermission.PortfolioEventIsFullSnapshot)
+                {
+                    for (int i = 0; i < portf.Count; i++)
+                    {
+                        if (portf[i] == null)
+                        {
+                            continue;
+                        }
+
+                        List<PositionOnBoard> payloadPositions = portf[i].GetPositionOnBoard();
+
+                        if (payloadPositions == null)
+                        {
+                            continue;
+                        }
+
+                        Portfolio curPortfolio = _portfolios.Find(p => p != null && p.Number == portf[i].Number);
+
+                        if (curPortfolio == null || curPortfolio.PositionOnBoard == null)
+                        {
+                            continue;
+                        }
+
+                        HashSet<string> payloadSecurityNameCodes = new HashSet<string>();
+
+                        for (int i2 = 0; i2 < payloadPositions.Count; i2++)
+                        {
+                            if (payloadPositions[i2] != null && !string.IsNullOrEmpty(payloadPositions[i2].SecurityNameCode))
+                            {
+                                payloadSecurityNameCodes.Add(payloadPositions[i2].SecurityNameCode);
+                            }
+                        }
+
+                        for (int i2 = curPortfolio.PositionOnBoard.Count - 1; i2 >= 0; i2--)
+                        {
+                            PositionOnBoard hostPosition = curPortfolio.PositionOnBoard[i2];
+
+                            if (hostPosition == null || !payloadSecurityNameCodes.Contains(hostPosition.SecurityNameCode))
+                            {
+                                curPortfolio.PositionOnBoard.RemoveAt(i2);
+                            }
+                        }
+                    }
+
+                    // An empty payload keeps the host composition: the full-empty case is covered by Clear on disconnect.
+                    if (portf.Count > 0)
+                    {
+                        HashSet<string> payloadNumbers = new HashSet<string>();
+
+                        for (int i = 0; i < portf.Count; i++)
+                        {
+                            if (portf[i] != null)
+                            {
+                                payloadNumbers.Add(portf[i].Number);
+                            }
+                        }
+
+                        _portfolios.RemoveAll(p => p == null || !payloadNumbers.Contains(p.Number));
+                    }
+                }
+
                 _portfolioToSend.Enqueue(_portfolios);
             }
             catch (Exception error)

@@ -120,6 +120,10 @@ namespace OsEngine.Market.Servers
 
         OrderLifeTimePermission OrdersLifeTimeRealization { get; }
 
+        // Opt-in: each PortfolioEvent is an authoritative full snapshot allowing host-side removal.
+        // Null positions payload means unknown; an empty positions list means no positions.
+        bool PortfolioEventIsFullSnapshot { get { return false; } }
+
         #endregion
     }
 

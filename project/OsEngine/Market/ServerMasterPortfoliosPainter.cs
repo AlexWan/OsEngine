@@ -577,6 +577,51 @@ namespace OsEngine.Market
 
                         _portfolios.Add(portfolios[i]);
                     }
+
+                    // Removal mirrors composition only for servers whose events are declared authoritative full snapshots.
+                    string eventServerName = null;
+
+                    for (int i = 0; i < portfolios.Count; i++)
+                    {
+                        if (portfolios[i] != null && portfolios[i].ServerUniqueName != null)
+                        {
+                            eventServerName = portfolios[i].ServerUniqueName;
+                            break;
+                        }
+                    }
+
+                    if (eventServerName != null)
+                    {
+                        List<IServer> eventServers = ServerMaster.GetServers();
+                        IServer eventServer = null;
+
+                        if (eventServers != null)
+                        {
+                            for (int i = 0; i < eventServers.Count; i++)
+                            {
+                                if (eventServers[i] != null && eventServers[i].ServerNameAndPrefix == eventServerName)
+                                {
+                                    eventServer = eventServers[i];
+                                    break;
+                                }
+                            }
+                        }
+
+                        IServerPermission eventServerPermission = eventServer == null
+                            ? null
+                            : ServerMaster.GetServerPermission(eventServer.ServerType);
+
+                        if (eventServerPermission != null && eventServerPermission.PortfolioEventIsFullSnapshot)
+                        {
+                            _portfolios.RemoveAll(portfolio => portfolio != null
+                                && portfolio.ServerUniqueName != null
+                                && portfolio.ServerUniqueName.Contains(eventServerName)
+                                && !portfolios.Exists(incoming => incoming != null
+                                    && incoming.ServerUniqueName != null
+                                    && incoming.Number == portfolio.Number
+                                    && portfolio.ServerUniqueName.Contains(incoming.ServerUniqueName)));
+                        }
+                    }
                 }
             }
             catch (Exception error)
