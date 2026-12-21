@@ -428,7 +428,10 @@ namespace OsEngine.Market.Servers.GateIo.GateIoFutures
 
         #region 4 Portfolios
 
-        public List<Portfolio> Portfolios;
+        private List<Portfolio> _portfolios;
+
+        // Public Portfolios returns a snapshot so outside readers cannot mutate the live store.
+        public List<Portfolio> Portfolios => AServer.ClonePortfolios(_portfolios);
 
         private RateGate _rateGatePortfolio = new RateGate(2, TimeSpan.FromMilliseconds(250));
 
@@ -468,9 +471,9 @@ namespace OsEngine.Market.Servers.GateIo.GateIoFutures
             {
                 IRestResponse result = SendGetQuery(Method.GET, _host + _path + "/" + _wallet, "/accounts", _path + "/" + _wallet + "/accounts", true, "");
 
-                if (Portfolios == null)
+                if (_portfolios == null)
                 {
-                    Portfolios = new List<Portfolio>();
+                    _portfolios = new List<Portfolio>();
 
                     Portfolio portfolioInitial = new Portfolio();
                     portfolioInitial.Number = "GateIoFutures";
@@ -478,9 +481,9 @@ namespace OsEngine.Market.Servers.GateIo.GateIoFutures
                     portfolioInitial.ValueCurrent = 1;
                     portfolioInitial.ValueBlocked = 1;
 
-                    Portfolios.Add(portfolioInitial);
+                    _portfolios.Add(portfolioInitial);
 
-                    PortfolioEvent?.Invoke(Portfolios);
+                    PortfolioEvent?.Invoke(_portfolios);
                 }
 
                 if (result.StatusCode == HttpStatusCode.OK)
@@ -489,7 +492,7 @@ namespace OsEngine.Market.Servers.GateIo.GateIoFutures
 
                     GfAccount accountInfo = JsonConvert.DeserializeObject<GfAccount>(result.Content);
 
-                    Portfolio portfolio = Portfolios[0];
+                    Portfolio portfolio = _portfolios[0];
 
                     decimal totalUsdt = Math.Round(accountInfo.total.ToDecimal(), 3);
                     decimal pnl = Math.Round(accountInfo.unrealised_pnl.ToDecimal(), 3);
@@ -549,7 +552,7 @@ namespace OsEngine.Market.Servers.GateIo.GateIoFutures
                         portfolio.SetNewPosition(position);
                     }
 
-                    PortfolioEvent?.Invoke(Portfolios);
+                    PortfolioEvent?.Invoke(_portfolios);
                 }
                 else
                 {

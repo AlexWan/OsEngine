@@ -429,11 +429,14 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
 
         #region 4 Portfolios
 
-        public List<Portfolio> Portfolios;
+        private List<Portfolio> _portfolios;
+
+        // Public Portfolios returns a snapshot so outside readers cannot mutate the live store.
+        public List<Portfolio> Portfolios => AServer.ClonePortfolios(_portfolios);
 
         public void GetPortfolios()
         {
-            if (Portfolios == null)
+            if (_portfolios == null)
             {
                 GetNewPortfolio();
             }
@@ -456,7 +459,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
                 {
                     Thread.Sleep(20000);
 
-                    if (Portfolios == null)
+                    if (_portfolios == null)
                     {
                         GetNewPortfolio();
                     }
@@ -473,7 +476,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
 
         private void GetNewPortfolio()
         {
-            Portfolios = new List<Portfolio>();
+            _portfolios = new List<Portfolio>();
 
             Portfolio portfolioInitial = new Portfolio();
             portfolioInitial.Number = "BingXFutures";
@@ -481,9 +484,9 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
             portfolioInitial.ValueCurrent = 1;
             portfolioInitial.ValueBlocked = 0;
 
-            Portfolios.Add(portfolioInitial);
+            _portfolios.Add(portfolioInitial);
 
-            PortfolioEvent?.Invoke(Portfolios);
+            PortfolioEvent?.Invoke(_portfolios);
         }
 
         private RateGate _positionsRateGate = new RateGate(1, TimeSpan.FromMilliseconds(250));
@@ -528,7 +531,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
 
                     if (response.code == "0")
                     {
-                        Portfolio portfolio = Portfolios[0];
+                        Portfolio portfolio = _portfolios[0];
 
                         List<PositionData> positionData = response.data;
 
@@ -580,7 +583,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
                             }
                         }
 
-                        PortfolioEvent?.Invoke(Portfolios);
+                        PortfolioEvent?.Invoke(_portfolios);
                     }
                     else
                     {
@@ -648,7 +651,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
 
                     if (response.code == "0")
                     {
-                        Portfolio portfolio = Portfolios[0];
+                        Portfolio portfolio = _portfolios[0];
 
                         BalanceInfoBingXFutures asset = response.data.balance;
 
@@ -682,7 +685,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
                             portfolio.ValueCurrent = 1;
                         }
 
-                        PortfolioEvent?.Invoke(Portfolios);
+                        PortfolioEvent?.Invoke(_portfolios);
                     }
                     else
                     {
@@ -2124,7 +2127,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
             {
                 AccountUpdateEvent accountUpdate = JsonConvert.DeserializeObject<AccountUpdateEvent>(message);
 
-                Portfolio portfolio = Portfolios[0];
+                Portfolio portfolio = _portfolios[0];
 
                 for (int i = 0; i < accountUpdate.a.B.Count; i++)
                 {
@@ -2136,7 +2139,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
 
                     portfolio.SetNewPosition(pos);
 
-                    PortfolioEvent?.Invoke(Portfolios);
+                    PortfolioEvent?.Invoke(_portfolios);
                 }
             }
             catch (Exception exception)
@@ -2151,7 +2154,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
             {
                 AccountUpdateEvent accountUpdate = JsonConvert.DeserializeObject<AccountUpdateEvent>(message);
 
-                Portfolio portfolio = Portfolios[0];
+                Portfolio portfolio = _portfolios[0];
 
                 PositionOnBoard position = new PositionOnBoard();
 
@@ -2196,7 +2199,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
 
                     position.UnrealizedPnl = accountUpdate.a.P[i].up.ToDecimal();
 
-                    PortfolioEvent?.Invoke(Portfolios);
+                    PortfolioEvent?.Invoke(_portfolios);
                 }
             }
             catch (Exception exception)

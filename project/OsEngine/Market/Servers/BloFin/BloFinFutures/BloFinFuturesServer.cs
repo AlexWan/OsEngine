@@ -428,7 +428,10 @@ namespace OsEngine.Market.Servers.BloFin
 
         #region 4 Portfolios
 
-        public List<Portfolio> Portfolios;
+        private List<Portfolio> _portfolios;
+
+        // Public Portfolios returns a snapshot so outside readers cannot mutate the live store.
+        public List<Portfolio> Portfolios => AServer.ClonePortfolios(_portfolios);
 
         private bool _portfolioIsStarted = true;
 
@@ -1762,12 +1765,12 @@ namespace OsEngine.Market.Servers.BloFin
 
                 if (positionsResponse == null
                     || positionsResponse.data == null
-                    || Portfolios == null)
+                    || _portfolios == null)
                 {
                     return;
                 }
 
-                Portfolio portfolio = Portfolios[0];
+                Portfolio portfolio = _portfolios[0];
 
                 if (portfolio == null)
                 {
@@ -1846,7 +1849,7 @@ namespace OsEngine.Market.Servers.BloFin
                     }
                 }
 
-                PortfolioEvent?.Invoke(Portfolios);
+                PortfolioEvent?.Invoke(_portfolios);
             }
             catch (Exception ex)
             {
@@ -1866,9 +1869,9 @@ namespace OsEngine.Market.Servers.BloFin
                     return;
                 }
 
-                if (Portfolios == null)
+                if (_portfolios == null)
                 {
-                    Portfolios = new List<Portfolio>();
+                    _portfolios = new List<Portfolio>();
 
                     Portfolio portfolioInitial = new Portfolio();
                     portfolioInitial.Number = "BloFinFutures";
@@ -1876,12 +1879,12 @@ namespace OsEngine.Market.Servers.BloFin
                     portfolioInitial.ValueCurrent = 1;
                     portfolioInitial.ValueBlocked = 0;
 
-                    Portfolios.Add(portfolioInitial);
+                    _portfolios.Add(portfolioInitial);
 
-                    PortfolioEvent?.Invoke(Portfolios);
+                    PortfolioEvent?.Invoke(_portfolios);
                 }
 
-                Portfolio portfolio = Portfolios[0];
+                Portfolio portfolio = _portfolios[0];
 
                 if (_portfolioIsStarted)
                 {
@@ -1917,7 +1920,7 @@ namespace OsEngine.Market.Servers.BloFin
                     portfolio.SetNewPosition(portf);
                 }
 
-                PortfolioEvent?.Invoke(Portfolios);
+                PortfolioEvent?.Invoke(_portfolios);
             }
             catch (Exception ex)
             {

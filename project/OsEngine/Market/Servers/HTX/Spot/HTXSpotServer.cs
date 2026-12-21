@@ -323,13 +323,16 @@ namespace OsEngine.Market.Servers.HTX.Spot
 
         private RateGate _rateGatePortfolio = new RateGate(1, TimeSpan.FromMilliseconds(50));
 
-        public List<Portfolio> Portfolios;
+        private List<Portfolio> _portfolios;
+
+        // Public Portfolios returns a snapshot so outside readers cannot mutate the live store.
+        public List<Portfolio> Portfolios => AServer.ClonePortfolios(_portfolios);
 
         private bool _portfolioIsStarted = false;
 
         public void GetPortfolios()
         {
-            if (Portfolios == null)
+            if (_portfolios == null)
             {
                 GetNewPortfolio();
             }
@@ -377,9 +380,9 @@ namespace OsEngine.Market.Servers.HTX.Spot
 
         private void GetNewPortfolio()
         {
-            if (Portfolios == null)
+            if (_portfolios == null)
             {
-                Portfolios = new List<Portfolio>();
+                _portfolios = new List<Portfolio>();
             }
 
             _rateGatePortfolio.WaitToProceed();
@@ -404,10 +407,10 @@ namespace OsEngine.Market.Servers.HTX.Spot
                             portfolio.ValueCurrent = 1;
                             portfolio.ValueBlocked = 0;
 
-                            Portfolios.Add(portfolio);
+                            _portfolios.Add(portfolio);
                         }
 
-                        PortfolioEvent?.Invoke(Portfolios);
+                        PortfolioEvent?.Invoke(_portfolios);
                     }
                     else
                     {
@@ -433,7 +436,7 @@ namespace OsEngine.Market.Servers.HTX.Spot
 
         private void CreatePositions(bool IsUpdateValueBegin)
         {
-            if (Portfolios == null)
+            if (_portfolios == null)
             {
                 return;
             }
@@ -442,9 +445,9 @@ namespace OsEngine.Market.Servers.HTX.Spot
 
             try
             {
-                for (int i = 0; i < Portfolios.Count; i++)
+                for (int i = 0; i < _portfolios.Count; i++)
                 {
-                    Portfolio portfolio = Portfolios[i];
+                    Portfolio portfolio = _portfolios[i];
 
                     string type = portfolio.Number.Split('_')[1];
                     string id = portfolio.Number.Split('_')[2]; ;
@@ -520,7 +523,7 @@ namespace OsEngine.Market.Servers.HTX.Spot
                     }
                 }
 
-                PortfolioEvent?.Invoke(Portfolios);
+                PortfolioEvent?.Invoke(_portfolios);
             }
             catch (Exception exception)
             {
@@ -532,7 +535,7 @@ namespace OsEngine.Market.Servers.HTX.Spot
 
         private void GetUSDTMasterPortfolio(bool IsUpdateValueBegin)
         {
-            if (Portfolios == null)
+            if (_portfolios == null)
             {
                 return;
             }
@@ -549,9 +552,9 @@ namespace OsEngine.Market.Servers.HTX.Spot
 
                     if (response.code == "200")
                     {
-                        for (int i = 0; i < Portfolios.Count; i++)
+                        for (int i = 0; i < _portfolios.Count; i++)
                         {
-                            Portfolio portfolio = Portfolios[i];
+                            Portfolio portfolio = _portfolios[i];
 
                             string type = portfolio.Number.Split('_')[1];
 

@@ -510,13 +510,16 @@ namespace OsEngine.Market.Servers.HTX.Swap
 
         private RateGate _rateGatePortfolio = new RateGate(1, TimeSpan.FromMilliseconds(200));
 
-        public List<Portfolio> Portfolios;
+        private List<Portfolio> _portfolios;
+
+        // Public Portfolios returns a snapshot so outside readers cannot mutate the live store.
+        public List<Portfolio> Portfolios => AServer.ClonePortfolios(_portfolios);
 
         private bool _portfolioIsStarted = false;
 
         public void GetPortfolios()
         {
-            if (Portfolios == null)
+            if (_portfolios == null)
             {
                 GetNewPortfolio();
             }
@@ -577,7 +580,7 @@ namespace OsEngine.Market.Servers.HTX.Swap
 
         private void GetNewPortfolio()
         {
-            Portfolios = new List<Portfolio>();
+            _portfolios = new List<Portfolio>();
 
             Portfolio portfolioInitial = new Portfolio();
             portfolioInitial.Number = "HTXSwapPortfolio";
@@ -585,9 +588,9 @@ namespace OsEngine.Market.Servers.HTX.Swap
             portfolioInitial.ValueCurrent = 1;
             portfolioInitial.ValueBlocked = 0;
 
-            Portfolios.Add(portfolioInitial);
+            _portfolios.Add(portfolioInitial);
 
-            PortfolioEvent?.Invoke(Portfolios);
+            PortfolioEvent?.Invoke(_portfolios);
         }
 
         private void GetAccountInfo()
@@ -680,12 +683,12 @@ namespace OsEngine.Market.Servers.HTX.Swap
 
         private void UpdatePorfolioCoin(List<PortfoliosCoin> item, bool IsUpdateValueBegin)
         {
-            if (Portfolios == null)
+            if (_portfolios == null)
             {
                 return;
             }
 
-            Portfolio portfolio = Portfolios[0];
+            Portfolio portfolio = _portfolios[0];
 
             for (int i = 0; i < item.Count; i++)
             {
@@ -708,7 +711,7 @@ namespace OsEngine.Market.Servers.HTX.Swap
                 portfolio.SetNewPosition(pos);
             }
 
-            PortfolioEvent?.Invoke(Portfolios);
+            PortfolioEvent?.Invoke(_portfolios);
         }
 
         private void CreateQueryPortfolioUsdt(bool IsUpdateValueBegin)
@@ -759,12 +762,12 @@ namespace OsEngine.Market.Servers.HTX.Swap
 
         private void UpdatePorfolioUsdt(List<PortfoliosUsdt> itemPortfolio, bool IsUpdateValueBegin)
         {
-            if (Portfolios == null)
+            if (_portfolios == null)
             {
                 return;
             }
 
-            Portfolio portfolio = Portfolios[0];
+            Portfolio portfolio = _portfolios[0];
 
             decimal positionInUSDT = 0;
             decimal sizeUSDT = 0;
@@ -816,7 +819,7 @@ namespace OsEngine.Market.Servers.HTX.Swap
                 portfolio.ValueCurrent = 1;
             }
 
-            PortfolioEvent?.Invoke(Portfolios);
+            PortfolioEvent?.Invoke(_portfolios);
         }
 
         private decimal GetPriceSecurity(string security)
@@ -2630,7 +2633,7 @@ namespace OsEngine.Market.Servers.HTX.Swap
 
         private void UpdatePortfolioFromSubscribe(string message)
         {
-            if (Portfolios == null)
+            if (_portfolios == null)
             {
                 return;
             }
@@ -2651,7 +2654,7 @@ namespace OsEngine.Market.Servers.HTX.Swap
                     return;
                 }
 
-                Portfolio portfolio = Portfolios[0];
+                Portfolio portfolio = _portfolios[0];
 
                 if (item.Count != 0)
                 {
@@ -2707,7 +2710,7 @@ namespace OsEngine.Market.Servers.HTX.Swap
                     }
                 }
 
-                PortfolioEvent?.Invoke(Portfolios);
+                PortfolioEvent?.Invoke(_portfolios);
             }
             catch (Exception ex)
             {
@@ -2733,12 +2736,12 @@ namespace OsEngine.Market.Servers.HTX.Swap
                     return;
                 }
 
-                if (Portfolios == null)
+                if (_portfolios == null)
                 {
                     return;
                 }
 
-                Portfolio portfolio = Portfolios[0];
+                Portfolio portfolio = _portfolios[0];
 
                 Dictionary<string, bool> positionInASecurity = new Dictionary<string, bool>();
 
@@ -2833,7 +2836,7 @@ namespace OsEngine.Market.Servers.HTX.Swap
                 //    }
                 //}
 
-                PortfolioEvent?.Invoke(Portfolios);
+                PortfolioEvent?.Invoke(_portfolios);
             }
             catch (Exception ex)
             {

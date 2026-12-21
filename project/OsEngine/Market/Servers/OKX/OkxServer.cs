@@ -903,7 +903,10 @@ namespace OsEngine.Market.Servers.OKX
 
         #region 4 Portfolios
 
-        public List<Portfolio> Portfolios;
+        private List<Portfolio> _portfolios;
+
+        // Public Portfolios returns a snapshot so outside readers cannot mutate the live store.
+        public List<Portfolio> Portfolios => AServer.ClonePortfolios(_portfolios);
 
         private bool _portfolioIsStarted = true;
 
@@ -3170,12 +3173,12 @@ namespace OsEngine.Market.Servers.OKX
             {
                 ResponseWsMessageAction<List<ResponseMessagePositions>> positions = JsonConvert.DeserializeAnonymousType(message, new ResponseWsMessageAction<List<ResponseMessagePositions>>());
 
-                if (positions.data == null || Portfolios == null)
+                if (positions.data == null || _portfolios == null)
                 {
                     return;
                 }
 
-                Portfolio portfolio = Portfolios[0];
+                Portfolio portfolio = _portfolios[0];
 
                 if (portfolio == null)
                 {
@@ -3236,7 +3239,7 @@ namespace OsEngine.Market.Servers.OKX
                     SendLogMessage("OKX ERROR. NO POSITIONS IN REQUEST.", LogMessageType.Error);
                 }
 
-                PortfolioEvent?.Invoke(Portfolios);
+                PortfolioEvent?.Invoke(_portfolios);
             }
             catch (Exception ex)
             {
@@ -3259,9 +3262,9 @@ namespace OsEngine.Market.Servers.OKX
             {
                 ResponseWsMessageAction<List<ResponseWsAccount>> assets = JsonConvert.DeserializeAnonymousType(message, new ResponseWsMessageAction<List<ResponseWsAccount>>());
 
-                if (Portfolios == null)
+                if (_portfolios == null)
                 {
-                    Portfolios = new List<Portfolio>();
+                    _portfolios = new List<Portfolio>();
 
                     Portfolio portfolioInitial = new Portfolio();
                     portfolioInitial.Number = "OKX";
@@ -3269,9 +3272,9 @@ namespace OsEngine.Market.Servers.OKX
                     portfolioInitial.ValueCurrent = 1;
                     portfolioInitial.ValueBlocked = 0;
 
-                    Portfolios.Add(portfolioInitial);
+                    _portfolios.Add(portfolioInitial);
 
-                    PortfolioEvent?.Invoke(Portfolios);
+                    PortfolioEvent?.Invoke(_portfolios);
                 }
 
                 if (assets.data == null ||
@@ -3280,7 +3283,7 @@ namespace OsEngine.Market.Servers.OKX
                     return;
                 }
 
-                Portfolio portfolio = Portfolios[0];
+                Portfolio portfolio = _portfolios[0];
                 portfolio.Number = "OKX";
 
                 if (_portfolioIsStarted)
@@ -3312,7 +3315,7 @@ namespace OsEngine.Market.Servers.OKX
                     portfolio.SetNewPosition(pos);
                 }
 
-                PortfolioEvent?.Invoke(Portfolios);
+                PortfolioEvent?.Invoke(_portfolios);
             }
             catch (Exception ex)
             {

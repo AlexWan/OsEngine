@@ -431,7 +431,10 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinFutures
 
         #region 4 Portfolios
 
-        public List<Portfolio> Portfolios;
+        private List<Portfolio> _portfolios;
+
+        // Public Portfolios returns a snapshot so outside readers cannot mutate the live store.
+        public List<Portfolio> Portfolios => AServer.ClonePortfolios(_portfolios);
 
         private void ThreadGetPortfolios()
         {
@@ -468,9 +471,9 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinFutures
 
         public void GetPortfolios()
         {
-            if (Portfolios == null)
+            if (_portfolios == null)
             {
-                Portfolios = new List<Portfolio>();
+                _portfolios = new List<Portfolio>();
 
                 Portfolio portfolioInitial = new Portfolio();
                 portfolioInitial.Number = "KuCoinFutures";
@@ -478,9 +481,9 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinFutures
                 portfolioInitial.ValueCurrent = 1;
                 portfolioInitial.ValueBlocked = 0;
 
-                Portfolios.Add(portfolioInitial);
+                _portfolios.Add(portfolioInitial);
 
-                PortfolioEvent?.Invoke(Portfolios);
+                PortfolioEvent?.Invoke(_portfolios);
             }
 
             for (int i = 0; i < _listCurrency.Count; i++)
@@ -507,7 +510,7 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinFutures
 
                     if (asset.code == "200000")
                     {
-                        Portfolio portfolio = Portfolios[0];
+                        Portfolio portfolio = _portfolios[0];
 
                         ResponseAsset item = asset.data;
 
@@ -525,7 +528,7 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinFutures
 
                         portfolio.SetNewPosition(pos);
 
-                        PortfolioEvent?.Invoke(Portfolios);
+                        PortfolioEvent?.Invoke(_portfolios);
                     }
                     else
                     {
@@ -555,7 +558,7 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinFutures
 
                     if (assets.code == "200000")
                     {
-                        Portfolio portfolio = Portfolios[0];
+                        Portfolio portfolio = _portfolios[0];
 
                         for (int i = 0; i < assets.data.Count; i++)
                         {
@@ -588,7 +591,7 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinFutures
                             portfolio.SetNewPosition(pos);
                         }
 
-                        PortfolioEvent?.Invoke(Portfolios);
+                        PortfolioEvent?.Invoke(_portfolios);
                     }
                     else
                     {
@@ -608,9 +611,9 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinFutures
 
         private void GetUSDTMasterPortfolio(bool IsUpdateValueBegin)
         {
-            Portfolio portfolio = Portfolios[0];
+            Portfolio portfolio = _portfolios[0];
 
-            List<PositionOnBoard> positionOnBoard = Portfolios[0].GetPositionOnBoard();
+            List<PositionOnBoard> positionOnBoard = _portfolios[0].GetPositionOnBoard();
 
             if (positionOnBoard == null)
             {
@@ -2078,7 +2081,7 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinFutures
             {
                 ResponseWebSocketMessageAction<ResponseWebSocketPortfolio> Portfolio = JsonConvert.DeserializeAnonymousType(message, new ResponseWebSocketMessageAction<ResponseWebSocketPortfolio>());
 
-                Portfolio portfolio = Portfolios[0];
+                Portfolio portfolio = _portfolios[0];
 
                 PositionOnBoard pos = new PositionOnBoard();
 
@@ -2088,7 +2091,7 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinFutures
 
                 portfolio.SetNewPosition(pos);
 
-                PortfolioEvent?.Invoke(Portfolios);
+                PortfolioEvent?.Invoke(_portfolios);
             }
             catch (Exception ex)
             {
@@ -2102,7 +2105,7 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinFutures
             {
                 ResponseWebSocketMessageAction<ResponseWebSocketPosition> posResponse = JsonConvert.DeserializeAnonymousType(message, new ResponseWebSocketMessageAction<ResponseWebSocketPosition>());
 
-                Portfolio portfolio = Portfolios[0];
+                Portfolio portfolio = _portfolios[0];
 
                 ResponseWebSocketPosition data = posResponse.data;
 
@@ -2126,7 +2129,7 @@ namespace OsEngine.Market.Servers.KuCoin.KuCoinFutures
                 pos.ValueCurrent = data.currentQty.ToDecimal() * GetVolume(data.symbol);
                 portfolio.SetNewPosition(pos);
 
-                PortfolioEvent?.Invoke(Portfolios);
+                PortfolioEvent?.Invoke(_portfolios);
             }
             catch (Exception ex)
             {
