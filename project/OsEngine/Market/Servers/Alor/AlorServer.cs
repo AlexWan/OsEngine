@@ -3426,7 +3426,11 @@ namespace OsEngine.Market.Servers.Alor
 
         private DateTime ConvertToDateTimeFromTimeAlorData(string alorTime)
         {
-            //"time": "2018-08-07T08:40:03.445Z",
+            // Wire timestamps are UTC per OpenAPI; the output is naive Moscow time by connector convention.
+            if (string.IsNullOrEmpty(alorTime))
+            {
+                return DateTime.MinValue;
+            }
 
             string date = alorTime.Split('T')[0];
 
@@ -3437,34 +3441,58 @@ namespace OsEngine.Market.Servers.Alor
             string time = alorTime.Split('T')[1];
 
             int hour = Convert.ToInt32(time.Substring(0, 2));
-
-            if (alorTime.EndsWith("+00:00"))
-            {
-                hour += 3;
-            }
-
-            if (alorTime.EndsWith("+01:00"))
-            {
-                hour += 2;
-            }
-
-            if (alorTime.EndsWith("+02:00"))
-            {
-                hour += 1;
-            }
-
-            if (hour >= 24)
-            {
-                hour = 23;
-            }
-
             int minute = Convert.ToInt32(time.Substring(3, 2));
             int second = Convert.ToInt32(time.Substring(6, 2));
-            int ms = Convert.ToInt32(time.Substring(10, 3));
 
-            DateTime dateTime = new DateTime(year, month, day, hour, minute, second, ms);
+            int ms = 0;
+            int msDigits = 0;
+            int scanned = 0;
+            // Fraction digits start at index 9: "HH:mm:ss." occupies indices 0 through 8.
+            int index = 8;
 
-            return dateTime;
+            if (index < time.Length && time[index] == '.')
+            {
+                index++;
+
+                while (index < time.Length && scanned < 7 && char.IsDigit(time[index]))
+                {
+                    if (msDigits < 3)
+                    {
+                        ms = ms * 10 + (time[index] - '0');
+                        msDigits++;
+                    }
+
+                    scanned++;
+                    index++;
+                }
+
+                while (msDigits < 3)
+                {
+                    ms *= 10;
+                    msDigits++;
+                }
+            }
+
+            int shift = 0;
+
+            if (alorTime.EndsWith("Z", StringComparison.Ordinal))
+            {
+                shift = 3;
+            }
+            else if (alorTime.EndsWith("+00:00"))
+            {
+                shift = 3;
+            }
+            else if (alorTime.EndsWith("+01:00"))
+            {
+                shift = 2;
+            }
+            else if (alorTime.EndsWith("+02:00"))
+            {
+                shift = 1;
+            }
+
+            return new DateTime(year, month, day, hour, minute, second, ms).AddHours(shift);
         }
 
         public void SetLeverage(Security security, decimal leverage) { }
