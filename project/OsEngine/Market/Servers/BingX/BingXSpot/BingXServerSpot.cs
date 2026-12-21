@@ -470,6 +470,12 @@ namespace OsEngine.Market.Servers.BinGxSpot
 
         public List<Candle> GetLastCandleHistory(Security security, TimeFrameBuilder timeFrameBuilder, int candleCount)
         {
+            int tfTotalMinutes = (int)timeFrameBuilder.TimeFrameTimeSpan.TotalMinutes;
+            if (!CheckTf(tfTotalMinutes))
+            {
+                SendLogMessage($"GetLastCandleHistory rejected. Interval {timeFrameBuilder.TimeFrameTimeSpan.TotalMinutes} min is not supported by BingX Spot kline", LogMessageType.Error);
+                return null;
+            }
             string tf = GetInterval(timeFrameBuilder.TimeFrameTimeSpan);
             int max = GetMaxKlineLimit(tf);
             if (candleCount > max)
