@@ -662,6 +662,7 @@ namespace OsEngine.MCP.Modules
 
         private object DownloadStart(JsonElement parameters)
         {
+            ValidateDownloadStartPayload(parameters);
             string exchangeStr = GetStringParameter(parameters, "exchange");
 
             if (string.IsNullOrWhiteSpace(exchangeStr))
@@ -679,13 +680,18 @@ namespace OsEngine.MCP.Modules
             string modeStr = GetStringParameter(parameters, "mode");
             FundingUpdateMode mode = FundingUpdateMode.Incremental;
 
-            if (modeStr == "Full")
+            if (string.Equals(modeStr, "Full", StringComparison.OrdinalIgnoreCase))
             {
                 mode = FundingUpdateMode.Full;
             }
-            else if (modeStr == "Range")
+            else if (string.Equals(modeStr, "Range", StringComparison.OrdinalIgnoreCase))
             {
                 mode = FundingUpdateMode.Range;
+            }
+            else if (string.Equals(modeStr, "Incremental", StringComparison.OrdinalIgnoreCase) == false
+                && string.IsNullOrWhiteSpace(modeStr) == false)
+            {
+                throw new ArgumentException($"Unknown mode '{modeStr}'. Expected: Incremental, Range, Full");
             }
 
             DateTime? from = ParseDateTimeParameter(parameters, "date_from");
@@ -694,6 +700,11 @@ namespace OsEngine.MCP.Modules
             if (mode == FundingUpdateMode.Range && (from == null || to == null))
             {
                 throw new ArgumentException("date_from and date_to are required for Range mode");
+            }
+
+            if (from.HasValue && to.HasValue && from.Value > to.Value)
+            {
+                throw new ArgumentException("date_from must be less than or equal to date_to");
             }
 
             List<string> securities = GetStringArrayParameter(parameters, "securities");
@@ -866,6 +877,51 @@ namespace OsEngine.MCP.Modules
         #endregion
 
         #region Helpers
+
+        private static void ValidateDownloadStartPayload(JsonElement parameters)
+        {
+            if (parameters.ValueKind != JsonValueKind.Object)
+            {
+                throw new ArgumentException("Parameters must be an object");
+            }
+
+            ValidateDownloadStringProperty(parameters, "exchange");
+            ValidateDownloadStringProperty(parameters, "mode");
+            ValidateDownloadStringProperty(parameters, "date_from");
+            ValidateDownloadStringProperty(parameters, "date_to");
+
+            if (parameters.TryGetProperty("all", out JsonElement allElement)
+                && allElement.ValueKind != JsonValueKind.True
+                && allElement.ValueKind != JsonValueKind.False)
+            {
+                throw new ArgumentException("Parameter 'all' must be a boolean");
+            }
+
+            if (parameters.TryGetProperty("securities", out JsonElement securitiesElement))
+            {
+                if (securitiesElement.ValueKind != JsonValueKind.Array)
+                {
+                    throw new ArgumentException("Parameter 'securities' must be an array of strings");
+                }
+
+                foreach (JsonElement item in securitiesElement.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.String)
+                    {
+                        throw new ArgumentException("Parameter 'securities' must be an array of strings");
+                    }
+                }
+            }
+        }
+
+        private static void ValidateDownloadStringProperty(JsonElement parameters, string name)
+        {
+            if (parameters.TryGetProperty(name, out JsonElement element)
+                && element.ValueKind != JsonValueKind.String)
+            {
+                throw new ArgumentException("Parameter '" + name + "' must be a string");
+            }
+        }
 
         private string ResolveRoot()
         {

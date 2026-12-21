@@ -13,6 +13,7 @@ using System.Windows.Forms;
 using OsEngine.Entity;
 using OsEngine.Logging;
 using OsEngine.Market.Connectors;
+using OsEngine.Market.FundingLayer;
 using OsEngine.Market.Servers.Optimizer;
 using OsEngine.Market.Servers.Tester;
 using OsEngine.MCP.Json;
@@ -97,6 +98,14 @@ namespace OsEngine.MCP.Modules
 
                     case "optimizer_dividends_set_config":
                         response.Result = SetDividendsConfig(request.Params);
+                        break;
+
+                    case "optimizer_funding_get_config":
+                        response.Result = GetFundingConfig();
+                        break;
+
+                    case "optimizer_funding_set_config":
+                        response.Result = SetFundingConfig(request.Params);
                         break;
 
                     case "optimizer_bot_get":
@@ -301,6 +310,31 @@ namespace OsEngine.MCP.Modules
                             dividends_is_on = new { type = "boolean" },
                             margin_regime = new { type = "string", description = "Off, Summ, Percent" },
                             taxes_is_on = new { type = "boolean" }
+                        },
+                        required = new string[0]
+                    }
+                },
+                new McpTool
+                {
+                    Name = "optimizer_funding_get_config",
+                    Description = "Get funding configuration of the optimizer (MOEX, Bybit, Binance: enable flags and time zones)",
+                    InputSchema = new { type = "object", properties = new { }, required = new string[0] }
+                },
+                new McpTool
+                {
+                    Name = "optimizer_funding_set_config",
+                    Description = "Set funding configuration of the optimizer. All fields are optional",
+                    InputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            moex_is_on = new { type = "boolean" },
+                            bybit_is_on = new { type = "boolean" },
+                            binance_is_on = new { type = "boolean" },
+                            moex_time_zone = new { type = "string" },
+                            bybit_time_zone = new { type = "string" },
+                            binance_time_zone = new { type = "string" }
                         },
                         required = new string[0]
                     }
@@ -925,6 +959,94 @@ namespace OsEngine.MCP.Modules
             }
 
             return GetDividendsConfig();
+        }
+
+        #endregion
+
+        #region Funding
+
+        private object GetFundingConfig()
+        {
+            OptimizerMaster master = GetMasterRequired();
+            OptimizerDataStorage storage = master.Storage;
+
+            return new
+            {
+                moex_is_on = storage.FundingMoexIsOn,
+                bybit_is_on = storage.FundingBybitIsOn,
+                binance_is_on = storage.FundingBinanceIsOn,
+                moex_time_zone = storage.FundingMoexTimeZoneId,
+                bybit_time_zone = storage.FundingBybitTimeZoneId,
+                binance_time_zone = storage.FundingBinanceTimeZoneId
+            };
+        }
+
+        private object SetFundingConfig(JsonElement parameters)
+        {
+            if (parameters.ValueKind != JsonValueKind.Object)
+            {
+                throw new ArgumentException("Parameters must be an object");
+            }
+
+            McpConfigPayloadValidator.Validate(parameters, "optimizer_funding_set_config", SendLog);
+
+            OptimizerMaster master = GetMasterRequired();
+            OptimizerDataStorage storage = master.Storage;
+            bool moexIsOn = storage.FundingMoexIsOn;
+            bool bybitIsOn = storage.FundingBybitIsOn;
+            bool binanceIsOn = storage.FundingBinanceIsOn;
+            string moexTimeZone = storage.FundingMoexTimeZoneId;
+            string bybitTimeZone = storage.FundingBybitTimeZoneId;
+            string binanceTimeZone = storage.FundingBinanceTimeZoneId;
+
+            if (parameters.TryGetProperty("moex_is_on", out JsonElement moexOn))
+            {
+                moexIsOn = moexOn.GetBoolean();
+            }
+
+            if (parameters.TryGetProperty("bybit_is_on", out JsonElement bybitOn))
+            {
+                bybitIsOn = bybitOn.GetBoolean();
+            }
+
+            if (parameters.TryGetProperty("binance_is_on", out JsonElement binanceOn))
+            {
+                binanceIsOn = binanceOn.GetBoolean();
+            }
+
+            if (parameters.TryGetProperty("moex_time_zone", out JsonElement moexTz))
+            {
+                moexTimeZone = ValidateFundingTimeZone(moexTz.GetString());
+            }
+
+            if (parameters.TryGetProperty("bybit_time_zone", out JsonElement bybitTz))
+            {
+                bybitTimeZone = ValidateFundingTimeZone(bybitTz.GetString());
+            }
+
+            if (parameters.TryGetProperty("binance_time_zone", out JsonElement binanceTz))
+            {
+                binanceTimeZone = ValidateFundingTimeZone(binanceTz.GetString());
+            }
+
+            storage.FundingMoexIsOn = moexIsOn;
+            storage.FundingBybitIsOn = bybitIsOn;
+            storage.FundingBinanceIsOn = binanceIsOn;
+            storage.FundingMoexTimeZoneId = moexTimeZone;
+            storage.FundingBybitTimeZoneId = bybitTimeZone;
+            storage.FundingBinanceTimeZoneId = binanceTimeZone;
+
+            return GetFundingConfig();
+        }
+
+        private static string ValidateFundingTimeZone(string timeZoneId)
+        {
+            if (timeZoneId == FundingTimeZoneHelper.MskTimeZoneId || timeZoneId == FundingTimeZoneHelper.UtcTimeZoneId)
+            {
+                return timeZoneId;
+            }
+
+            throw new ArgumentException($"Unknown time_zone '{timeZoneId}'. Expected: Russian Standard Time, UTC");
         }
 
         #endregion

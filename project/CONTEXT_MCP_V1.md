@@ -230,7 +230,7 @@ JSON-RPC endpoint принимает только методы MCP-проток�
 | `wiki_funding_get_database_status` | Статус локальной базы фандинга `Wiki/Funding` (общая на процесс). Параметры: `exchange` (MOEX/Bybit/Binance, по умолчанию все три), `refresh`. Возвращает папку, число бумаг, число пропущенных ставок и имена на биржу |
 | `wiki_funding_get_history` | Settled-события фандинга бумаги из локальной базы, без сети. Параметры: `security_name` (обязательный), `exchange` (обязательный), `date_from`, `date_to`, `limit` (default 500, max 5000), `refresh`. Пустая бумага → `count: 0`, не ошибка |
 | `wiki_funding_get_available_instruments` | Список линейных бессрочных фьючерсов биржи (публичный HTTP). Параметры: `exchange` (обязательный), `filter` |
-| `wiki_funding_download_start` | Запустить фоновую закачку фандинга в `Wiki/Funding`. Параметры: `exchange` (обязательный), `securities` (массив) или `all`, `mode` (Incremental/Range/Full), `date_from`/`date_to` (обязательны для Range) |
+| `wiki_funding_download_start` | Запустить фоновую закачку фандинга в `Wiki/Funding`. Параметры: `exchange` (обязательный), `securities` (массив строк) или `all` (boolean), `mode` (`Incremental` по умолчанию/`Range`/`Full`, без учёта регистра), `date_from`/`date_to` (обязательны для Range; если обе заданы, `date_from <= date_to`). Неизвестный режим и неправильные типы известных полей отклоняются до запуска фоновой задачи |
 | `wiki_funding_download_status` | Прогресс и результат текущей закачки фандинга (`is_running`, `done`, `total`, `percent`, `inserted`, `updated`, `no_data`) |
 | `wiki_funding_download_cancel` | Отменить текущую закачку фандинга (`was_running`) |
 | `wiki_funding_autoupdate_get_config` | Конфиг автообновления фандинга по биржам: секции `moex`/`bybit`/`binance`, каждая с `exchange`, `enabled`, `interval_minutes`, `is_running`, `last_run_utc`, `last_inserted`, `last_updated`, `last_success` |
@@ -300,6 +300,8 @@ JSON-RPC endpoint принимает только методы MCP-проток�
 | `proxy_ping` | Пропинговать прокси и вернуть обновлённый статус (на мёртвом прокси блокирует до 10 секунд) |
 | `optimizer_data_get_config` / `optimizer_data_set_config` | Источник данных оптимизатора (сет/папка, тип данных, диапазон). Нельзя менять источник и диапазон дат во время работы |
 | `optimizer_data_get_status` | Статус хранилища данных оптимизатора: загружено ли, число бумаг, диапазон, доступные сеты |
+| `optimizer_dividends_get_config` / `optimizer_dividends_set_config` | Дивиденды/маржа/налоги оптимизатора (`dividends_is_on`, `margin_regime`, `taxes_is_on`) |
+| `optimizer_funding_get_config` / `optimizer_funding_set_config` | Фандинг оптимизатора (`moex_is_on`, `bybit_is_on`, `binance_is_on`, таймзоны). Частичное обновление принимает только шесть известных полей правильных типов и таймзоны `UTC`/`Russian Standard Time`; ошибочный payload отклоняется целиком, без частичного применения |
 | `optimizer_dividends_get_config` / `optimizer_dividends_set_config` | Дивиденды/маржа/налоги оптимизатора (`dividends_is_on`, `margin_regime`, `taxes_is_on`). `optimizer_dividends_set_config` нельзя во время работы |
 | `optimizer_bot_get` / `optimizer_bot_set` | Текущий робот оптимизации / выбор робота (создаётся сразу, `is_loaded`). `optimizer_bot_set` нельзя во время работы |
 | `optimizer_trade_settings_get` / `optimizer_trade_settings_set` | Комиссия, тип исполнения, проскальзывания, стартовый депозит. `optimizer_trade_settings_set` нельзя во время работы |
@@ -321,6 +323,8 @@ JSON-RPC endpoint принимает только методы MCP-проток�
 | `encryption_disable` | Деструктивная операция: выключить шифрование и расшифровать все ключи в открытый вид. Требует текущий мастер-пароль (`password`) |
 
 **Важно про имена бумаг в тестере и оптимизаторе.** Хранилище хранит бумаги как имена файлов данных **с расширением**: `SBER.txt`, а не `SBER`. Это видно и в диалоге хранилища оптимизатора (колонка «Бумага»). Во вкладки робота через `optimizer_bot_tab_set_config` надо передавать имя точно как в хранилище — с `.txt`. Если передать имя, которого нет в хранилище, инструмент вернёт ошибку со списком доступных имён; UI оптимизатора при перерисовке молча очищает вкладку с неизвестной бумагой.
+
+**Фандинг тестера.** `tester_funding_set_config` частично обновляет шесть полей: три boolean-флага и три таймзоны (`UTC`/`Russian Standard Time`). Неизвестные поля, неправильные типы и неизвестные таймзоны отклоняются до применения любого поля, поэтому ошибочный payload не меняет конфигурацию частично. В `tester_funding_get_records` omitted/empty `exchange` означает отсутствие фильтра; неправильный тип и неизвестная непустая биржа отклоняются. Числовой `filtered_sum` корректно интерпретируется как денежная сумма только для записей в одной валюте; при смешанных валютах это не единый финансовый результат.
 
 События оптимизатора по SSE: `optimizer.test.progress` (не чаще 1 раза в секунду), `optimizer.test.finished` (с флагом `is_partial`).
 

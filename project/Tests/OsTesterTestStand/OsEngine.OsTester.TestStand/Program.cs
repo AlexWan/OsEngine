@@ -168,6 +168,9 @@ namespace OsEngine.OsTester.TestStand
             // 10. Funding — настройки фандинга тестера и проверка начислений из Wiki/Funding.
             RunModule(context, 10, "Funding", () => new FundingTests(context).RunAll());
 
+            // 11. FundingParity — точное сравнение эффекта фандинга в Тестере и Оптимизаторе.
+            RunModule(context, 11, "FundingParity", () => new FundingTests(context, "FundingParity").RunParityAll());
+
             if (_moduleFilter.Length > 0 && _matchedModules == 0)
             {
                 Console.WriteLine($"No modules matched filter '{_moduleFilter}'. Available modules:");

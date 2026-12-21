@@ -56,14 +56,14 @@
 | 16 | SystemLoad | `-robotslight` | нагрузку системы (CPU/RAM) |
 | 17 | ComparePositions | `-robotslight` | сравнение позиций (только ошибочные пути — реальные ордера не шлёт) |
 | 18 | Proxy | `-robotslight` | роутер прокси (создаёт свой «мёртвый» прокси и удаляет его) |
-| 19 | Optimizer | `-optimizer` | оптимизатор |
+| 19 | Optimizer | `-optimizer` | оптимизатор (вкл. round-trip фандинга `optimizer_funding_get/set_config`: невалидный mixed payload отклоняется без частичного изменения шести настроек; smoke/интеграционные E2E MOEX/Bybit/Binance: полная загрузка сета, проверка funding-истории, изоляция настроек, диагностическое время ON/OFF без порога производительности; точная сумма этим live-тестом не проверяется). Дополнительно Bybit-case запускает `FundingHistoryScreener` с `Funding exchange=Auto`: биржа определяется из `Settings.txt` сета Оптимизатора, денежный фандинг выключен, требуется `positions_count > 0` |
 | 20 | Encryption | `-robotslight` | шифрование паролей серверов (в зашифрованной ветке — только unlock, файлы не мутирует) |
 | 21 | StreamableHttp | — | стандартный Streamable HTTP `/api/v2/mcp` (только при `--transport v2`) |
 | 22 | CapitalAllocation | — | аллокация капитала: статус, боты (set/add/get/clear), настройки, кластеризация/HRP расчёт и результат |
 | 23 | CapitalAllocationCycle | — | полный цикл: аллокация → сохранение в файл → перезапуск в тестер → создание робота → загрузка аллокации → проверка объёмов |
 | 24 | ConfigTabPair | `-testerlight` | конфигурация Pair-вкладки через `bot_get/set_config_tab_pair`: схема, `create_pair`=max+1, round-trip, дедуп, негативы, тексты V1=V2 + live-фаза (2 проверки): OsData-скачивание BTCUSDT/ETHUSDT Min1 с BinanceData (data.binance.vision, без ключей) и прогон тестера на скачанных данных с реальной парой (`correlation_last`≠0). Моменты: tester-`set_name` передаётся без префикса `Set_` (его дописывает `SetNewSet`); очистка/создание сета — только в режиме `data`; бумаги источника появляются после connect. Факт 26.11.2026 (`GC-m24-live-v14`): 22/23; скачка OsData PASS (BTCUSDT/ETHUSDT 5761+5761 Min1); `pair_live_pair_run` FAIL — в `-testerlight` свечная серия плечей пары не стартует (Message38), разрыв движковый: воспроизведён и в UI `-tester` (эксперимент B, 26.11.2026 12:42, и на фича-бинаре 5af758ad5 — B2, 12:53: та же Message38, `sources` без плечей, `tester_start` отвергнут); разрыв проводки `GetConnectors`/`SubscribeCandles` в `BotTabPair`; детали — `CONTEXT_PAIRS_AND_FUTURES.md` |
 
-| 25 | WikiFunding | — | вики фандинга: контракт `wiki_funding_*` (статус базы, история, список инструментов, скачивание, автообновление) на V1 и V2, live-скачивание MOEX Range с бэкапом/восстановлением JSON |
+| 25 | WikiFunding | — | вики фандинга: контракт `wiki_funding_*` (статус базы, история, список инструментов, скачивание, автообновление) на V1 и V2, live-скачивание Range за фиксированный ноябрь 2026 с проверкой `success`/`no_data`/непустой истории, байтовым восстановлением JSON и обновлением кэша OsEngine через MCP `refresh=true`; по умолчанию MOEX (10 проверок), через фильтр доступны Bybit/Binance (по 9 проверок, MOEX live-листинг и скачивание пропускаются); ошибка восстановления даёт FAIL |
 
 ## 5. Как запускать
 
@@ -76,6 +76,8 @@ dotnet run -- [--port 6500] [--api-key ...] [--timeout 60] [--no-wait] [--transp
 - `--module/-m` — фильтр по номеру (1–25) или подстроке имени (без регистра), несколько — через запятую.
   Нумерация = порядок полного прогона. Пропущенные модули не перезапускают OsEngine (не тратят время).
   Если фильтр ни с чем не совпал — печатает нумерованный список модулей и завершается с ошибкой.
+- Для модуля 19 переменная окружения `OSENGINE_FUNDING_TEST_EXCHANGE=MOEX|Bybit|Binance` ограничивает только funding E2E одной биржей; остальные проверки модуля выполняются как обычно. Это удобно для MOEX без VPN и Binance с VPN. Без переменной запускаются все три биржи.
+- Для модуля 25 та же переменная выбирает live-скачивание одной биржи. Без неё выполняется прежний MOEX live-кейс (10 проверок). С фильтром Bybit/Binance MOEX live-листинг и скачивание пропускаются (9 проверок), чтобы Binance можно было проверять с VPN. MOEX — без VPN, Bybit — в любом состоянии VPN, Binance — с VPN.
 - `--mode` — режим запуска OsEngine (переопределяет дефолтный режим модуля из таблицы в п. 4):
   - `robots` / `trader` / `botstation` → `-robots` (BotStation);
   - `robotslight` / `botstationlight` → `-robotslight` (BotStation light);
@@ -85,14 +87,17 @@ dotnet run -- [--port 6500] [--api-key ...] [--timeout 60] [--no-wait] [--transp
 
 ## 6. Длительность
 
-- **Полный прогон всех 24 модулей — около 5–6 минут** (пример устаревший: `Total: 196/196 passed in 338.6s` — до появления модуля 24; текущая цель 258/258, полный прогон с модулем 24 не пересчитан).
+- **Полный прогон всех 25 модулей зависит от сетевых ожиданий.** Факт 21.12.2026: V2 — 612,2 с при раннем каскадном завершении части модулей; V1 — 3043,5 с из-за сетевых таймаутов. Ориентир «5–6 минут» не считать гарантированным.
   Основное время — перезапуск OsEngine перед каждым модулем, а не сами проверки.
 - Отдельный модуль (`--module Name` или номер) — обычно **10–60 секунд** (перезапуск + вызовы).
 - «Тяжёлые» по времени модули: `Data` (скачивание свечей), `Tester` / `Optimizer` (прогон), `SSE` (ожидание стрима), `ConfigTabPair` live-фаза (скачивание OsData с BinanceData ~4 мин + прогон).
 
 ## 7. Что на выходе
 
-Полный набор проверок: **V2 — 258** (из них 10 — модуль `StreamableHttp`, 23 — `ConfigTabPair`), **V1 — 247** (V1-подмножество `ConfigTabPair` не пересчитано; live-проверки V1 будут включены после прогона `--transport v1`).
+Фактические полные результаты (21.12.2026): **V2 — 254/258**, **V1 — 268/272**, protocol violations нет. Общий знаменатель уменьшается, если модуль завершается раньше из-за ошибки, поэтому эти числа не являются целевым полным числом проверок.
+
+- V2: `DATA 1/2` на открытии OsData (targeted-повтор **19/19**), `OPTIMIZER 21/24` после MOEX timeout и каскада. Targeted Optimizer: MOEX **22/22**, Bybit **23/23**, Binance **21/22** из-за недоступного архива. `CONFIG_TAB_PAIR 23/23`, `WIKI_FUNDING 10/10`.
+- V1: `SERVER_INSTANCE 7/8` из-за отсутствующих реальных ключей, `OPTIMIZER 24/25` и `CONFIG_TAB_PAIR 21/23` из-за BinanceData. `DATA 19/19`, `TESTER 48/48`, `WIKI_FUNDING 10/10`.
 
 Во время прогона — построчно:
 
@@ -102,20 +107,20 @@ dotnet run -- [--port 6500] [--api-key ...] [--timeout 60] [--no-wait] [--transp
   Status:   FAIL - ...
 ```
 
-В конце — сводка (пример успешного прогона устаревший: до модуля 24, 196 проверок; текущая цель 258/258):
+В конце — схема сводки (показан формат вывода, а не результат конкретного прогона):
 
 ```
 --- Module Summary ---
-PROTOCOL:           3/3 passed
-SERVER_MANAGEMENT:  5/5 passed
-DATA:              16/16 passed
-TESTER:            43/43 passed
-TERMINAL:          13/13 passed
-OPTIMIZER:         20/20 passed
-STREAMABLE_HTTP:   10/10 passed
+PROTOCOL:           X/X passed
+SERVER_MANAGEMENT:  X/X passed
+DATA:               X/X passed
+TESTER:             X/X passed
+TERMINAL:           X/X passed
+OPTIMIZER:          X/X passed
+STREAMABLE_HTTP:    X/X passed
 ...
 
-Total: 196/196 passed in 338.6s
+Total: X/Y passed in <time>
 
 --- Protocol Violations ---
 none

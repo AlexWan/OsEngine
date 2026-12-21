@@ -14,6 +14,7 @@ using OsEngine.Market;
 using OsEngine.Market.FundingLayer;
 using OsEngine.Market.Servers;
 using OsEngine.Market.Servers.Tester;
+using OsEngine.Market.Servers.Optimizer;
 using OsEngine.OsTrader.Panels;
 using OsEngine.OsTrader.Panels.Attributes;
 using OsEngine.OsTrader.Panels.Tab;
@@ -315,6 +316,11 @@ namespace OsEngine.Robots.FundingSet
                 {
                     _resolver.EnsureSetLoaded(testerServer.SourceDataType == TesterSourceDataType.Set
                         ? testerServer.ActiveSet : null);
+                }
+                else if (server is OptimizerServer optimizerServer)
+                {
+                    _resolver.EnsureSetLoaded(optimizerServer.SourceDataType == TesterSourceDataType.Set
+                        ? optimizerServer.ActiveSet : null);
                 }
             }
             catch (Exception error)

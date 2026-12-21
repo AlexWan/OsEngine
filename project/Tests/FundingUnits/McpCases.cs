@@ -201,7 +201,7 @@ namespace OsEngine.Tests.FundingUnits
                 {
                     exchange = "MOEX",
                     securities = new[] { "USDRUBF" },
-                    mode = "Range",
+                    mode = "range",
                     date_from = "2026-11-01T00:00:00Z",
                     date_to = "2026-11-18T00:00:00Z"
                 });
@@ -243,6 +243,43 @@ namespace OsEngine.Tests.FundingUnits
             Check("W5e Range без дат -> ошибка",
                 badRange.Error != null && badRange.Error.Code == -32603,
                 badRange.Error == null ? "no-error" : "code=" + badRange.Error.Code);
+
+            McpJsonRpcResponse badMode = WikiCall(api, "wiki_funding_download_start",
+                new { exchange = "MOEX", securities = new[] { "USDRUBF" }, mode = "UnknownMode" });
+            Check("W5f неизвестный mode -> ошибка",
+                badMode.Error != null && badMode.Error.Code == -32603,
+                badMode.Error == null ? "no-error" : "code=" + badMode.Error.Code);
+
+            McpJsonRpcResponse reversedRange = WikiCall(api, "wiki_funding_download_start",
+                new
+                {
+                    exchange = "MOEX",
+                    securities = new[] { "USDRUBF" },
+                    mode = "Range",
+                    date_from = "2026-11-18T00:00:00Z",
+                    date_to = "2026-11-01T00:00:00Z"
+                });
+            Check("W5g date_from > date_to -> ошибка",
+                reversedRange.Error != null && reversedRange.Error.Code == -32603,
+                reversedRange.Error == null ? "no-error" : "code=" + reversedRange.Error.Code);
+
+            McpJsonRpcResponse badModeType = WikiCall(api, "wiki_funding_download_start",
+                new { exchange = "MOEX", securities = new[] { "USDRUBF" }, mode = 1 });
+            Check("W5h mode не string -> ошибка",
+                badModeType.Error != null && badModeType.Error.Code == -32603,
+                badModeType.Error == null ? "no-error" : "code=" + badModeType.Error.Code);
+
+            McpJsonRpcResponse badAllType = WikiCall(api, "wiki_funding_download_start",
+                new { exchange = "MOEX", securities = new[] { "USDRUBF" }, all = "true" });
+            Check("W5i all не boolean -> ошибка",
+                badAllType.Error != null && badAllType.Error.Code == -32603,
+                badAllType.Error == null ? "no-error" : "code=" + badAllType.Error.Code);
+
+            McpJsonRpcResponse badSecurityType = WikiCall(api, "wiki_funding_download_start",
+                new { exchange = "MOEX", securities = new object[] { "USDRUBF", 1 } });
+            Check("W5j securities содержит не string -> ошибка",
+                badSecurityType.Error != null && badSecurityType.Error.Code == -32603,
+                badSecurityType.Error == null ? "no-error" : "code=" + badSecurityType.Error.Code);
         }
 
         private static void TestWikiMasterFunding()
@@ -253,8 +290,9 @@ namespace OsEngine.Tests.FundingUnits
             MoexFundingStore store = new MoexFundingStore(root);
             Directory.CreateDirectory(store.DirectoryPath);
 
+            string securityName = "WIKI_MASTER_" + Guid.NewGuid().ToString("N");
             MoexFundingFile file = new MoexFundingFile();
-            file.SecurityName = "GAZPF";
+            file.SecurityName = securityName;
             file.Events.Add(new MoexFundingEvent
             {
                 EventTimeUtc = new DateTimeOffset(2026, 11, 16, 16, 0, 0, TimeSpan.Zero),
@@ -269,11 +307,10 @@ namespace OsEngine.Tests.FundingUnits
                 SwapRate = -0.02m,
                 SettlePrice = 87m
             });
-            store.Save(file);
-
             try
             {
-                WikiFundingHistory history = WikiMaster.GetFundingHistory("GAZPF", "MOEX");
+                store.Save(file);
+                WikiFundingHistory history = WikiMaster.GetFundingHistory(securityName, "MOEX");
 
                 Check("W6a история получена",
                     history != null && history.count == 2 && history.events.Count == 2,
@@ -291,7 +328,7 @@ namespace OsEngine.Tests.FundingUnits
             finally
             {
                 store.ClearCache();
-                try { File.Delete(store.GetFilePath("GAZPF")); } catch { }
+                try { File.Delete(store.GetFilePath(securityName)); } catch { }
             }
         }
 

@@ -45,15 +45,16 @@ cd Tests/McpTestStand/OsEngine.McpApi.TestStand/bin/Debug/net10.0
 ./OsEngine.McpApi.TestStand.exe --module 5,6
 ```
 
-Цель стенда: **273/275 passed** (`--transport v2`) и **257/257 passed** (`--transport v1`;
-полный V1 после добавления модуля 25 не пересчитан — модуль 25 отдельно даёт 10/10 на V1).
-Остаточные флаки полного V2 (16.12.2026) — сетевые, не код: `ConfigTabPair` (модуль 24) live-фаза
-падает при недоступном архиве `BinanceData` (`data.binance.vision`, гео-блок без VPN); прежний флак
-`WikiFunding`/MOEX-листинг закрыт (таймаут 60с + ретрай в `FundingInstrumentSource`), модуль 25 — 10/10.
+Фактические полные результаты (21.12.2026, после fast-forward на `b20a33879` и возврата funding WIP):
+**V2 — 254/258**, **V1 — 268/272**; protocol violations нет в обоих прогонах. Это фактические, а не целевые 100%.
+В V2 Data упал на открытии OsData, а Optimizer — на MOEX funding timeout с последующим каскадом. Targeted-повторы:
+Data **19/19**, Optimizer MOEX **22/22**, Bybit **23/23**; Binance **21/22** — архив `BinanceData` не выдал свечи.
+В V1 `ServerInstance` требует реальные ключи в `test-secrets`; Optimizer Binance и две live-проверки `ConfigTabPair` упали на недоступном Binance-архиве.
+`WikiFunding` в обоих полных прогонах — **10/10**.
 
 **Важно:** тестовый стенд MCP API (`OsEngine.McpApi.TestStand.exe`) запускать только с **явного разрешения пользователя**.
 
-Стенд работает в foreground. При запуске из Kimi Shell он создаёт собственное видимое консольное окно; вывод дублируется в это окно, в исходный stdout и в лог-файл `mcp-test-stand-yyyyMMdd-HHmmss.log` рядом с `.exe`. Запрещено использовать `run_in_background=true`. Длительность прогона — около 4 минут; дожидаться завершения через `TaskOutput(block=true)` или автоматическое уведомление.
+Стенд работает в foreground. При запуске из Kimi Shell он создаёт собственное видимое консольное окно; вывод дублируется в это окно, в исходный stdout и в лог-файл `mcp-test-stand-yyyyMMdd-HHmmss.log` рядом с `.exe`. Запрещено использовать `run_in_background=true`. Длительность прогона — от ~10 минут, при сетевых таймаутах может достигать ~50 минут; дожидаться завершения через `TaskOutput(block=true)` или автоматическое уведомление.
 
 ## Исследование кода
 
@@ -73,7 +74,7 @@ cd Tests/McpTestStand/OsEngine.McpApi.TestStand/bin/Debug/net10.0
 
 Если меняешь:
 
-- MCP API (V2, рекомендуемая) → `CONTEXT_MCP_V2.md`, `TempContext/CONTEXT_MCP_API_DEVELOPMENT.md`.
+- MCP API (V2, рекомендуемая) → `CONTEXT_MCP_V2.md`.
 - MCP API (V1, легаси) → `CONTEXT_MCP_V1.md`.
 - Сценарии MCP → `CONTEXT_MCP_SCENARIO_V2.md` (V2) / `CONTEXT_MCP_SCENARIO_V1.md` (V1, легаси).
 - Соглашения → `CONTEXT_CODING_GUIDELINES.md`.

@@ -27,6 +27,7 @@ namespace OsEngine.Wiki
         private static readonly WikiDividendsApi DividendsApi = new WikiDividendsApi();
         private static readonly WikiSecuritiesApi SecuritiesApi = new WikiSecuritiesApi();
         private static readonly WikiFundingApi FundingApi = new WikiFundingApi();
+        private const int FundingAverageMaxLimit = 5000;
 
         private static readonly object _updateLock = new object();
         private static bool _isUpdating;
@@ -525,79 +526,30 @@ namespace OsEngine.Wiki
             {
                 int limit = Math.Max(count, minCount);
 
-                WikiFundingHistory history = GetFundingHistory(securityName, exchange, null, asOfUtc, limit);
-
-                WikiFundingAverage result = new WikiFundingAverage
+                if (limit < 1)
                 {
-                    exchange = exchange ?? string.Empty,
-                    security_name = securityName ?? string.Empty,
-                    average_rate = 0,
-                    average_rate_percent = 0,
-                    count = 0,
-                    has_value = false,
-                    last_event_time_utc = string.Empty
-                };
-
-                if (history == null || history.events == null || history.events.Count == 0)
-                {
-                    return result;
+                    limit = 1;
                 }
 
-                List<decimal> values = new List<decimal>();
-                int validCount = 0;
-                string lastEventTimeUtc = string.Empty;
-
-                for (int i = history.events.Count - 1; i >= 0; i--)
+                while (true)
                 {
-                    WikiFundingEvent fundingEvent = history.events[i];
+                    WikiFundingHistory history = GetFundingHistory(securityName, exchange, null, asOfUtc, limit);
+                    WikiFundingAverage result = CalculateFundingAverage(history, securityName, exchange, count, minCount);
 
-                    if (fundingEvent == null || fundingEvent.funding_rate == null)
+                    if (result.has_value)
                     {
-                        continue;
+                        return result;
                     }
 
-                    if (fundingEvent.rate_type == "Special")
+                    int rawCount = history == null || history.events == null ? 0 : history.events.Count;
+
+                    if (rawCount < limit || limit >= FundingAverageMaxLimit)
                     {
-                        continue;
+                        return result;
                     }
 
-                    if (validCount == 0)
-                    {
-                        lastEventTimeUtc = fundingEvent.event_time_utc;
-                    }
-
-                    validCount++;
-
-                    if (values.Count < count)
-                    {
-                        values.Add(fundingEvent.funding_rate.Value);
-                    }
-
-                    if (values.Count >= count && validCount >= minCount)
-                    {
-                        break;
-                    }
+                    limit = Math.Min(FundingAverageMaxLimit, limit * 2);
                 }
-
-                if (validCount < minCount || values.Count == 0)
-                {
-                    return result;
-                }
-
-                decimal sum = 0;
-
-                for (int i = 0; i < values.Count; i++)
-                {
-                    sum += values[i];
-                }
-
-                result.average_rate = sum / values.Count;
-                result.average_rate_percent = result.average_rate * 100;
-                result.count = values.Count;
-                result.has_value = true;
-                result.last_event_time_utc = lastEventTimeUtc;
-
-                return result;
             }
             catch (Exception error)
             {
@@ -613,6 +565,82 @@ namespace OsEngine.Wiki
                     last_event_time_utc = string.Empty
                 };
             }
+        }
+
+        private static WikiFundingAverage CalculateFundingAverage(WikiFundingHistory history,
+            string securityName, string exchange, int count, int minCount)
+        {
+            WikiFundingAverage result = new WikiFundingAverage
+            {
+                exchange = exchange ?? string.Empty,
+                security_name = securityName ?? string.Empty,
+                average_rate = 0,
+                average_rate_percent = 0,
+                count = 0,
+                has_value = false,
+                last_event_time_utc = string.Empty
+            };
+
+            if (history == null || history.events == null || history.events.Count == 0)
+            {
+                return result;
+            }
+
+            List<decimal> values = new List<decimal>();
+            int validCount = 0;
+            string lastEventTimeUtc = string.Empty;
+
+            for (int i = history.events.Count - 1; i >= 0; i--)
+            {
+                WikiFundingEvent fundingEvent = history.events[i];
+
+                if (fundingEvent == null || fundingEvent.funding_rate == null)
+                {
+                    continue;
+                }
+
+                if (fundingEvent.rate_type == "Special")
+                {
+                    continue;
+                }
+
+                if (validCount == 0)
+                {
+                    lastEventTimeUtc = fundingEvent.event_time_utc;
+                }
+
+                validCount++;
+
+                if (values.Count < count)
+                {
+                    values.Add(fundingEvent.funding_rate.Value);
+                }
+
+                if (values.Count >= count && validCount >= minCount)
+                {
+                    break;
+                }
+            }
+
+            if (validCount < minCount || values.Count == 0)
+            {
+                return result;
+            }
+
+            decimal sum = 0;
+
+            for (int i = 0; i < values.Count; i++)
+            {
+                sum += values[i];
+            }
+
+            result.average_rate = sum / values.Count;
+            result.average_rate_percent = result.average_rate * 100;
+            result.count = values.Count;
+            result.has_value = true;
+            result.last_event_time_utc = lastEventTimeUtc;
+
+            return result;
         }
 
         #endregion

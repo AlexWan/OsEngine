@@ -1220,48 +1220,57 @@ namespace OsEngine.MCP.Modules
 
         private object SetFundingConfig(JsonElement parameters)
         {
-            TesterServer server = GetTesterServerRequired();
-
             if (parameters.ValueKind != JsonValueKind.Object)
             {
                 throw new ArgumentException("Parameters must be an object");
             }
 
-            if (parameters.TryGetProperty("moex_is_on", out JsonElement moexOn)
-                && (moexOn.ValueKind == JsonValueKind.True || moexOn.ValueKind == JsonValueKind.False))
+            McpConfigPayloadValidator.Validate(parameters, "tester_funding_set_config", SendLog);
+
+            TesterServer server = GetTesterServerRequired();
+            bool moexIsOn = server.FundingMoexIsOn;
+            bool bybitIsOn = server.FundingBybitIsOn;
+            bool binanceIsOn = server.FundingBinanceIsOn;
+            string moexTimeZone = server.FundingMoexTimeZoneId;
+            string bybitTimeZone = server.FundingBybitTimeZoneId;
+            string binanceTimeZone = server.FundingBinanceTimeZoneId;
+
+            if (parameters.TryGetProperty("moex_is_on", out JsonElement moexOn))
             {
-                server.FundingMoexIsOn = moexOn.GetBoolean();
+                moexIsOn = moexOn.GetBoolean();
             }
 
-            if (parameters.TryGetProperty("bybit_is_on", out JsonElement bybitOn)
-                && (bybitOn.ValueKind == JsonValueKind.True || bybitOn.ValueKind == JsonValueKind.False))
+            if (parameters.TryGetProperty("bybit_is_on", out JsonElement bybitOn))
             {
-                server.FundingBybitIsOn = bybitOn.GetBoolean();
+                bybitIsOn = bybitOn.GetBoolean();
             }
 
-            if (parameters.TryGetProperty("binance_is_on", out JsonElement binanceOn)
-                && (binanceOn.ValueKind == JsonValueKind.True || binanceOn.ValueKind == JsonValueKind.False))
+            if (parameters.TryGetProperty("binance_is_on", out JsonElement binanceOn))
             {
-                server.FundingBinanceIsOn = binanceOn.GetBoolean();
+                binanceIsOn = binanceOn.GetBoolean();
             }
 
-            if (parameters.TryGetProperty("moex_time_zone", out JsonElement moexTz)
-                && moexTz.ValueKind == JsonValueKind.String)
+            if (parameters.TryGetProperty("moex_time_zone", out JsonElement moexTz))
             {
-                server.FundingMoexTimeZoneId = ValidateFundingTimeZone(moexTz.GetString());
+                moexTimeZone = ValidateFundingTimeZone(moexTz.GetString());
             }
 
-            if (parameters.TryGetProperty("bybit_time_zone", out JsonElement bybitTz)
-                && bybitTz.ValueKind == JsonValueKind.String)
+            if (parameters.TryGetProperty("bybit_time_zone", out JsonElement bybitTz))
             {
-                server.FundingBybitTimeZoneId = ValidateFundingTimeZone(bybitTz.GetString());
+                bybitTimeZone = ValidateFundingTimeZone(bybitTz.GetString());
             }
 
-            if (parameters.TryGetProperty("binance_time_zone", out JsonElement binanceTz)
-                && binanceTz.ValueKind == JsonValueKind.String)
+            if (parameters.TryGetProperty("binance_time_zone", out JsonElement binanceTz))
             {
-                server.FundingBinanceTimeZoneId = ValidateFundingTimeZone(binanceTz.GetString());
+                binanceTimeZone = ValidateFundingTimeZone(binanceTz.GetString());
             }
+
+            server.FundingMoexIsOn = moexIsOn;
+            server.FundingBybitIsOn = bybitIsOn;
+            server.FundingBinanceIsOn = binanceIsOn;
+            server.FundingMoexTimeZoneId = moexTimeZone;
+            server.FundingBybitTimeZoneId = bybitTimeZone;
+            server.FundingBinanceTimeZoneId = binanceTimeZone;
 
             return GetFundingConfig();
         }
@@ -1275,10 +1284,24 @@ namespace OsEngine.MCP.Modules
             FundingExchange exchangeFilter = FundingExchange.None;
 
             if (parameters.ValueKind == JsonValueKind.Object
-                && parameters.TryGetProperty("exchange", out JsonElement exchangeElement)
-                && exchangeElement.ValueKind == JsonValueKind.String)
+                && parameters.TryGetProperty("exchange", out JsonElement exchangeElement))
             {
-                exchangeFilter = ParseFundingExchange(exchangeElement.GetString());
+                if (exchangeElement.ValueKind != JsonValueKind.String)
+                {
+                    throw new ArgumentException("Parameter 'exchange' must be a string");
+                }
+
+                string exchangeValue = exchangeElement.GetString();
+
+                if (string.IsNullOrWhiteSpace(exchangeValue) == false)
+                {
+                    exchangeFilter = ParseFundingExchange(exchangeValue);
+
+                    if (exchangeFilter == FundingExchange.None)
+                    {
+                        throw new ArgumentException($"Unknown exchange '{exchangeValue}'. Expected: MOEX, Bybit, Binance");
+                    }
+                }
             }
 
             string securityFilter = null;

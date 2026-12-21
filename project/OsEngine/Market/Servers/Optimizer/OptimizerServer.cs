@@ -7,11 +7,13 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Threading;
 using OsEngine.Entity;
 using OsEngine.Language;
 using OsEngine.Logging;
 using OsEngine.Journal;
+using OsEngine.Market.FundingLayer;
 using OsEngine.Market.Servers.Tester;
 using OsEngine.OsTrader.Panels;
 using OsEngine.OsTrader.Panels.Tab;
@@ -41,6 +43,21 @@ namespace OsEngine.Market.Servers.Optimizer
             _marginRegime = dataStorage.MarginRegime;
             _taxesIsOn = dataStorage.TaxesIsOn;
 
+            _fundingSettings = new FundingSettings();
+            _fundingSettings.MoexIsOn = dataStorage.FundingMoexIsOn;
+            _fundingSettings.BybitIsOn = dataStorage.FundingBybitIsOn;
+            _fundingSettings.BinanceIsOn = dataStorage.FundingBinanceIsOn;
+            _fundingSettings.MoexTimeZoneId = dataStorage.FundingMoexTimeZoneId;
+            _fundingSettings.BybitTimeZoneId = dataStorage.FundingBybitTimeZoneId;
+            _fundingSettings.BinanceTimeZoneId = dataStorage.FundingBinanceTimeZoneId;
+
+            _fundingAccrual = new FundingAccrual(
+                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Wiki", "Funding"),
+                _fundingSettings, StartProgram.IsOsOptimizer,
+                () => _storagePrime.SourceDataType == TesterSourceDataType.Set ? _storagePrime.ActiveSet : null);
+            _fundingAccrual.LogMessageEvent += SendLogMessage;
+            _fundingAccrual.RecordsChangedEvent += _fundingAccrual_RecordsChangedEvent;
+
             DividendPayments = new List<DividendInfo>();
             _processedDividendKeys = new HashSet<string>();
             _pendingDividendPayments = new List<PendingDividendPayment>();
@@ -63,6 +80,10 @@ namespace OsEngine.Market.Servers.Optimizer
 
         private bool _dividendsIsOn;
 
+        private FundingSettings _fundingSettings;
+
+        private FundingAccrual _fundingAccrual;
+
         public int NumberServer;
 
         public ServerType ServerType
@@ -76,6 +97,16 @@ namespace OsEngine.Market.Servers.Optimizer
             {
                 return ServerType.ToString();
             }
+        }
+
+        public TesterSourceDataType SourceDataType
+        {
+            get { return _storagePrime.SourceDataType; }
+        }
+
+        public string ActiveSet
+        {
+            get { return _storagePrime.ActiveSet; }
         }
 
         public void ShowDialog(int num = 0)
@@ -234,6 +265,11 @@ namespace OsEngine.Market.Servers.Optimizer
             if (_pendingDividendPayments != null)
             {
                 _pendingDividendPayments.Clear();
+            }
+
+            if (_fundingAccrual != null)
+            {
+                _fundingAccrual.Reset();
             }
 
             TimeNow = _storages[0].TimeStart;
@@ -714,6 +750,7 @@ namespace OsEngine.Market.Servers.Optimizer
                         LoadNextData();
                         CheckOrders();
                         CheckDividends(_serverTime);
+                        CheckFunding(TimeNow);
                         CheckMarginAndTaxes(_serverTime);
                         // Полная точка прогресса итерации для watchdog (P4)
                         Interlocked.Increment(ref _playIterations);
@@ -3083,6 +3120,52 @@ namespace OsEngine.Market.Servers.Optimizer
             catch (Exception error)
             {
                 SendLogMessage($"CreateDividendPosition error for {position.SecurityName}: {error}", LogMessageType.Error);
+            }
+        }
+
+        #endregion
+
+        #region Funding
+
+        public event Action FundingRecordsChangedEvent;
+
+        public List<OsEngine.Market.FundingLayer.Shared.FundingAccrualRecord> GetFundingRecordsSnapshot()
+        {
+            if (_fundingAccrual == null)
+            {
+                return new List<OsEngine.Market.FundingLayer.Shared.FundingAccrualRecord>();
+            }
+
+            return _fundingAccrual.GetRecordsSnapshot();
+        }
+
+        private void _fundingAccrual_RecordsChangedEvent()
+        {
+            if (FundingRecordsChangedEvent != null)
+            {
+                FundingRecordsChangedEvent();
+            }
+        }
+
+        private void CheckFunding(DateTime currentServerTime)
+        {
+            try
+            {
+                if (_fundingAccrual == null)
+                {
+                    return;
+                }
+
+                if (MyRobot == null)
+                {
+                    return;
+                }
+
+                _fundingAccrual.Process(currentServerTime, new List<BotPanel> { MyRobot }, AddProfit);
+            }
+            catch (Exception error)
+            {
+                SendLogMessage("CheckFunding error: " + error, LogMessageType.Error);
             }
         }
 
