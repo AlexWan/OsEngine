@@ -2550,6 +2550,14 @@ namespace OsEngine.Market.Servers
                     for (int j = 0; j < portfolio.PositionOnBoard.Count; j++)
                     {
                         PositionOnBoard position = portfolio.PositionOnBoard[j];
+
+                        // Merge addresses live positions by index. The clone keeps null entries in place instead of dereferencing or compressing.
+                        if (position == null)
+                        {
+                            clone.PositionOnBoard.Add(null);
+                            continue;
+                        }
+
                         PositionOnBoard positionClone = new PositionOnBoard();
                         positionClone.PortfolioName = position.PortfolioName;
                         positionClone.SecurityNameCode = position.SecurityNameCode;
