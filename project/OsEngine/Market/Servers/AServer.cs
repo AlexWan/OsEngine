@@ -2606,12 +2606,64 @@ namespace OsEngine.Market.Servers
                     }
                 }
 
-                _portfolioToSend.Enqueue(_portfolios);
+                // Publish a detached snapshot. The live _portfolios list keeps mutating on every merge.
+                _portfolioToSend.Enqueue(TakePortfoliosSnapshot());
             }
             catch (Exception error)
             {
                 SendLogMessage(error.ToString(), LogMessageType.Error);
             }
+        }
+
+        private List<Portfolio> TakePortfoliosSnapshot()
+        {
+            List<Portfolio> result = new List<Portfolio>();
+            for (int i = 0; i < _portfolios.Count; i++)
+            {
+                Portfolio portfolio = _portfolios[i];
+                if (portfolio == null)
+                {
+                    result.Add(null);
+                    continue;
+                }
+                Portfolio clone = new Portfolio();
+                clone.Number = portfolio.Number;
+                clone.ValueBegin = portfolio.ValueBegin;
+                clone.ValueCurrent = portfolio.ValueCurrent;
+                clone.ValueBlocked = portfolio.ValueBlocked;
+                clone.ValueLiquidCash = portfolio.ValueLiquidCash;
+                clone.UnrealizedPnl = portfolio.UnrealizedPnl;
+                clone.ServerType = portfolio.ServerType;
+                clone.ServerUniqueName = portfolio.ServerUniqueName;
+                if (portfolio.PositionOnBoard == null)
+                {
+                    clone.PositionOnBoard = null;
+                }
+                else
+                {
+                    clone.PositionOnBoard = new List<PositionOnBoard>();
+                    for (int j = 0; j < portfolio.PositionOnBoard.Count; j++)
+                    {
+                        PositionOnBoard position = portfolio.PositionOnBoard[j];
+                        if (position == null)
+                        {
+                            clone.PositionOnBoard.Add(null);
+                            continue;
+                        }
+                        PositionOnBoard positionClone = new PositionOnBoard();
+                        positionClone.PortfolioName = position.PortfolioName;
+                        positionClone.SecurityNameCode = position.SecurityNameCode;
+                        positionClone.SecurityNameClass = position.SecurityNameClass;
+                        positionClone.ValueBegin = position.ValueBegin;
+                        positionClone.ValueCurrent = position.ValueCurrent;
+                        positionClone.ValueBlocked = position.ValueBlocked;
+                        positionClone.UnrealizedPnl = position.UnrealizedPnl;
+                        clone.PositionOnBoard.Add(positionClone);
+                    }
+                }
+                result.Add(clone);
+            }
+            return result;
         }
 
         /// <summary>
