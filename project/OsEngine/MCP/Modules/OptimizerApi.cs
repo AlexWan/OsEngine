@@ -3100,12 +3100,19 @@ namespace OsEngine.MCP.Modules
 
         private object QueryReportDb(JsonElement parameters)
         {
+            int limit = 0;
+
+            if (parameters.ValueKind == JsonValueKind.Object
+                && parameters.TryGetProperty("limit", out JsonElement limitElement))
+            {
+                limit = RequireInt32Field(limitElement, "limit", 0, int.MaxValue, "integer 0..2147483647 (0 = all)");
+            }
+
             long runId = GetRunId(parameters);
 
             string sortBy = null;
             string order = "desc";
             string fazeType = null;
-            int limit = 0;
 
             if (parameters.ValueKind == JsonValueKind.Object)
             {
@@ -3125,12 +3132,6 @@ namespace OsEngine.MCP.Modules
                     && fazeTypeElement.ValueKind == JsonValueKind.String)
                 {
                     fazeType = fazeTypeElement.GetString();
-                }
-
-                if (parameters.TryGetProperty("limit", out JsonElement limitElement)
-                    && limitElement.ValueKind == JsonValueKind.Number)
-                {
-                    limit = limitElement.GetInt32();
                 }
             }
 
