@@ -162,12 +162,6 @@ namespace OsEngine.Robots.AutoTestBots.ServerTests
                 this.SetNewError("Error 11. No permission to this timeFrame: " + myTimeFrame);
                 return;
             }
-            else if (myTimeFrame == Entity.TimeFrame.Min20
-            && Permission.TradeTimeFramePermission.TimeFrameMin20IsOn == false)
-            {
-                this.SetNewError("Error 12. No permission to this timeFrame: " + myTimeFrame);
-                return;
-            }
             else if (myTimeFrame == Entity.TimeFrame.Min30
             && Permission.TradeTimeFramePermission.TimeFrameMin30IsOn == false)
             {
