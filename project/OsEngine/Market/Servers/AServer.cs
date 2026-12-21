@@ -1427,8 +1427,8 @@ namespace OsEngine.Market.Servers
                     return false;
                 }
 
-                if (Portfolios == null
-                    || Portfolios.Count == 0)
+                if (_portfolios == null
+                    || _portfolios.Count == 0)
                 {
                     return false;
                 }
@@ -1704,10 +1704,10 @@ namespace OsEngine.Market.Servers
                         ServerRealization.Dispose();
                         _subscribeSecurities.Clear();
 
-                        if (Portfolios != null &&
-                            Portfolios.Count != 0)
+                        if (_portfolios != null &&
+                            _portfolios.Count != 0)
                         {
-                            Portfolios.Clear();
+                            _portfolios.Clear();
                         }
 
                         DeleteCandleManager();
@@ -2506,11 +2506,67 @@ namespace OsEngine.Market.Servers
         /// <summary>
         /// all account in the system
         /// </summary>
+        // The public Portfolios is a snapshot. In-class code uses the live list field.
         public List<Portfolio> Portfolios
         {
-            get { return _portfolios; }
+            get { return ClonePortfolios(_portfolios); }
         }
         private List<Portfolio> _portfolios;
+
+        internal static List<Portfolio> ClonePortfolios(List<Portfolio> source)
+        {
+            if (source == null)
+            {
+                return null;
+            }
+
+            List<Portfolio> result = new List<Portfolio>(source.Count);
+
+            for (int i = 0; i < source.Count; i++)
+            {
+                Portfolio portfolio = source[i];
+
+                if (portfolio == null)
+                {
+                    result.Add(null);
+                    continue;
+                }
+
+                Portfolio clone = new Portfolio();
+                clone.Number = portfolio.Number;
+                clone.ValueBegin = portfolio.ValueBegin;
+                clone.ValueCurrent = portfolio.ValueCurrent;
+                clone.ValueBlocked = portfolio.ValueBlocked;
+                clone.ValueLiquidCash = portfolio.ValueLiquidCash;
+                clone.UnrealizedPnl = portfolio.UnrealizedPnl;
+                clone.ServerType = portfolio.ServerType;
+                clone.ServerUniqueName = portfolio.ServerUniqueName;
+
+                // Merge gates on a null position list. The clone keeps null and empty distinct.
+                if (portfolio.PositionOnBoard != null)
+                {
+                    clone.PositionOnBoard = new List<PositionOnBoard>(portfolio.PositionOnBoard.Count);
+
+                    for (int j = 0; j < portfolio.PositionOnBoard.Count; j++)
+                    {
+                        PositionOnBoard position = portfolio.PositionOnBoard[j];
+                        PositionOnBoard positionClone = new PositionOnBoard();
+                        positionClone.PortfolioName = position.PortfolioName;
+                        positionClone.SecurityNameCode = position.SecurityNameCode;
+                        positionClone.SecurityNameClass = position.SecurityNameClass;
+                        positionClone.ValueBegin = position.ValueBegin;
+                        positionClone.ValueCurrent = position.ValueCurrent;
+                        positionClone.ValueBlocked = position.ValueBlocked;
+                        positionClone.UnrealizedPnl = position.UnrealizedPnl;
+                        clone.PositionOnBoard.Add(positionClone);
+                    }
+                }
+
+                result.Add(clone);
+            }
+
+            return result;
+        }
 
         /// <summary>
         /// take portfolio by number
@@ -3053,7 +3109,7 @@ namespace OsEngine.Market.Servers
                         return null;
                     }
 
-                    if (Portfolios == null || Securities == null)
+                    if (_portfolios == null || Securities == null)
                     {
                         return null;
                     }
@@ -3204,7 +3260,7 @@ namespace OsEngine.Market.Servers
             {
                 try
                 {
-                    if (Portfolios == null || Securities == null)
+                    if (_portfolios == null || Securities == null)
                     {
                         return false;
                     }
