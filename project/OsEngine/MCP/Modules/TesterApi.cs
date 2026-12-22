@@ -884,7 +884,10 @@ namespace OsEngine.MCP.Modules
                 System.Threading.Thread.Sleep(50);
             }
 
-            server.TestingStart();
+            if (!server.TryStartTesting())
+            {
+                throw new InvalidOperationException("Tester start failed. Check the test period, subscriptions and tester log before retrying.");
+            }
 
             if (enableFastForward && server.TesterRegime == TesterRegime.Play)
             {

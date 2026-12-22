@@ -957,12 +957,17 @@ namespace OsEngine.Market.Servers.Tester
 
         public void TestingStart()
         {
+            TryStartTesting();
+        }
+
+        internal bool TryStartTesting()
+        {
             try
             {
                 if (_lastStartSecurityTime.AddSeconds(5) > DateTime.Now)
                 {
                     SendLogMessage(OsLocalization.Market.Message97, LogMessageType.Error);
-                    return;
+                    return false;
                 }
 
                 // The period is checked before the pause write: a period refusal must leave a running session untouched
@@ -974,14 +979,14 @@ namespace OsEngine.Market.Servers.Tester
                 if (TimeStart == DateTime.MinValue)
                 {
                     SendLogMessage(OsLocalization.Market.Message47, LogMessageType.System);
-                    return;
+                    return false;
                 }
 
                 // the end earlier than the start is not a period: it would stop the test on the first tick by the timer message
                 if (TimeEnd <= TimeStart)
                 {
                     SendLogMessage(OsLocalization.Market.Label376, LogMessageType.System);
-                    return;
+                    return false;
                 }
 
                 bool resumeFromPause = TesterRegime != TesterRegime.NotActive;
@@ -1080,7 +1085,7 @@ namespace OsEngine.Market.Servers.Tester
                 if (_candleManager.ActiveSeriesCount == 0)
                 {
                     SendLogMessage(OsLocalization.Market.Message38, LogMessageType.Error);
-                    return;
+                    return false;
                 }
 
                 // The start notice is emitted once the run is committed and nothing above refused it
@@ -1122,9 +1127,10 @@ namespace OsEngine.Market.Servers.Tester
                 _ordersEmitDepth++;
                 try
                 {
-                    lock (_ordersActiveLocker)
+                    if (!TryClearOrdersForStart(30000))
                     {
-                        OrdersActive.Clear();
+                        SendLogMessage("Tester start timed out waiting for active orders", LogMessageType.Error);
+                        return false;
                     }
                 }
                 finally
@@ -1163,10 +1169,26 @@ namespace OsEngine.Market.Servers.Tester
                 }
 
                 TesterRegime = TesterRegime.Play;
+                return true;
             }
             catch (Exception ex)
             {
                 SendLogMessage(ex.ToString(), LogMessageType.Error);
+                return false;
+            }
+        }
+
+        internal bool TryClearOrdersForStart(int timeoutMs)
+        {
+            if (!Monitor.TryEnter(_ordersActiveLocker, timeoutMs)) return false;
+            try
+            {
+                OrdersActive.Clear();
+                return true;
+            }
+            finally
+            {
+                Monitor.Exit(_ordersActiveLocker);
             }
         }
 
