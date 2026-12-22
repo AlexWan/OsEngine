@@ -1047,7 +1047,7 @@ namespace OsEngine.Market.Servers.BingX.BingXFutures
         private DateTime GetPartEndTime(DateTime startTimeData, TimeFrameBuilder timeFrameBuilder, DateTime endTime, DateTime utcNow)
         {
             // Out-of-range windows draw undocumented exchange answers, indistinguishable from real data
-            // A TF-aligned window holds at most MaxCandlesPerRequest-1 grid bars under either endTime boundary semantics
+            // Width of MaxCandlesPerRequest-1 timeframes: an inclusive end bound adds at most one bar
             DateTime partEndTime = startTimeData.AddMinutes(timeFrameBuilder.TimeFrameTimeSpan.TotalMinutes * (MaxCandlesPerRequest - 1));
 
             if (partEndTime > endTime)
