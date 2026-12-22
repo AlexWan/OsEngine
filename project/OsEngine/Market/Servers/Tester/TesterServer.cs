@@ -7301,6 +7301,14 @@ namespace OsEngine.Market.Servers.Tester
             }
         }
 
+        internal static Dictionary<string, string[]> CandleFrames(List<SecurityTester> series)
+        {
+            return (series ?? new List<SecurityTester>())
+                .Where(s => s?.Security?.Name != null && s.DataType == SecurityTesterDataType.Candle)
+                .GroupBy(s => s.Security.Name)
+                .ToDictionary(g => g.Key, g => g.Select(s => s.TimeFrame.ToString()).Distinct().ToArray());
+        }
+
         private void LoadSetSecuritiesTimeFrameSettings()
         {
             string fileName = EngineConfigPath("TestServerSecuritiesTf")
@@ -7335,6 +7343,7 @@ namespace OsEngine.Market.Servers.Tester
             {
                 using (StreamReader reader = new StreamReader(fileName))
                 {
+                    var nativeFrames = _sourceDataType == TesterSourceDataType.Set ? CandleFrames(SecuritiesTester) : null;
                     for (int i = 0; i < SecuritiesTester.Count; i++)
                     {
                         if (reader.EndOfStream == true)
@@ -7347,6 +7356,13 @@ namespace OsEngine.Market.Servers.Tester
                         if (SecuritiesTester[i].Security.Name != security[0])
                         {
                             return;
+                        }
+
+                        // A name-only settings row cannot identify one of several native intervals.
+                        if (nativeFrames != null && nativeFrames.TryGetValue(security[0], out var frames)
+                            && frames.Length > 1 && SecuritiesTester[i].DataType == SecurityTesterDataType.Candle)
+                        {
+                            continue;
                         }
 
                         TimeFrame frame;

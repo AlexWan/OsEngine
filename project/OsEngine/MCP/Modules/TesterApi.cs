@@ -487,6 +487,7 @@ namespace OsEngine.MCP.Modules
             TesterServer server = GetTesterServerRequired();
 
             List<object> securities = new List<object>();
+            var frames = TesterServer.CandleFrames(server.SecuritiesTester);
 
             if (server.Securities != null)
             {
@@ -501,6 +502,7 @@ namespace OsEngine.MCP.Modules
                     securities.Add(new
                     {
                         name = security.Name,
+                        candle_time_frames = frames.TryGetValue(security.Name, out var values) ? values : new string[0],
                         class_name = security.NameClass,
                         lot = security.Lot,
                         price_step = security.PriceStep,
