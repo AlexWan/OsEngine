@@ -363,6 +363,10 @@ namespace OsEngine.Market.Servers.Tester
                     {
                         _fundingSettings.BinanceTimeZoneId = reader.ReadLine();
                     }
+                    if (int.TryParse(reader.ReadLine(), out int steps) && steps >= 0)
+                    {
+                        _marketSlippageSteps = steps;
+                    }
 
                     reader.Close();
                 }
@@ -406,6 +410,7 @@ namespace OsEngine.Market.Servers.Tester
                     writer.WriteLine(_fundingSettings.MoexTimeZoneId);
                     writer.WriteLine(_fundingSettings.BybitTimeZoneId);
                     writer.WriteLine(_fundingSettings.BinanceTimeZoneId);
+                    writer.WriteLine(_marketSlippageSteps);
 
                     writer.Close();
                 }
@@ -1953,7 +1958,7 @@ namespace OsEngine.Market.Servers.Tester
 
                 decimal realPrice = lastCandle.Open;
 
-                ExecuteOnBoardOrder(order, realPrice, time, 0);
+                ExecuteOnBoardOrder(order, realPrice, time, MarketSlippageSteps);
 
                 for (int i = 0; i < OrdersActive.Count; i++)
                 {
@@ -2553,6 +2558,19 @@ namespace OsEngine.Market.Servers.Tester
         private OrderExecutionType _orderExecutionType;
 
         private OrderExecutionType _lastOrderExecutionTypeInFiftyFiftyType;
+
+        private int _marketSlippageSteps;
+
+        public int MarketSlippageSteps
+        {
+            get { return _marketSlippageSteps; }
+            set
+            {
+                if (value < 0 || value == _marketSlippageSteps) return;
+                _marketSlippageSteps = value;
+                Save();
+            }
+        }
 
         public int SlippageToSimpleOrder
         {

@@ -235,6 +235,7 @@ namespace OsEngine.MCP.Modules
                         type = "object",
                         properties = new
                         {
+                            market_slippage_steps = new { type = "integer", minimum = 0 },
                             slippage_to_simple_order = new { type = "integer" },
                             slippage_to_stop_order = new { type = "integer" },
                             order_execution_type = new { type = "string", description = "Limit order execution mode: Touch, Intersection, FiftyFifty" },
@@ -726,6 +727,7 @@ namespace OsEngine.MCP.Modules
 
             return new
             {
+                market_slippage_steps = server.MarketSlippageSteps,
                 slippage_to_simple_order = server.SlippageToSimpleOrder,
                 slippage_to_stop_order = server.SlippageToStopOrder,
                 order_execution_type = server.OrderExecutionType.ToString(),
@@ -743,6 +745,14 @@ namespace OsEngine.MCP.Modules
             }
 
             McpConfigPayloadValidator.Validate(parameters, "tester_execution_set_config", SendLog);
+
+            int marketSteps = 0;
+            bool hasMarketSteps = parameters.TryGetProperty("market_slippage_steps", out JsonElement marketElement);
+            if (hasMarketSteps && (marketElement.ValueKind != JsonValueKind.Number ||
+                !marketElement.TryGetInt32(out marketSteps) || marketSteps < 0))
+            {
+                throw new ArgumentException("market_slippage_steps must be a non-negative integer");
+            }
 
             bool hasOrderExecutionType = false;
             OrderExecutionType parsedOrderExecutionType = default(OrderExecutionType);
@@ -762,6 +772,8 @@ namespace OsEngine.MCP.Modules
 
                 hasOrderExecutionType = true;
             }
+
+            if (hasMarketSteps) server.MarketSlippageSteps = marketSteps;
 
             if (parameters.TryGetProperty("slippage_to_simple_order", out JsonElement slippageSimpleElement)
                 && slippageSimpleElement.ValueKind == JsonValueKind.Number
@@ -1656,6 +1668,7 @@ namespace OsEngine.MCP.Modules
                 time_start = server.TimeStart.ToString("O"),
                 time_end = server.TimeEnd.ToString("O"),
                 order_execution_type = server.OrderExecutionType.ToString(),
+                market_slippage_steps = server.MarketSlippageSteps,
                 slippage_to_simple_order = server.SlippageToSimpleOrder,
                 slippage_to_stop_order = server.SlippageToStopOrder,
                 margin_trading = server.ProfitMarketIsOn,

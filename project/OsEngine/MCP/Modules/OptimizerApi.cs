@@ -411,6 +411,7 @@ namespace OsEngine.MCP.Modules
                             commission_type = new { type = "string", description = "None, OneLotFix, Percent" },
                             commission_value = new { type = "number" },
                             order_execution_type = new { type = "string", description = "Touch, Intersection, FiftyFifty" },
+                            market_slippage_steps = new { type = "integer", minimum = 0 },
                             slippage_to_simple_order = new { type = "integer" },
                             slippage_to_stop_order = new { type = "integer" },
                             start_deposit = new { type = "number" },
@@ -1568,6 +1569,7 @@ namespace OsEngine.MCP.Modules
                 commission_type = master.CommissionType.ToString(),
                 commission_value = master.CommissionValue,
                 order_execution_type = master.OrderExecutionType.ToString(),
+                market_slippage_steps = master.MarketSlippageSteps,
                 slippage_to_simple_order = master.SlippageToSimpleOrder,
                 slippage_to_stop_order = master.SlippageToStopOrder,
                 start_deposit = master.StartDeposit,
@@ -1586,6 +1588,14 @@ namespace OsEngine.MCP.Modules
             EnsureOptimizationIdle("optimizer_trade_settings_set");
 
             OptimizerMaster master = GetMasterRequired();
+
+            int marketSteps = 0;
+            bool hasMarketSteps = parameters.TryGetProperty("market_slippage_steps", out JsonElement marketElement);
+            if (hasMarketSteps && (marketElement.ValueKind != JsonValueKind.Number ||
+                !marketElement.TryGetInt32(out marketSteps) || marketSteps < 0))
+            {
+                throw new ArgumentException("market_slippage_steps must be a non-negative integer");
+            }
 
             // Present enum fields are rejected via RequireEnumField(element, name) before the first mutation.
             if (parameters.TryGetProperty("commission_type", out JsonElement commissionTypeValidateElement))
@@ -1618,6 +1628,8 @@ namespace OsEngine.MCP.Modules
             {
                 master.OrderExecutionType = executionType;
             }
+
+            if (hasMarketSteps) master.MarketSlippageSteps = marketSteps;
 
             if (parameters.TryGetProperty("slippage_to_simple_order", out JsonElement slippageSimpleElement)
                 && slippageSimpleElement.ValueKind == JsonValueKind.Number

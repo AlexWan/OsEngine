@@ -29,6 +29,8 @@
                         <RowDefinition Height="221*"/>
                     </Grid.RowDefinitions>
                     <Grid Name="GridOrdersSettings" >
+                        <Label Name="LabelMarketSteps" Margin="544,85,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                        <TextBox Name="MarketSteps" Margin="665,85,0,0" Width="72" Height="23" HorizontalAlignment="Left" VerticalAlignment="Top"/>
                         <TextBox Name="TextBoxSlippageSimpleOrder" Margin="135,85,0,0" TextWrapping="Wrap"  VerticalAlignment="Top" HorizontalAlignment="Left" Width="96" Height="23"/>
                         <Label Name = "Label32" Content="Limit slippage" HorizontalAlignment="Left" Margin="38,10,0,0" VerticalAlignment="Top" FontSize="14" Height="23" Width="193" />
                         <CheckBox Name = "CheckBoxSlippageLimitOff" Content="Disabled" HorizontalAlignment="Left" Margin="38,0,0,0" VerticalAlignment="Center" Checked="CheckBoxSlippageLimitOff_Checked" Height="23" Width="121"/>

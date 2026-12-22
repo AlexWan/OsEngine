@@ -103,6 +103,16 @@ namespace OsEngine.Market.Servers.Tester
             TextBoxFrom.TextChanged += TextBoxFrom_TextChanged;
             TextBoxTo.TextChanged += TextBoxTo_TextChanged;
 
+            LabelMarketSteps.Content = OsLocalization.ConvertToLocString("Eng:Market, steps_Ru:Market, шаги_");
+            MarketSteps.Text = _server.MarketSlippageSteps.ToString();
+            MarketSteps.LostFocus += (sender, args) =>
+            {
+                if (int.TryParse(MarketSteps.Text, out int steps) && steps >= 0)
+                {
+                    _server.MarketSlippageSteps = steps;
+                }
+                MarketSteps.Text = _server.MarketSlippageSteps.ToString();
+            };
             TextBoxSlippageSimpleOrder.Text = _server.SlippageToSimpleOrder.ToString(new CultureInfo("ru-RU"));
             TextBoxSlippageSimpleOrder.TextChanged += TextBoxSlippageSimpleOrderTextChanged;
 

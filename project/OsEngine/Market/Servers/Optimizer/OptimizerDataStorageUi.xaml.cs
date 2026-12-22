@@ -111,6 +111,16 @@ namespace OsEngine.Market.Servers.Optimizer
             ComboBoxDataSourceType.SelectedItem = _server.SourceDataType;
             ComboBoxDataSourceType.SelectionChanged += ComboBoxDataSourceType_SelectionChanged;
 
+            LabelMarketSteps.Content = OsLocalization.ConvertToLocString("Eng:Market, steps_Ru:Market, шаги_");
+            MarketSteps.Text = _master.MarketSlippageSteps.ToString();
+            MarketSteps.LostFocus += (sender, args) =>
+            {
+                if (int.TryParse(MarketSteps.Text, out int steps) && steps >= 0)
+                {
+                    _master.MarketSlippageSteps = steps;
+                }
+                MarketSteps.Text = _master.MarketSlippageSteps.ToString();
+            };
             TextBoxSlippageSimpleOrder.Text = master.SlippageToSimpleOrder.ToString(new CultureInfo("ru-RU"));
             TextBoxSlippageSimpleOrder.TextChanged += TextBoxSlippageSimpleOrderTextChanged;
 
