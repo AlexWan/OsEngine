@@ -4653,18 +4653,18 @@ namespace OsEngine.Market.Servers.Tester
                         decimal go = array[i][2].ToDecimal();
                         decimal priceStepCost = array[i][3].ToDecimal();
                         decimal priceStep = array[i][4].ToDecimal();
-                        List<string> missing = new List<string>();
-                        if (lot <= 0) missing.Add("Lot");
-                        if (priceStep <= 0) missing.Add("PriceStep");
-                        if (priceStepCost <= 0) missing.Add("PriceStepCost");
-                        MissingSpecFields[secu.Name] = string.Join(", ", missing);
-
                         decimal goSell = 0;
                         DateTime expiration = DateTime.MinValue;
                         decimal minVolume = 0;
                         decimal volumeStep = 0;
 
                         int volDecimals = 0;
+
+                        List<string> missing = new List<string>();
+                        if (lot <= 0) missing.Add("Lot");
+                        if (priceStep <= 0) missing.Add("PriceStep");
+                        if (priceStepCost <= 0) missing.Add("PriceStepCost");
+                        MissingSpecFields[secu.Name] = string.Join(", ", missing);
 
                         if (array[i].Length > 5)
                         {

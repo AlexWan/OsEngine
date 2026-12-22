@@ -2232,15 +2232,15 @@ namespace OsEngine.Market.Servers.Optimizer
                         decimal go = array[i][2].ToDecimal();
                         decimal priceStepCost = array[i][3].ToDecimal();
                         decimal priceStep = array[i][4].ToDecimal();
+
+                        int volDecimals = 0;
+                        decimal goSell = 0;
+
                         List<string> missing = new List<string>();
                         if (lot <= 0) missing.Add("Lot");
                         if (priceStep <= 0) missing.Add("PriceStep");
                         if (priceStepCost <= 0) missing.Add("PriceStepCost");
                         MissingSpecFields[secu.Name] = string.Join(", ", missing);
-
-
-                        int volDecimals = 0;
-                        decimal goSell = 0;
 
                         if (array[i].Length > 5)
                         {

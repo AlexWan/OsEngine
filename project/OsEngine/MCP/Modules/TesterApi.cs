@@ -884,7 +884,7 @@ namespace OsEngine.MCP.Modules
 
                 System.Threading.Thread.Sleep(50);
             }
-
+            // Validate only after the readiness gate has populated the securities.
             if (SpecValidation.Enabled(parameters))
             {
                 List<string> errors = SpecValidation.Errors(server.Securities, server.MissingSpecFields);
