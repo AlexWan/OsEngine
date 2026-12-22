@@ -139,6 +139,15 @@ namespace OsEngine.Market.Servers.XT.XTSpot
                 {
                     UnsubscribeFromAllWebSockets();
                     _subscribedSecurities.Clear();
+
+                    if (_publicSubscriptionPayloads != null)
+                    {
+                        lock (_publicSubscriptionPayloads)
+                        {
+                            _publicSubscriptionPayloads.Clear();
+                        }
+                    }
+
                     DeleteWebSocketConnection();
                     _marketDepths.Clear();
                 }
@@ -822,6 +831,7 @@ namespace OsEngine.Market.Servers.XT.XTSpot
                     //}
 
                     webSocketPublicNew.EmitOnPing = true;
+                    webSocketPublicNew.StrictDataLiveness = true;
                     webSocketPublicNew.OnOpen += WebSocketPublicNew_OnOpen;
                     webSocketPublicNew.OnMessage += WebSocketPublicNew_OnMessage;
                     webSocketPublicNew.OnError += WebSocketPublicNew_OnError;
@@ -1082,12 +1092,57 @@ namespace OsEngine.Market.Servers.XT.XTSpot
                     {
                         SendLogMessage("XTSpot WebSocket Public connection open", LogMessageType.System);
                         CheckSocketsActivate();
+
+                        // Replay only after the whole server is active again; a half-open activation must not send subscriptions.
+                        if (ServerStatus == ServerConnectStatus.Connect
+                            && IsCompletelyDeleted == false)
+                        {
+                            ReplayPublicSubscriptions(sender);
+                        }
                     }
                 }
                 catch (Exception ex)
                 {
                     SendLogMessage(ex.ToString(), LogMessageType.Error);
                 }
+            }
+
+            private void ReplayPublicSubscriptions(object sender)
+            {
+                WebSocketDeflate socket = sender as WebSocketDeflate;
+
+                if (socket == null
+                    || _publicSubscriptionPayloads == null)
+                {
+                    return;
+                }
+
+                bool isPrimary = _webSocketPublic.Count > 0 && ReferenceEquals(_webSocketPublic[0], socket);
+                List<PublicSubscriptionPayload> snapshot = new List<PublicSubscriptionPayload>();
+
+                lock (_publicSubscriptionPayloads)
+                {
+                    foreach (PublicSubscriptionPayload entry in _publicSubscriptionPayloads)
+                    {
+                        if (isPrimary || ReferenceEquals(entry.Socket, socket))
+                        {
+                            entry.Socket = socket;
+                            snapshot.Add(entry);
+                        }
+                    }
+                }
+
+                if (snapshot.Count == 0)
+                {
+                    return;
+                }
+
+                foreach (PublicSubscriptionPayload entry in snapshot)
+                {
+                    socket.SendAsync(entry.Payload);
+                }
+
+                SendLogMessage($"XTSpot public subscriptions replayed on open. socket={_webSocketPublic.IndexOf(socket)}, count={snapshot.Count}", LogMessageType.System);
             }
 
             private void _webSocketPrivate_OnError(object sender, ErrorEventArgs e)
@@ -1262,6 +1317,15 @@ namespace OsEngine.Market.Servers.XT.XTSpot
 
             private List<string> _subscribedSecurities = new List<string>();
 
+            // Verbatim payloads replayed on socket open; the XT server keeps no subscription state between connections.
+            private List<PublicSubscriptionPayload> _publicSubscriptionPayloads = new List<PublicSubscriptionPayload>();
+
+            private sealed class PublicSubscriptionPayload
+            {
+                public string Payload;
+                public WebSocketDeflate Socket;
+            }
+
             private RateGate _rateGateSubscribed = new RateGate(1, TimeSpan.FromMilliseconds(200));
 
             private DateTime _lastSplitAttemptUtc;
@@ -1378,8 +1442,22 @@ namespace OsEngine.Market.Servers.XT.XTSpot
 
                     if (webSocketPublic != null)
                     {
-                        webSocketPublic.SendAsync($"{{\"method\":\"subscribe\",\"params\":[\"depth_update@{security.Name}\", \"depth@{security.Name},{20}\"],\"id\":\"{TimeManager.GetUnixTimeStampMilliseconds()}\"}}");
-                        webSocketPublic.SendAsync($"{{\"method\":\"subscribe\",\"params\":[\"trade@{security.Name}\"],\"id\":\"{TimeManager.GetUnixTimeStampMilliseconds()}\"}}");
+                        string depthPayload = $"{{\"method\":\"subscribe\",\"params\":[\"depth_update@{security.Name}\", \"depth@{security.Name},{20}\"],\"id\":\"{TimeManager.GetUnixTimeStampMilliseconds()}\"}}";
+                        string tradePayload = $"{{\"method\":\"subscribe\",\"params\":[\"trade@{security.Name}\"],\"id\":\"{TimeManager.GetUnixTimeStampMilliseconds()}\"}}";
+
+                        webSocketPublic.SendAsync(depthPayload);
+                        webSocketPublic.SendAsync(tradePayload);
+
+                        if (_publicSubscriptionPayloads == null)
+                        {
+                            _publicSubscriptionPayloads = new List<PublicSubscriptionPayload>();
+                        }
+
+                        lock (_publicSubscriptionPayloads)
+                        {
+                            _publicSubscriptionPayloads.Add(new PublicSubscriptionPayload { Payload = depthPayload, Socket = webSocketPublic });
+                            _publicSubscriptionPayloads.Add(new PublicSubscriptionPayload { Payload = tradePayload, Socket = webSocketPublic });
+                        }
                     }
 
                 }
