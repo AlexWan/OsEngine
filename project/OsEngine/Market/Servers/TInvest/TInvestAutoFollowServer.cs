@@ -1884,8 +1884,6 @@ namespace OsEngine.Market.Servers.TInvest
             }
             catch
             {
-                // bug-0679: ПОЛНЫЙ helper — молчаливый return false при живом IsConnected
-                // давал зомби-обёртку с брошенной записью внутри
                 AbandonDataStreamWrite(streamWrapper, null);
                 return false;
             }
@@ -1909,13 +1907,6 @@ namespace OsEngine.Market.Servers.TInvest
             }, TaskContinuationOptions.OnlyOnFaulted);
         }
 
-        // bug-0679: единый helper «безопасно бросить запись» (текстово-идентичная копия в
-        // TInvestServer). Брошенная по Wait-таймауту запись остаётся in-flight
-        // в Grpc.Net.Client, следующая запись на тот же вызов мгновенно падает
-        // «Can't write the message because the previous write is in progress». Снимает
-        // коллизионный guard только Dispose вызова — обрываем сразу, БЕЗ CompleteAsync и
-        // БЕЗ ожидания ReadingTask (иначе до +10с под локом). writeTask == null на catch-
-        // сайтах вне области видимости задачи (коллизия прилетает исключением из Wait).
         private void AbandonDataStreamWrite(MarketDataStreamWrapper streamWrapper, Task writeTask)
         {
             if (streamWrapper == null)
@@ -2008,8 +1999,6 @@ namespace OsEngine.Market.Servers.TInvest
                                 LastMessageTime = DateTime.UtcNow,
                             };
                             _marketDataStreams.Add(streamWrapperCommon);
-                            // bug-0679 (правка C): helper@1668 вскрыл проигнорированный bool —
-                            // без проверки запись ниже пошла бы на null-клиент
                             if (TryReconnectDataStream(streamWrapperCommon) == false)
                             {
                                 SendLogMessage("Autofollow. Failed to (re)connect market data stream " + streamWrapperCommon.Name, LogMessageType.Error);
@@ -2042,7 +2031,6 @@ namespace OsEngine.Market.Servers.TInvest
                                 LastMessageTime = DateTime.UtcNow,
                             };
                             _marketDataStreams.Add(streamWrapperMarketDepth);
-                            // bug-0679 (правка C): проверка результата реконнекта, см. Common выше
                             if (TryReconnectDataStream(streamWrapperMarketDepth) == false)
                             {
                                 SendLogMessage("Autofollow. Failed to (re)connect market data stream " + streamWrapperMarketDepth.Name, LogMessageType.Error);

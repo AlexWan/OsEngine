@@ -12,7 +12,6 @@ using Tinkoff.InvestApi.V1;
 
 namespace OsEngine.Market.Servers.TInvest.Entity
 {
-    // Вид подписки, отслеживаемый для проверки ack (BUG-0130 R1).
     public enum MarketDataSubType
     {
         Trades,
@@ -42,12 +41,12 @@ namespace OsEngine.Market.Servers.TInvest.Entity
         // время запроса GetMySubscriptions для реконсиляции подписок (минимальное значение - не запрошено)
         public DateTime ReconcileRequestTime { get; set; }
 
-        // FIX-0472 (R5/R7.1): состояние блока стрима по бюджету брокера (80001).
-        // Ставит читатель при ResourceExhausted, читает ватчдог перед respawn
         public DateTime StreamBlockedUntilUtc { get; set; }
         public int StreamBlockCount { get; set; }
         public Exception LastReconnectError { get; set; }
-        #region Subscriptions ack verification (BUG-0130)
+
+        internal long ArmGeneration;
+        #region Subscriptions ack verification
 
         public static readonly TimeSpan MARKET_DATA_ACK_TIMEOUT = TimeSpan.FromSeconds(60);
         public static readonly TimeSpan RESUB_BACKOFF = TimeSpan.FromMinutes(2);
