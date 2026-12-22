@@ -338,6 +338,7 @@ namespace OsEngine.MCP.Modules
                         type = "object",
                         properties = new
                         {
+                            strict_specs = SpecValidation.Schema,
                             fast_forward = new { type = "boolean", description = "Enable fast forward immediately after start" }
                         },
                         required = new string[0]
@@ -882,6 +883,12 @@ namespace OsEngine.MCP.Modules
                 }
 
                 System.Threading.Thread.Sleep(50);
+            }
+
+            if (SpecValidation.Enabled(parameters))
+            {
+                List<string> errors = SpecValidation.Errors(server.Securities, server.MissingSpecFields);
+                if (errors.Count > 0) throw new InvalidOperationException(string.Join("; ", errors));
             }
 
             server.TestingStart();

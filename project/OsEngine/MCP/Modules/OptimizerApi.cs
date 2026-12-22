@@ -189,7 +189,7 @@ namespace OsEngine.MCP.Modules
                         break;
 
                     case "optimizer_start":
-                        response.Result = Start();
+                        response.Result = Start(request.Params);
                         break;
 
                     case "optimizer_stop":
@@ -513,7 +513,7 @@ namespace OsEngine.MCP.Modules
                 {
                     Name = "optimizer_start",
                     Description = "Start the optimization. Returns started=false with the list of errors if the readiness checks fail",
-                    InputSchema = new { type = "object", properties = new { }, required = new string[0] }
+                    InputSchema = new { type = "object", properties = new { strict_specs = SpecValidation.Schema }, required = new string[0] }
                 },
                 new McpTool
                 {
@@ -2621,7 +2621,7 @@ namespace OsEngine.MCP.Modules
             _timeToEnd = null;
         }
 
-        private object Start()
+        private object Start(JsonElement parameters)
         {
             OptimizerMaster master = GetMasterRequired();
 
@@ -2631,6 +2631,10 @@ namespace OsEngine.MCP.Modules
             }
 
             List<string> errors = master.CheckReadyDataHeadless();
+            if (SpecValidation.Enabled(parameters))
+            {
+                errors.AddRange(SpecValidation.Errors(master.Storage.Securities, master.Storage.MissingSpecFields));
+            }
 
             if (errors.Count > 0)
             {

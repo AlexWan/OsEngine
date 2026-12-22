@@ -4626,6 +4626,8 @@ namespace OsEngine.Market.Servers.Tester
 
         #region Storage of additional security data: GO, Multipliers, Lots
 
+        internal readonly Dictionary<string, string> MissingSpecFields = new Dictionary<string, string>();
+
         private void SetToSecuritiesDopSettings()
         {
             lock (_securitiesWithCompleteSpecSettings)
@@ -4634,6 +4636,7 @@ namespace OsEngine.Market.Servers.Tester
             }
 
             string pathToSecuritySettings = GetSecuritiesSettingsPath();
+            MissingSpecFields.Clear();
             List<string[]> array = LoadSecurityDopSettings(pathToSecuritySettings);
 
             for (int i = 0; array != null && i < array.Count; i++)
@@ -4650,6 +4653,12 @@ namespace OsEngine.Market.Servers.Tester
                         decimal go = array[i][2].ToDecimal();
                         decimal priceStepCost = array[i][3].ToDecimal();
                         decimal priceStep = array[i][4].ToDecimal();
+                        List<string> missing = new List<string>();
+                        if (lot <= 0) missing.Add("Lot");
+                        if (priceStep <= 0) missing.Add("PriceStep");
+                        if (priceStepCost <= 0) missing.Add("PriceStepCost");
+                        MissingSpecFields[secu.Name] = string.Join(", ", missing);
+
                         decimal goSell = 0;
                         DateTime expiration = DateTime.MinValue;
                         decimal minVolume = 0;
