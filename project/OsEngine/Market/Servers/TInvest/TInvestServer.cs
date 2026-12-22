@@ -229,21 +229,25 @@ namespace OsEngine.Market.Servers.TInvest
                 {
                     if (ServerStatus != ServerConnectStatus.Connect)
                     {
-                        // BUG-0690: единый чоук-поинт сброса троттл-записи — после любого дисконнекта первая
-                        // строка новой потери печатается (покрывает суточный цикл треда, дисконнект при потере order-state и внешние дисконнекты)
                         _lastStreamLostName = null;
 
                         Thread.Sleep(1000);
                         continue;
                     }
 
-                    if (_securitiesDictionary.Count == 0)
+                    if (_securitiesDictionary.Count == 0 && _useStreamForMarketData)
                     {
                         Thread.Sleep(1000);
                         continue;
                     }
 
                     DateTime utcTime = DateTime.UtcNow;
+
+                    if (IsMdResubHoldActive())
+                    {
+                        _useStreamForMarketData = false;
+                        SweepDeadMarketDataWrappers();
+                    }
 
                     if (_lastTimeEntryLogicConnectionCheckThread != DateTime.MinValue
                         && _lastTimeEntryLogicConnectionCheckThread.Hour == 2
@@ -263,17 +267,17 @@ namespace OsEngine.Market.Servers.TInvest
                     bool streamsIsLost = false;
                     string lostStreamName = null;
 
-                    // BUG-0262: один volatile-read — согласованный снимок на оба скана ниже;
-                    // enumerация immutable-снимка, писатель публикует новый список
                     List<MarketDataStreamWrapper> streamsSnapshot = _marketDataStreams;
 
                     if (streamsSnapshot != null)
                     {
-                        // BUG-0130: проверка ack подписок раз за итерацию. Решения state-машины
-                        // исполняет только этот поток: Error-лог, ретрай штатным TryReconnectDataStream
-                        // (под его локом), форс-дисконнект участком ниже (R2/R3).
                         foreach (var stream in streamsSnapshot)
                         {
+                            if (IsMdResubHoldActive())
+                            {
+                                continue;
+                            }
+
                             switch (stream.CheckAckDeadlines(utcTime))
                             {
                                 case MarketDataAckAction.LogError:
@@ -287,8 +291,6 @@ namespace OsEngine.Market.Servers.TInvest
                                     }
                                     break;
                                 case MarketDataAckAction.Escalate:
-                                    // BUG-0130 R3: при вооружённом бэк-оффе эскалация ждёт его истечения (CONTRACT :110-111);
-                                    // fatally-ack дедлайн не вооружает — дисконнект сразу. Чтение гейта под локом (R6).
                                     if (stream.IsBackoffOpen(utcTime))
                                     {
                                         lostStreamName = stream.Name;
@@ -347,10 +349,6 @@ namespace OsEngine.Market.Servers.TInvest
                             continue;
                         }
 
-                        // BUG-0690: троттл по имени не чаще раза в 60 с (повтор на 2-й секунде не несёт
-                        // диагностики; в поле это дал 538 строк за эпизод). Ограничение: при мигании двух
-                        // имён каждые 2 с теоретически возможен alternating-спам (каждый отчёт сбивает таймер
-                        // другого) — недостижим при детерминированном обходе стримов: потеря возвращается одна
                         if (ShouldReportStreamLost(lostStreamName, utcTime, _lastStreamLostNoticeUtc, _lastStreamLostName))
                         {
                             _lastStreamLostNoticeUtc = utcTime;
@@ -439,7 +437,6 @@ namespace OsEngine.Market.Servers.TInvest
                         else if (lostStreamName != null
                             && lostStreamName.StartsWith("Market data stream"))
                         {
-                            // BUG-0262: снимок на этот участок ватчдога (поле публикуется целиком)
                             List<MarketDataStreamWrapper> watchdogStreams = _marketDataStreams;
                             MarketDataStreamWrapper streamToReconnect = watchdogStreams.FirstOrDefault(s => s.Name == lostStreamName);
                             if (streamToReconnect != null)
@@ -454,17 +451,27 @@ namespace OsEngine.Market.Servers.TInvest
                                     continue;
                                 }
 
-                                // FIX-0472 (R6): гашение livelock мгновенных respawn при исчерпании
-                                // токенного бюджета стримов (80001, детектор — в catch читателя).
-                                // Эскалация проверяется ДО временного гейта: третий блок эскалирует сразу
+                                bool mdHoldWasActive = IsMdResubHoldActive();
                                 bool fix472Escalate = false;
                                 if (streamToReconnect.StreamBlockCount >= 3)
                                 {
+                                    ArmMdResubHold();
+                                    if (mdHoldWasActive)
+                                    {
+                                        Thread.Sleep(2000);
+                                        continue;
+                                    }
+
                                     fix472Escalate = true;
                                     SendLogMessage("Stream " + streamToReconnect.Name
                                         + " blocked 3 times (token stream budget). Forced disconnect. Last error: "
                                         + (streamToReconnect.LastReconnectError == null
                                             ? "(none)" : streamToReconnect.LastReconnectError.Message), LogMessageType.System);
+                                }
+                                else if (mdHoldWasActive)
+                                {
+                                    Thread.Sleep(2000);
+                                    continue;
                                 }
                                 else if (DateTime.UtcNow < streamToReconnect.StreamBlockedUntilUtc)
                                 {
@@ -502,6 +509,13 @@ namespace OsEngine.Market.Servers.TInvest
                                     Thread.Sleep(2000);
                                     continue;
                                 }
+
+                                if (!fix472Escalate && HasFreshResourceExhausted())
+                                {
+                                    ArmMdResubHold();
+                                    Thread.Sleep(2000);
+                                    continue;
+                                }
                             }
                         }
 
@@ -519,12 +533,9 @@ namespace OsEngine.Market.Servers.TInvest
                     }
                     else
                     {
-                        // FIX-0472 (Часть 4): возврат в стрим-режим только при подтверждённом
-                        // бюджете (GetFreeMdStreamSlots с перевызовом протухшего тарифа, R1).
-                        // Already-polled подписки не промоутятся — новые пойдут в стримы
-                        // BUG-0262: одиночный volatile-read гейта наличия
                         List<MarketDataStreamWrapper> mdStreamsGate = _marketDataStreams;
                         if (_useStreamForMarketData == false
+                            && IsMdResubHoldActive() == false
                             && mdStreamsGate != null
                             && GetFreeMdStreamSlots() > 0)
                         {
@@ -550,8 +561,6 @@ namespace OsEngine.Market.Servers.TInvest
                             }
                         }
 
-                        // bug-0023 F2: order book staleness. Predicates and re-subscription live here only (C1);
-                        // the reader failure hook just raises the pending flag, no stream access from reader thread
                         List<string> obProbes = OrderBookProbeSnapshot();
 
                         if (obProbes.Count > 0)
@@ -647,10 +656,6 @@ namespace OsEngine.Market.Servers.TInvest
                     _isReconnectByOrdersData = false;
                     _isReconnectByPingPortfoliosData = false;
 
-                    // BUG-0262 (формулировка ОдБ): исключение из гонки plain List абортировало этот тик
-                    // (catch вложен в while(true), тред жив) и при churn срывало сканы до хвоста списка —
-                    // starvation надзора; индексный цикл реконсиляции давал AOORE; Add‖Add терял обёртки
-                    // и оставлял утёкший gRPC-стрим. Фикс — CWS-публикация, см. MutateMarketDataStreams
                     SendLogMessage(ex.ToString(), LogMessageType.System);
                     Thread.Sleep(5000);
                 }
@@ -749,7 +754,6 @@ namespace OsEngine.Market.Servers.TInvest
                 _portfolioDataStream = null;
                 _positionsDataStream = null;
                 _myOrderStateDataStream = null;
-                // BUG-0262: публикация пустого списка через helper; if-гейт сохраняет no-op при null
                 if (_marketDataStreams != null)
                 {
                     MutateMarketDataStreams(streams => streams.Clear());
@@ -768,7 +772,6 @@ namespace OsEngine.Market.Servers.TInvest
                 _lastPortfolioDataTime = DateTime.UtcNow;
                 _lastPositionsDataTime = DateTime.UtcNow;
 
-                // bug-0023 F2: dispose reinitializes order book staleness state (R3), R1: including the schedule cache
                 _lastOrderBookTimeUtc.Clear();
                 _obResubLastTryUtc.Clear();
                 _obResubAttempts.Clear();
@@ -822,11 +825,6 @@ namespace OsEngine.Market.Servers.TInvest
 
         private readonly object _orderNumbersLocker = new object();
 
-        // BUG-0802: время создания записи маппинга для bounded-сноса (SweepOrderMaps).
-        // Паре _orderNumbers/_orderPrices нужен кап: заявка, вечно приходящая с pseudo-id,
-        // не чистится стрим-гейдом и оседает на весь процесс. Снос старых пар безопасен:
-        // живая заявка возвращается каналом «recreate из identity-confirmed ответа»
-        // на следующем missed-check хаба (пин P8 харнесса BUG-0802, live tr523).
         private readonly ConcurrentDictionary<string, DateTime> _orderNumberAddedUtc = new ConcurrentDictionary<string, DateTime>();
 
         private const int OrderMapTrimThreshold = 500;
@@ -852,11 +850,6 @@ namespace OsEngine.Market.Servers.TInvest
         // лимит стримов маркет-даты: обновляется из тарифа пользователя (GetUserTariff)
         private int _maxMarketDataStreams = 16;
 
-        // FIX-0472 (R1/R4 + U-03): бюджет стримов по тарифу. Снимок пишется ОДНИМ блоком под
-        // _tariffSnapshotLock по успешному ответу; -1 = тариф неизвестен (только до первого
-        // успешного ответа — при сбоях перевода остаётся последний снимок, не unknown).
-        // All-агрегаты — по всем записям StreamLimits, только диагностика (BUG-0678:
-        // FormatMdBudget); в формулу бюджета не входят: тариф построчный (LimitAll = мин. Limit, OpenAll = сумма Open)
         private static readonly object _tariffSnapshotLock = new object();
         private int _tariffMdStreamLimit = -1;
         private int _tariffMdStreamOpen = 0;
@@ -868,21 +861,22 @@ namespace OsEngine.Market.Servers.TInvest
         private DateTime _tariffMdStreamTime = DateTime.MinValue;
         private DateTime _bonusDecisionLogUtc = DateTime.MinValue;
 
-        // FIX-0472 (R7.2): монотонный суффикс имён обёрток: (Count+1) переиспользует имена после
-        // удалений пустых стримов ватчдогом и ломает поиск потерянного стрима по имени
         private int _streamNameSeq = 0;
 
-        // FIX-0472: троттл System-уведомлений пропуска/раслипанию (не чаще одного в минуту)
         private DateTime _lastFix472NoticeUtc = DateTime.MinValue;
 
-        // BUG-0690: троттл-запись строки «Stream is lost». Тред один (ConnectionCheckThread) — локи не нужны;
-        // имя сбрасывается единым чоук-поинтом в гейте статуса, чтобы первая строка новой потери печаталась
+        private static readonly int[] _mdResubHoldSeconds = { 150, 300, 600, 1200 };
+        private DateTime _mdResubHoldUntilUtc = DateTime.MinValue;
+        private int _mdResubLadderLevel;
+        private int _mdResubArmedThisHold;
+        private long _mdResubArmGeneration;
+        private DateTime _lastResourceExhaustedUtc = DateTime.MinValue;
+        private DateTime _lastMdResubHoldNoticeUtc = DateTime.MinValue;
+
         private DateTime _lastStreamLostNoticeUtc = DateTime.MinValue;
 
         private string _lastStreamLostName;
 
-        // BUG-0690: предикат троттла строки «Stream is lost». Строгое «>» важно: ровно 60 с — ещё тишина.
-        // Обычное сравнение строк null-safe: оба null — имена равны
         private static bool ShouldReportStreamLost(string lostStreamName, DateTime utcTime, DateTime lastNoticeUtc, string lastStreamLostName)
         {
             return lostStreamName != lastStreamLostName
@@ -1088,7 +1082,6 @@ namespace OsEngine.Market.Servers.TInvest
 
         private void SendCurrentSecurities()
         {
-            // публикация замороженного снимка рабочего списка: торговые читатели видят только целиком опубликованные списки (BUG-0261)
             _securities = new List<Security>(_securitiesWorking);
 
             // снимок списка: события движку получают отдельную копию, потребители не мутируют публикацию
@@ -1585,7 +1578,6 @@ namespace OsEngine.Market.Servers.TInvest
 
                     newSecurity.State = SecurityStateType.Activ;
                     _securitiesWorking.Add(newSecurity);
-                    // Add через ICollection: дубль ключа -> ArgumentException, как в Dictionary (bug-0112, см. ~:3999, review-20261129-003)
                     ((ICollection<KeyValuePair<string, Security>>)_securitiesDictionary)
                         .Add(new KeyValuePair<string, Security>(newSecurity.NameId, newSecurity));
                 }
@@ -1598,13 +1590,10 @@ namespace OsEngine.Market.Servers.TInvest
 
         private volatile List<Security> _securities = new List<Security>();
 
-        // рабочий список писателя: Add под _getSecuritiesLocker; читатели-трейды видят только замороженные публикации в _securities (BUG-0261)
         private List<Security> _securitiesWorking = new List<Security>();
 
-        // BUG-0717: читатели без лока на горячих путях (GetSecurityByIdFast, Count == 0); все писатели под _getSecuritiesLocker
         private ConcurrentDictionary<string, Security> _securitiesDictionary = new ConcurrentDictionary<string, Security>();
 
-        // BUG-0717: читатель на каждом тике сделки (ProcessMarketDataResponse) без лока; все писатели под _getSecuritiesLocker
         private ConcurrentDictionary<string, TinSecuritiesRisksFutures> _tSecuritiesRiskFutures = new ConcurrentDictionary<string, TinSecuritiesRisksFutures>();
 
         private Security GetSecurityByIdFast(string instrumentId)
@@ -2525,8 +2514,15 @@ namespace OsEngine.Market.Servers.TInvest
                      && ServerStatus != ServerConnectStatus.Disconnect)
                 {
                     SendLogMessage(OsLocalization.Market.Label322 + "\n Security: " + security.Name, LogMessageType.Error);
-                    ServerStatus = ServerConnectStatus.Disconnect;
-                    DisconnectEvent?.Invoke();
+                    if (HasFreshResourceExhausted())
+                    {
+                        ArmMdResubHold();
+                    }
+                    else
+                    {
+                        ServerStatus = ServerConnectStatus.Disconnect;
+                        DisconnectEvent?.Invoke();
+                    }
                 }
             }
 
@@ -2731,9 +2727,6 @@ namespace OsEngine.Market.Servers.TInvest
 
         private void GetUserLimits()
         {
-            // FIX-0472 (R1): время ПОПЫТКИ — неуспешный вызов не должен провоцировать
-            // перевызов на каждый запрос бюджета. Значения НЕ обнуляются на время вызова
-            // (U-03): конкурентный бюджет видит последний снимок, а не «unknown» посреди рефреша
             _tariffMdStreamTime = DateTime.UtcNow;
 
             GetUserTariffRequest request = new GetUserTariffRequest();
@@ -2768,7 +2761,6 @@ namespace OsEngine.Market.Servers.TInvest
                 StreamLimit sl = response.StreamLimits[i];
                 limits += $"\n {sl.Open}/{sl.Limit}: {sl.Streams}";
 
-                // FIX-0472 (R4): All-агрегат по всем записям: самый тесный Limit, суммарный Open
                 if (sl.Limit > 0 && (limitAll == 0 || sl.Limit < limitAll))
                     limitAll = sl.Limit;
                 openAll += sl.Open;
@@ -2780,7 +2772,6 @@ namespace OsEngine.Market.Servers.TInvest
                         // запас в один стрим - на переподключение
                         maxStreams = Math.Max(2, sl.Limit - 1);
 
-                        // FIX-0472: снимок тарифа для GetFreeMdStreamSlots (учитываем Open, а не только Limit)
                         mdLimit = sl.Limit;
                         mdOpen = sl.Open;
                     }
@@ -2808,23 +2799,141 @@ namespace OsEngine.Market.Servers.TInvest
             SendLogMessage($"User stream limits: {limits}", LogMessageType.User);
         }
 
-        /// <summary>
-        /// FIX-0472 (1.2): свободные слоты MD-стримов по токенному бюджету брокера.
-        /// BUG-0678: бюджет построчный по MarketDataStreamService — лимиты брокера действуют по
-        /// строке сервиса, MD-стрим занимает только свою MD-линию; кросс-строчный агрегат
-        /// (бывш. R4: min по всем Limit минус ΣOpen) запирал гейт на общем токене при свободной
-        /// MD-линии. Формула: limitMd − 1 (запас на переподключение) − max(openMd, локальные+3).
-        /// На минимальном тарифе бюджет схлопывается в 0 — консервативно, в polling (M-B8).
-        /// Перевызв тарифа при возрасте &gt; 2 минут (R1); тариф неизвестен — только локальная сторона.
-        /// </summary>
+        private bool IsMdResubHoldActive()
+        {
+            return DateTime.UtcNow < _mdResubHoldUntilUtc;
+        }
+
+        private bool HasFreshResourceExhausted()
+        {
+            return _lastResourceExhaustedUtc != DateTime.MinValue
+                && DateTime.UtcNow - _lastResourceExhaustedUtc <= TimeSpan.FromMinutes(10);
+        }
+
+        private void NoteResourceExhausted()
+        {
+            _lastResourceExhaustedUtc = DateTime.UtcNow;
+        }
+
+        private void ArmMdResubHold()
+        {
+            // The existing MD lock protects state for both production callers and reflection-based tests.
+            lock (_marketDataStreamLocker)
+            {
+                if (IsMdResubHoldActive() && Volatile.Read(ref _mdResubArmedThisHold) == 1)
+                {
+                    _useStreamForMarketData = false;
+                    return;
+                }
+
+                if (!IsMdResubHoldActive())
+                {
+                    Interlocked.Exchange(ref _mdResubArmedThisHold, 0);
+                }
+
+                if (Interlocked.CompareExchange(ref _mdResubArmedThisHold, 1, 0) != 0)
+                {
+                    _useStreamForMarketData = false;
+                    return;
+                }
+
+                _mdResubLadderLevel = Math.Min(_mdResubHoldSeconds.Length, _mdResubLadderLevel + 1);
+                Interlocked.Increment(ref _mdResubArmGeneration);
+                _mdResubHoldUntilUtc = DateTime.UtcNow.AddSeconds(_mdResubHoldSeconds[_mdResubLadderLevel - 1]);
+                _useStreamForMarketData = false;
+            }
+
+            SweepDeadMarketDataWrappers();
+        }
+
+        private void TryResetMdResubHold(MarketDataStreamWrapper streamWrapper)
+        {
+            if (_mdResubLadderLevel == 0 && _mdResubHoldUntilUtc == DateTime.MinValue)
+            {
+                return;
+            }
+
+            if (streamWrapper.ArmGeneration < Interlocked.Read(ref _mdResubArmGeneration))
+            {
+                return;
+            }
+
+            lock (_marketDataStreamLocker)
+            {
+                // Recheck under the lock: a pre-arm reader must not clear a newly armed window.
+                if (streamWrapper.ArmGeneration < _mdResubArmGeneration)
+                {
+                    return;
+                }
+
+                _mdResubLadderLevel = 0;
+                _mdResubHoldUntilUtc = DateTime.MinValue;
+                Interlocked.Exchange(ref _mdResubArmedThisHold, 0);
+            }
+        }
+
+        private void SweepDeadMarketDataWrappers()
+        {
+            List<MarketDataStreamWrapper> snapshot = _marketDataStreams;
+            if (snapshot == null)
+            {
+                return;
+            }
+
+            List<MarketDataStreamWrapper> dead = snapshot.Where(s => !s.IsConnected).ToList();
+            if (dead.Count == 0)
+            {
+                return;
+            }
+
+            foreach (MarketDataStreamWrapper wrapper in dead)
+            {
+                foreach (KeyValuePair<string, MarketDataStreamWrapper> pair in _securityStreamMap.ToArray())
+                {
+                    if (!ReferenceEquals(pair.Value, wrapper))
+                    {
+                        continue;
+                    }
+
+                    MarketDataStreamWrapper removed;
+                    if (_securityStreamMap.TryRemove(pair.Key, out removed)
+                        && _securitiesDictionary.TryGetValue(pair.Key, out Security security))
+                    {
+                        TryAddToPollSubscribed(security);
+                    }
+                }
+            }
+
+            MutateMarketDataStreams(streams =>
+            {
+                foreach (MarketDataStreamWrapper wrapper in dead)
+                {
+                    if (!wrapper.IsConnected)
+                    {
+                        streams.Remove(wrapper);
+                    }
+                }
+            });
+        }
+
         private int GetFreeMdStreamSlots()
         {
+            if (IsMdResubHoldActive())
+            {
+                if (DateTime.UtcNow - _lastMdResubHoldNoticeUtc > TimeSpan.FromSeconds(60))
+                {
+                    _lastMdResubHoldNoticeUtc = DateTime.UtcNow;
+                    SendLogMessage("MD bonus decision: result=suppressed_by_hold until "
+                        + _mdResubHoldUntilUtc.ToString("HH:mm:ss") + " UTC", LogMessageType.System);
+                }
+                return 0;
+            }
+
             if (DateTime.UtcNow - _tariffMdStreamTime > TimeSpan.FromMinutes(2))
             {
                 GetUserLimits();
             }
 
-            // BUG-0262: один снимок на пару read — не двойное чтение volatile-поля
             List<MarketDataStreamWrapper> streamsForCount = _marketDataStreams;
             int localCount = streamsForCount == null ? 0 : streamsForCount.Count;
 
@@ -2839,14 +2948,9 @@ namespace OsEngine.Market.Servers.TInvest
                 localFree = Math.Max(0, _maxMarketDataStreams - localCount);
             }
 
-            // BUG-0678: MD-строки в тарифе нет -> limitMd = -1; прежнее условие limitAll <= 0
-            // им поглощается и из формулы вышло (построчная модель)
             if (limitMd <= 0)
                 return localFree;
 
-            // BUG-0678: -1 — запас на переподключение; +3 — slack-резерв: свои портфель/позиции/ордера
-            // брокер считает по OTHER строкам StreamLimits и в MD-линию не входят, резерв чисто страховочный.
-            // Open может быть накопительным (поле 26.11: ночные Open>Limit) — перелёт покрывает R5-детектор 80001.
             int serverFree = Math.Max(0, limitMd - 1 - Math.Max(openMd, localCount + 3));
 
             // Open>Limit is a contradictory snapshot: allow capped revival while no wrapper is R5-blocked
@@ -2883,15 +2987,12 @@ namespace OsEngine.Market.Servers.TInvest
             return Math.Min(serverFree, localFree);
         }
 
-        // BUG-0678: слагаемые бюджета для диагностики отказа в polling. Читает снимок под
-        // _tariffSnapshotLock; GetUserLimits() НЕ вызывает — частота логов равна частоте подписок
         private string FormatMdBudget()
         {
             int limitMd;
             int openMd;
             int limitAll;
             int openAll;
-            // BUG-0262: один снимок перед замком тарифа
             List<MarketDataStreamWrapper> streamsForBudget = _marketDataStreams;
             int localCount = streamsForBudget == null ? 0 : streamsForBudget.Count;
             lock (_tariffSnapshotLock)
@@ -2938,7 +3039,6 @@ namespace OsEngine.Market.Servers.TInvest
         {
             try
             {
-                // bug-0023 F2: full (re)connect reinitializes order book staleness state (R3), R1: including the schedule cache
                 _lastOrderBookTimeUtc.Clear();
                 _obResubLastTryUtc.Clear();
                 _obResubAttempts.Clear();
@@ -3078,8 +3178,6 @@ namespace OsEngine.Market.Servers.TInvest
 
         private void ConnectGRPCStreams()
         {
-            // FIX-0472 (Часть 4): реконнект сбрасывает латч polling — при подтверждённом
-            // бюджете новые подписки снова пойдут в стримы (предикат ватчдога ниже)
             _useStreamForMarketData = true;
 
             RepeatedField<string> accountsList = new RepeatedField<string>();
@@ -3384,10 +3482,6 @@ namespace OsEngine.Market.Servers.TInvest
                     streamWrapper.IsConnected = true;
                     streamWrapper.LastMessageTime = DateTime.UtcNow;
 
-                    // просим сервер пинговать каждые 5 секунд - быстрый детект мёртвого стрима.
-                    // FIX-0472 РАЗВЁРНУТ (bug-0679): был «нефатально» — брошенная по таймауту
-                    // ping-запись остаётся in-flight и коллидирует с пакетными подписками того
-                    // же reconnect («Can't write the message...»). Таймаут пинга фатален.
                     try
                     {
                         MarketDataRequest pingSettingsRequest = new MarketDataRequest();
@@ -3397,17 +3491,12 @@ namespace OsEngine.Market.Servers.TInvest
                         if (pingWriteTask.Wait(_streamWaitTimeout) == false)
                         {
                             AbandonDataStreamWrite(streamWrapper, pingWriteTask);
-                            // бэк-офф армится только здесь: без арма ack-машина отпустила бы
-                            // ватчдог на более скорый респавн (тормозится полями FIX-0472, не ~7с)
                             streamWrapper.ArmResubDeadline(DateTime.UtcNow);
                             return false;
                         }
                     }
                     catch (Exception ex)
                     {
-                        // FIX-0472 (2.1): страховка — при наблюдаемой форме (80001 статусом после
-                        // «успешного» создания) запись буферизуется и сюда не всплывает;
-                        // первичный детектор — классификатор R5 в catch читателя
                         SendLogMessage("Ping settings write failed on " + streamWrapper.Name + ": " + ex.Message, LogMessageType.System);
                     }
 
@@ -3452,7 +3541,6 @@ namespace OsEngine.Market.Servers.TInvest
                                 AbandonDataStreamWrite(streamWrapper, writeTradeTask);
                                 return false;
                             }
-                            // BUG-0130 R1: pending каждой записи батча — от времени СВОЕГО write
                             foreach (var inst in tradesToResubscribe.Instruments)
                             {
                                 streamWrapper.RegisterAckPending(inst.InstrumentId, MarketDataSubType.Trades, DateTime.UtcNow);
@@ -3508,17 +3596,21 @@ namespace OsEngine.Market.Servers.TInvest
             }
             catch (Exception ex)
             {
-                // bug-0679: ПОЛНЫЙ helper — без Dispose на вызове живёт брошенная запись,
-                // ResubscribeOrderBookOnStream (гейт только по null) писал бы поверх мёртвого клиента
+                Exception root = ex is AggregateException agg ? agg.GetBaseException() : ex;
+                if (root is RpcException rpc && rpc.StatusCode == StatusCode.ResourceExhausted)
+                {
+                    NoteResourceExhausted();
+                    streamWrapper.LastReconnectError = rpc;
+                }
+
                 AbandonDataStreamWrite(streamWrapper, null);
-                // BUG-0130 R5: сбой create/write (в т.ч. 80001) не проглатываем: одна Error-строка
-                // + бэк-офф >=2 мин, чтобы не долбить в непротухший серверный счётчик активных стримов
                 SendLogMessage($"Error (re)connecting market data stream {streamWrapper.Name}: {ex.Message}", LogMessageType.Error);
                 SendLogMessage("Reconnect data stream failed: " + streamWrapper.Name + ". " + ex.ToString(), LogMessageType.System);
                 streamWrapper.ArmResubDeadline(DateTime.UtcNow);
                 return false;
             }
 
+            streamWrapper.ArmGeneration = Interlocked.Read(ref _mdResubArmGeneration);
             streamWrapper.ResetAckState(); // REWORK P0-1: успех ретрая открывает новый ack-цикл (сброс флага/счётчиков)
             return true;
         }
@@ -3538,12 +3630,6 @@ namespace OsEngine.Market.Servers.TInvest
         private AsyncServerStreamingCall<PortfolioStreamResponse> _portfolioDataStream;
         private AsyncServerStreamingCall<PositionsStreamResponse> _positionsDataStream;
 
-        // Для всех типов подписок в методе установлены ограничения максимального количества запросов на подписку. Если количество запросов за минуту превысит 100, то для всех элементов будет установлен статус SUBSCRIPTION_STATUS_TOO_MANY_REQUESTS.
-        // мы подписываемся на стаканы+сделки, поэтому лимит пополам
-        // BUG-0262: публикация атомарная (volatile), списочные мутации только через MutateMarketDataStreams
-        // под _marketDataStreamLocker (копирование с публикацией). Читатели снимают один volatile-прочитанный
-        // снимок. Паттерн CWS из BUG-0261 (#2350, _securities): plain List при read‖write давал IOE/AOORE
-        // в ватчдоге и реконсиляции, Add‖Add терял обёртки и утёкшие gRPC-стримы
         private volatile List<MarketDataStreamWrapper> _marketDataStreams;
         private ConcurrentDictionary<string, MarketDataStreamWrapper> _securityStreamMap;
         List<Security> _pollSubscribedSecurities = new List<Security>();
@@ -3555,7 +3641,6 @@ namespace OsEngine.Market.Servers.TInvest
 
         private DateTime _lastMarketDataTime = DateTime.MinValue;
 
-        // bug-0023 F2: order book staleness state, per instrument uid
         private readonly ConcurrentDictionary<string, DateTime> _lastOrderBookTimeUtc = new ConcurrentDictionary<string, DateTime>();
         private readonly ConcurrentDictionary<string, DateTime> _obResubLastTryUtc = new ConcurrentDictionary<string, DateTime>();
         private readonly ConcurrentDictionary<string, int> _obResubAttempts = new ConcurrentDictionary<string, int>();
@@ -3569,11 +3654,6 @@ namespace OsEngine.Market.Servers.TInvest
 
         private readonly object _marketDataStreamLocker = new object();
 
-        // BUG-0262: единственная точка списочных мутаций _marketDataStreams. Под _marketDataStreamLocker
-        // копируем, применяем mutate, публикуем volatile-присваиванием: читатель всегда видит согласованный
-        // снимок, конкурентные писатели не портят нутро List и не теряют обёртки (Add‖Add). Ре-энтрабельно:
-        // писатели, уже держащие лок, зовут из-под него. Null поля (Connect ещё не отработал) — ArgumentException,
-        // unfixed сайт на null давал NRE; расхождение зафиксировано ОдБ, Dispose-сайт обёрнут if-гейтом
         private void MutateMarketDataStreams(Action<List<MarketDataStreamWrapper>> mutate)
         {
             lock (_marketDataStreamLocker)
@@ -3608,13 +3688,6 @@ namespace OsEngine.Market.Servers.TInvest
             }, TaskContinuationOptions.OnlyOnFaulted);
         }
 
-        // bug-0679: единый helper «безопасно бросить запись» (текстово-идентичная копия в
-        // TInvestAutoFollowServer). Брошенная по Wait-таймауту запись остаётся in-flight
-        // в Grpc.Net.Client, следующая запись на тот же вызов мгновенно падает
-        // «Can't write the message because the previous write is in progress». Снимает
-        // коллизионный guard только Dispose вызова — обрываем сразу, БЕЗ CompleteAsync и
-        // БЕЗ ожидания ReadingTask (иначе до +10с под локом). writeTask == null на catch-
-        // сайтах вне области видимости задачи (коллизия прилетает исключением из Wait).
         private void AbandonDataStreamWrite(MarketDataStreamWrapper streamWrapper, Task writeTask)
         {
             if (streamWrapper == null)
@@ -3652,7 +3725,7 @@ namespace OsEngine.Market.Servers.TInvest
             }
         }
 
-        #region bug-0023 F2 order book staleness detection
+        #region Order book staleness detection
 
         private static readonly TimeSpan _obStalenessThreshold = TimeSpan.FromMinutes(15);
         private static readonly TimeSpan _obResubDebounce = TimeSpan.FromMinutes(5);
@@ -3916,7 +3989,6 @@ namespace OsEngine.Market.Servers.TInvest
         // Called only from ConnectionCheckThread (C1)
         private void ResubscribeOrderBookOnStream(string instrumentUid)
         {
-            // bug-0679: обёртка-виновник для helper в catch (hoist из цикла)
             MarketDataStreamWrapper failedWrapper = null;
             try
             {
@@ -4021,6 +4093,7 @@ namespace OsEngine.Market.Servers.TInvest
 
                 while (ServerStatus != ServerConnectStatus.Disconnect
                     && _useStreamForMarketData == true
+                    && IsMdResubHoldActive() == false
                     && _isDisposedNow == false)
                 {
                     List<Security> batch = null;
@@ -4114,6 +4187,11 @@ namespace OsEngine.Market.Servers.TInvest
         // Reuse a disconnected wrapper with live subscriptions: no new stream, no new budget slot
         private MarketDataStreamWrapper TryReuseDisconnectedWrapper(string streamSuffix)
         {
+            if (IsMdResubHoldActive())
+            {
+                return null;
+            }
+
             List<MarketDataStreamWrapper> snapshot = _marketDataStreams;
             if (snapshot == null)
             {
@@ -4167,10 +4245,16 @@ namespace OsEngine.Market.Servers.TInvest
                     return;
                 }
 
+                if (IsMdResubHoldActive())
+                {
+                    _useStreamForMarketData = false;
+                    SendLogMessage("Switching to polling mode for new market data subscriptions. suppressed_by_hold", LogMessageType.System);
+                    TryAddToPollSubscribed(security);
+                    return;
+                }
+
                 // 1 берём общий сокет, либо создаём новый. У него в конце имени запись "Common"
 
-                // BUG-0262: снимок поля для выбора обёртки; после публикации Common ниже — re-read,
-                // чтобы выбор MarketDepth видел только что добавленную обёртку
                 List<MarketDataStreamWrapper> mdStreamsSnapshot = _marketDataStreams;
 
                 MarketDataStreamWrapper streamWrapperCommon =
@@ -4185,7 +4269,6 @@ namespace OsEngine.Market.Servers.TInvest
 
                 if (streamWrapperCommon == null)
                 {
-                    // FIX-0472 (1.2/1.3): бюджет с учётом токенного лимита брокера, не голый локальный кэп
                     if (GetFreeMdStreamSlots() > 0)
                     {
                         streamWrapperCommon = new MarketDataStreamWrapper()
@@ -4193,6 +4276,7 @@ namespace OsEngine.Market.Servers.TInvest
                             Name = "Market data stream " + Interlocked.Increment(ref _streamNameSeq) + " Common",
                             IsConnected = false,
                             LastMessageTime = DateTime.UtcNow,
+                            ArmGeneration = Interlocked.Read(ref _mdResubArmGeneration),
                         };
                         MutateMarketDataStreams(streams => streams.Add(streamWrapperCommon));
 
@@ -4218,7 +4302,7 @@ namespace OsEngine.Market.Servers.TInvest
 
                 // 2 берём сокет для стаканов, либо создаём новый. У него в конце имени запись "MarketDepth"
 
-                mdStreamsSnapshot = _marketDataStreams; // BUG-0262: re-read — публикация Common выше обязана быть видна
+                mdStreamsSnapshot = _marketDataStreams;
 
                 MarketDataStreamWrapper streamWrapperMarketDepth =
                   mdStreamsSnapshot.FirstOrDefault(s => s.Subscriptions.Count < 99 // 99 topics per stream. 
@@ -4232,7 +4316,6 @@ namespace OsEngine.Market.Servers.TInvest
 
                 if (streamWrapperMarketDepth == null)
                 {
-                    // FIX-0472 (1.2/1.3): бюджет с учётом токенного лимита брокера, не голый локальный кэп
                     if (GetFreeMdStreamSlots() > 0)
                     {
                         streamWrapperMarketDepth = new MarketDataStreamWrapper()
@@ -4240,6 +4323,7 @@ namespace OsEngine.Market.Servers.TInvest
                             Name = "Market data stream " + Interlocked.Increment(ref _streamNameSeq) + " MarketDepth",
                             IsConnected = false,
                             LastMessageTime = DateTime.UtcNow,
+                            ArmGeneration = Interlocked.Read(ref _mdResubArmGeneration),
                         };
                         MutateMarketDataStreams(streams => streams.Add(streamWrapperMarketDepth));
 
@@ -4306,9 +4390,6 @@ namespace OsEngine.Market.Servers.TInvest
                             streamWrapperCommon.Subscriptions.Add(marketDataRequest);
 
                             _rateGateSubscribeCommon.WaitToProceed();
-                            // bug-0679 (правка B): брошенная запись убивает обёртку сразу, по прецеденту
-                            // AutoFollow. В catch SubscribeLoop штатно прилетает duplicate-race (ArgumentException
-                            // от Add ПОСЛЕ успешных записей) — helper там бил бы по живым обёрткам победителя
                             try
                             {
                                 Task writeIndexTask = streamWrapperCommon.StreamClient.RequestStream.WriteAsync(marketDataRequest);
@@ -4323,7 +4404,6 @@ namespace OsEngine.Market.Servers.TInvest
                                 AbandonDataStreamWrite(streamWrapperCommon, null);
                                 throw;
                             }
-                            // BUG-0130 R1: pending от времени своей WriteAsync, ждём ack
                             streamWrapperCommon.RegisterAckPending(security.NameId, MarketDataSubType.LastPrice, DateTime.UtcNow);
                         }
                         else
@@ -4422,9 +4502,6 @@ namespace OsEngine.Market.Servers.TInvest
 
                 if (!duplicateRace)
                 {
-                    // BUG-0130 (сайт A): провал первичной подписки должен быть виден и эскалироваться
-                    // как no-ack: Error по инструменту, снятие pending, флаг ватчдогу. Ретрай — штатным
-                    // полным реконнектом (AServer сам перепишет подписки).
                     SendLogMessage($"Failed to subscribe {security.Name}: {ex.Message}", LogMessageType.Error);
 
                     // REWORK P1-5(b): обходим КОПИЮ списка, снятую под _marketDataStreamLocker —
@@ -4440,6 +4517,12 @@ namespace OsEngine.Market.Servers.TInvest
 
                     Exception root = ex is AggregateException agg ? agg.GetBaseException() : ex;
                     bool exhausted = root is RpcException rpc && rpc.StatusCode == StatusCode.ResourceExhausted;
+
+                    if (exhausted)
+                    {
+                        NoteResourceExhausted();
+                        ArmMdResubHold();
+                    }
 
                     foreach (var ackWrapper in ackWrappers)
                     {
@@ -4511,8 +4594,6 @@ namespace OsEngine.Market.Servers.TInvest
                 SendLogMessage("Subscribe failed after retries. Security: " + security.Name
                     + ". " + ex.ToString(), LogMessageType.Error);
 
-                // FIX-0472 (S-10/S-11): ретраи создания исчерпаны — инструмент уходит в polling,
-                // иначе остаётся без данных: ни в стриме, ни в poll-списке
                 TryAddToPollSubscribed(security);
             }
 
@@ -4719,21 +4800,18 @@ namespace OsEngine.Market.Servers.TInvest
                     _lastMarketDataTime = DateTime.UtcNow;
                     streamWrapper.LastMessageTime = _lastMarketDataTime;
 
-                    // FIX-0472 (чекпойнт ОдБ (b) + S-04/U-05a/U-05c): обнуление счётчика только
-                    // реальными данными от ТЕКУЩЕГО клиента. Ping сервера и ack-подписок
-                    // подтверждают транспорт, а не бюджет: при RE-шторме сервер успевает прислать
-                    // control-кадр перед killer-статусом — reset по ним звёздил эскалацию (U-05a).
-                    // Зомби-читатель старого call не должен обнулять счётчик живого стрима (U-05c).
-                    // Окно блока счищается вместе со счётчиком (S-04): смерть пережившего блока
-                    // стрима от Unavailable не должна ловить «blocked by broker» до конца старого окна
-                    if (streamWrapper.StreamBlockCount != 0
-                        && ReferenceEquals(streamWrapper.StreamClient, myClient)
+                    if (ReferenceEquals(streamWrapper.StreamClient, myClient)
                         && (marketData.Trade != null || marketData.Orderbook != null
                             || marketData.Candle != null || marketData.LastPrice != null
                             || marketData.OpenInterest != null))
                     {
-                        streamWrapper.StreamBlockCount = 0;
-                        streamWrapper.StreamBlockedUntilUtc = DateTime.MinValue;
+                        if (streamWrapper.StreamBlockCount != 0)
+                        {
+                            streamWrapper.StreamBlockCount = 0;
+                            streamWrapper.StreamBlockedUntilUtc = DateTime.MinValue;
+                        }
+
+                        TryResetMdResubHold(streamWrapper);
                     }
 
                     ProcessMarketDataResponse(marketData, streamWrapper);
@@ -4770,13 +4848,10 @@ namespace OsEngine.Market.Servers.TInvest
                     return;
                 }
 
-                // FIX-0472 (R5): первичный детектор исчерпания токенного бюджета стримов —
-                // сервер отбивает живой стрим статусом ResourceExhausted (80001). Блокируем
-                // respawn на 120 с; ОДИН Error на блок (Error = окно+Beep, не спамим).
-                // Cancelled/Disposal — не блокер (наше следствие реконнекта). ServerStatus не трогаем
                 if (ex is RpcException rpcExMd && rpcExMd.StatusCode == StatusCode.ResourceExhausted
                     && streamWrapper.Subscriptions.Count > 0)
                 {
+                    NoteResourceExhausted();
                     streamWrapper.StreamBlockedUntilUtc = DateTime.UtcNow.AddSeconds(120);
                     streamWrapper.StreamBlockCount++;
                     streamWrapper.LastReconnectError = rpcExMd;
@@ -4857,7 +4932,6 @@ namespace OsEngine.Market.Servers.TInvest
                 {
                     OrderBook orderbook = marketData.Orderbook;
 
-                    // bug-0023 F2 (C2): first statement - fresh book disarms staleness state, cap not sticky
                     _lastOrderBookTimeUtc[orderbook.InstrumentUid] = DateTime.UtcNow;
                     _obResubAttempts.TryRemove(orderbook.InstrumentUid, out _);
                     _obResubPending.TryRemove(orderbook.InstrumentUid, out _);
@@ -4993,10 +5067,6 @@ namespace OsEngine.Market.Servers.TInvest
                          marketData.SubscribeLastPriceResponse != null ||
                          marketData.SubscribeCandlesResponse != null)
                 {
-                    // BUG-0130 R3/R5: читатель только снимает ack-записи и выставляет атомарный флаг
-                    // на обёртке; дисконнект исполняет ватчдог. Дедлайн fatally-статусов — серверные
-                    // лимиты/валидность (identical ретрай не лечит), остальные FAIL — как no-ack.
-                    // The reconcile window only accumulates here; the verdict lives in the watchdog tick.
                     if (marketData.SubscribeTradesResponse != null)
                     {
                         foreach (TradeSubscription sub in marketData.SubscribeTradesResponse.TradeSubscriptions)
@@ -5047,7 +5117,6 @@ namespace OsEngine.Market.Servers.TInvest
                                     string uid = sub.InstrumentUid;
                                     Task.Run(() => RetryFailedSubscription(uid, "order book"));
 
-                                    // bug-0023 C1: reader only arms pending flag, decision is ConnectionCheckThread's
                                     if (OrderBookSubscriptionFailureIsRetryable(sub.SubscriptionStatus))
                                     {
                                         _obResubPending[sub.InstrumentUid] = true;
@@ -5066,7 +5135,6 @@ namespace OsEngine.Market.Servers.TInvest
                                 {
                                     _subscribeRetryCounts.TryRemove(sub.InstrumentUid, out int _);
                                 }
-                                // bug-0115: Success is a fact to age from - seed the staleness clock, else first-book silence never trips
                                 _lastOrderBookTimeUtc[sub.InstrumentUid] = DateTime.UtcNow;
                             }
                         }
@@ -5145,9 +5213,6 @@ namespace OsEngine.Market.Servers.TInvest
             }
         }
 
-        // BUG-0130 R5: серверные лимиты/валидность (investAPI marketdata.proto, SubscriptionStatus) —
-        // идентичный ретрай их не лечит. UNSPECIFIED/INTERNAL_ERROR/SUBSCRIPTION_NOT_FOUND не фатальны —
-        // исполняются как no-ack (один ретрай, затем эскалация).
         private static readonly HashSet<SubscriptionStatus> _fatalSubscriptionStatuses = new HashSet<SubscriptionStatus>
         {
             SubscriptionStatus.TooManyRequests,
@@ -5316,12 +5381,6 @@ namespace OsEngine.Market.Servers.TInvest
             }
         }
 
-        // Verdict on one closed reconcile window, called from the ConnectionCheckThread tick only.
-        // A cycle is repairable only when attributable: no pending ack in the window, union non-empty, stream alive,
-        // trading day known, and the missing (uid, type) Success-acked earlier. Unattributable cycles stay silent:
-        // that is the startup pattern whose first Subscribe*Response produced the false "not confirmed" errors.
-        // Only trades are repaired; order book staleness is treated by the bug-0023 F2 watchdog, and equities
-        // have no streaming last price (LastPricesPoller REST).
         private void EvaluateReconcileWindow(MarketDataStreamWrapper streamWrapper, DateTime nowUtc)
         {
             try
@@ -5486,12 +5545,9 @@ namespace OsEngine.Market.Servers.TInvest
         // ответы приходят в стрим как Subscribe*Response и сверяются с нашим списком
         private void RequestMySubscriptions()
         {
-            // bug-0679: обёртка-виновник для helper в catch (hoist из цикла)
             MarketDataStreamWrapper reconcileStream = null;
             try
             {
-                // BUG-0262: снимок поля — индексный цикл ниже идёт по immutable-списку;
-                // конкурентное сжатие живого List давало AOORE и тихую потерю цикла реконсиляции
                 List<MarketDataStreamWrapper> reconcileStreams = _marketDataStreams;
                 if (reconcileStreams == null)
                 {
@@ -5521,8 +5577,6 @@ namespace OsEngine.Market.Servers.TInvest
                         Task writeTask = stream.StreamClient.RequestStream.WriteAsync(request);
                         if (writeTask.Wait(_streamWaitTimeout) == false)
                         {
-                            // bug-0679: без abandonment брошенная запись живёт на ЖИВОМ стриме
-                            // и все его последующие писатели ловят guard
                             AbandonDataStreamWrite(stream, writeTask);
                         }
                     }
@@ -6250,15 +6304,6 @@ namespace OsEngine.Market.Servers.TInvest
                             }
                         }
 
-                        // BUG-0802/bug-0801: событие с не подтверждённым по форме биржевым id не применяем
-                        // ни к какому состоянию, кроме None (его гасит AServer). Пустой/pseudo-id — skip без
-                        // терминальной чистки _orderNumbers: маппинг держим до подтверждённого события, хаб
-                        // доверит статус missed-check'ом. Ложный терминал опаснее пропуска (пропуск долечивается)
-                        // Re-poll по REST после skip НЕ внедрён сознательно: запрос по request-id семантически
-                        // возможен (OrderIdType.ORDER_ID_TYPE_REQUEST в proto), но отвергнут по цене: GetOrderState
-                        // — unary через общий rate-gate, блокирует читалку стрима до дедлайна 15 с, REQUEST-режим
-                        // живым прогоном не валидирован. Штатный missed-check хаба (AServerOrdersHub, ~5-25 с)
-                        // долечивает состояние дешевле — на нём и стоим
                         if ((order.State == OrderStateType.Active || order.State == OrderStateType.Partial
                              || order.State == OrderStateType.Done || order.State == OrderStateType.Fail
                              || order.State == OrderStateType.Cancel)
@@ -6727,10 +6772,6 @@ namespace OsEngine.Market.Servers.TInvest
             }
         }
 
-        // UNSPECIFIED у живой заявки — transient-гонка постинга, а не состояние (BUG-0801).
-        // Правило стадий взято из pending fix/bug-0681 (85293e2b5, PR 2379 ещё не влит): до его мержа
-        // GetOrderStatusWithTrades на poll-пути ещё возвращает None по UNSPECIFIED; после мержа правила совпадут.
-        // false = классификация невозможна (exec<=0): вызывающий держит своё состояние, None не испускает.
         private static bool TryClassifyUnspecified(long lotsExecuted, long lotsRequested, out OrderStateType state)
         {
             if (lotsExecuted > 0)
@@ -7288,11 +7329,6 @@ namespace OsEngine.Market.Servers.TInvest
                 {
                     order.State = OrderStateType.Active;
 
-                    // BUG-0802 G4: биржевой номер принимаем только подтверждённой формы.
-                    // Псевдо-id в этом ответе означал бы вечный mismatch на каждом рефетче
-                    // (снимок сверяется с ответом) до LostAfterActive хаба; без присваивания
-                    // NumberMarket остаётся пустым и его штатно доносит стрим-событие с
-                    // настоящим id (оно проходит форм-гейд). Формы pseudo-id — как в гейде New
                     if (IsBrokerOrderIdConfirmed(response.OrderId))
                     {
                         order.NumberMarket = response.OrderId;
@@ -7649,10 +7685,6 @@ namespace OsEngine.Market.Servers.TInvest
 
                 string oldNumberMarket = order.NumberMarket;
 
-                // BUG-0802 G4 (тот же форм-гейд, что на PostOrder): псевдо-id в ответе Replace
-                // не записываем в NumberMarket и старый биржевой номер не оставляем — он уже
-                // отменён на бирже, рефетч по нему дал бы ложный Cancel. Пустой номер штатно
-                // доносит стрим-событие с настоящим id (проходит форм-гейд), до него — missed-check
                 if (IsBrokerOrderIdConfirmed(response.OrderId))
                 {
                     order.NumberMarket = response.OrderId;
@@ -7686,7 +7718,6 @@ namespace OsEngine.Market.Servers.TInvest
 
         private readonly object _cancelOrdersLocker = new object();
 
-        // BUG-0123: подтверждения однозначного «Order not found» от брокера по NumberMarket
         private Dictionary<string, int> _orderNotFoundConfirms = new Dictionary<string, int>();
 
         private readonly object _orderNotFoundConfirmsLocker = new object();
@@ -7918,29 +7949,16 @@ namespace OsEngine.Market.Servers.TInvest
             }
         }
 
-        /// <summary>
-        /// Биржевой id заявки подтверждён по форме: непустой и не псевдо-id (uuid).
-        /// Тот же критерий, что в гейде статуса New в потоке стрима; по пустому или псевдо-id
-        /// событие/ответ брокера применять к живой заявке нельзя (BUG-0802/bug-0801)
-        /// </summary>
         private static bool IsBrokerOrderIdConfirmed(string orderId)
         {
             return !string.IsNullOrEmpty(orderId) && orderId.Split('-').Length <= 3;
         }
 
-        // BUG-0802 G2: ответ на рефетч применим, только пока живой номер заявки не отстал от
-        // снимка, по которому запрос строился (snapshot taken after rate-gate). Чистая функция —
-        // пин P11 харнесса BUG-0802. Пустой live — заявка ещё не зарегистрирована, ответ не наш
         private static bool ShouldApplyRefetchedState(string liveNumberMarket, string brokerOrderIdSnapshot)
         {
             return liveNumberMarket == brokerOrderIdSnapshot;
         }
 
-        // BUG-0802 G3: bounded-снос пары _orderNumbers/_orderPrices при переполнении карты —
-        // заявки, чьи подтверждённые терминалы так и не пришли (вечно-pseudo id у брокера),
-        // иначе оседают на весь процесс. Вызов только под _orderNumbersLocker, точка — постинг.
-        // Удалённая пара живой заявки восстанавливается каналом recreate (выше по GetOrderStatusWithTrades)
-        // Возвращает число снесённых пар: лог пишется вызывающим ВНЕ _orderNumbersLocker (review-013/019)
         private int SweepOrderMapsUnderLock()
         {
             if (_orderNumbers.Count <= OrderMapTrimThreshold)
@@ -7985,9 +8003,6 @@ namespace OsEngine.Market.Servers.TInvest
                 _rateGateOrders.WaitToProceed();
             }
 
-            // Снимок биржевого номера после rate-gate: по нему строится запрос и по нему сверяется ответ (BUG-0802, review-013 minor).
-            // До ожидания брать было поздно: живой order.NumberMarket гонит с перестановкой :7175 в ChangeOrderPrice,
-            // а сверка со значением «до ожидания» давала бы ложный mismatch при легитимной перестановке за время ожидания
             string brokerOrderIdSnapshot = order.NumberMarket;
 
             try
@@ -8031,9 +8046,6 @@ namespace OsEngine.Market.Servers.TInvest
                     Thread.Sleep(1);
                     return OrderStateType.None;
                 }
-                // BUG-0802/bug-0801: состояние из ответа применяем только при подтверждённой идентичности.
-                // Сверка со снимком номера на входе: живое order.NumberMarket гонит с :7175 (ChangeOrderPrice).
-                // Гейд до NoteOrderFound: не сбрасывать счётчик not-found по неподтверждённому ответу (контур BUG-0123)
                 if (string.IsNullOrEmpty(state.OrderId))
                 {
                     SendLogMessage($"DIAG|b0802 site=refetch. Order state response with empty OrderId, not applied. NumberUser: {order.NumberUser}, source: {source}", LogMessageType.System);
@@ -8055,30 +8067,18 @@ namespace OsEngine.Market.Servers.TInvest
                     return OrderStateType.None;
                 }
 
-                // BUG-0802 G1: пустой OrderRequestId в ответе не приписываем ни одной заявке —
-                // маппинг с пустым ключом отравил бы гейд идентичности стрима (Add("") стал бы
-                // валидным ключом для чужих событий). Ответ с валидным OrderId, но без request-id
-                // для нас неприменим: None без эмиссии
                 if (string.IsNullOrEmpty(state.OrderRequestId))
                 {
                     SendLogMessage($"DIAG|b0802 site=refetch. Order state response with empty OrderRequestId, not applied. NumberUser: {order.NumberUser}, source: {source}", LogMessageType.System);
                     return OrderStateType.None;
                 }
 
-                // BUG-0802 G2 (PR-note 5): re-сверка снимка непосредственно перед применением.
-                // Живой номер мог смениться с момента снимка (:7166 ChangeOrderPrice) — ответ на
-                // старый запрос протух, применяем только пока live == снимок; хаб переполлит
-                // уже новым номером на следующем тике
                 if (ShouldApplyRefetchedState(order.NumberMarket, brokerOrderIdSnapshot) == false)
                 {
                     SendLogMessage($"DIAG|b0802 site=refetch. Order number changed during request, response stale, not applied. NumberUser: {order.NumberUser}, source: {source}, live: {order.NumberMarket}, requested: {brokerOrderIdSnapshot}", LogMessageType.System);
                     return OrderStateType.None;
                 }
 
-                // BUG-0802/bug-0801 (review-20261201-013): маппинг из ответа создаётся только здесь,
-                // только после пройденного гейда идентичности (state.OrderId == снимок доказал ответ на наш запрос)
-                // и только для заявки с живым NumberUser — это единственный канал восстановления сохранённых
-                // активных заявок хаба (active_orders.db) после рестарта процесса. Без NumberGen.
                 bool mappingRecreated = false;
                 bool mappingUnknown = false;
                 lock (_orderNumbersLocker)
@@ -8777,8 +8777,6 @@ namespace OsEngine.Market.Servers.TInvest
                     request.PriceType = PriceType.Point;
                 }
 
-                // Клиентский GUID нужен только для request.OrderId: рабочий маппинг стопа — _stopOrderNumbers по StopOrderId,
-                // в _orderNumbers/_orderPrices GUID стоп-заявки не читается ни на одном пути и оседал навсегда (BUG-0306)
                 Guid newUid = Guid.NewGuid();
                 string orderId = newUid.ToString();
 
@@ -9280,8 +9278,6 @@ namespace OsEngine.Market.Servers.TInvest
             return grpcMessage != null && grpcMessage.IndexOf("Order not found", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        // «Order not found» от брокера дважды подряд => терминальный Cancel (BUG-0123).
-        // Возврат None не меняем — это штатный контракт для коллеров; сигнал событием
         private void NoteOrderNotFound(Order order, string source)
         {
             if (!string.IsNullOrEmpty(source))
