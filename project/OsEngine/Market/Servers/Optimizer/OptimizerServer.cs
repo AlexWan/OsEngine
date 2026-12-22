@@ -1872,6 +1872,7 @@ namespace OsEngine.Market.Servers.Optimizer
                 orderOnBoard.LifeTime = order.LifeTime;
                 orderOnBoard.IsStopOrProfit = order.IsStopOrProfit;
                 orderOnBoard.TimeFrameInTester = order.TimeFrameInTester;
+                orderOnBoard.PositionConditionType = order.PositionConditionType;
                 orderOnBoard.OrderTypeTime = order.OrderTypeTime;
 
                 OrdersActive.Add(orderOnBoard);
@@ -2108,6 +2109,14 @@ namespace OsEngine.Market.Servers.Optimizer
                         realPrice -= mySecurity.PriceStep * slippage;
                     }
                 }
+            }
+
+            if (order.PositionConditionType == OrderPositionConditionType.Open &&
+                GetSecurityForName(order.SecurityNameCode, "")?.MeetsMinNotional(realPrice, order.Volume) == false)
+            {
+                SendLogMessage("Below MinNotional: " + order.SecurityNameCode, LogMessageType.Error);
+                CancelOnBoardOrder(order);
+                return;
             }
 
             MyTrade trade = new MyTrade();

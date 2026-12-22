@@ -212,6 +212,14 @@ namespace OsEngine.Entity
         /// </summary>
         public decimal MinTradeAmount = 1;
 
+        // Optional quote-currency floor for linear instruments in Tester and Optimizer.
+        public decimal MinNotional;
+
+        internal bool MeetsMinNotional(decimal price, decimal volume)
+        {
+            return MinNotional <= 0 || price * volume * (Lot > 0 ? Lot : 1) >= MinNotional;
+        }
+
         /// <summary>
         /// type field MinTradeAmount. Contracts / Contract currency
         /// тип поля MinTradeAmount. Контракты / Валюта контракта

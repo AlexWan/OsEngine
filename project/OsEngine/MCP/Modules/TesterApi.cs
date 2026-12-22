@@ -507,6 +507,7 @@ namespace OsEngine.MCP.Modules
                         price_step_cost = security.PriceStepCost,
                         volume_step = security.VolumeStep,
                         min_trade_amount = security.MinTradeAmount,
+                        min_notional = security.MinNotional,
                         decimals = security.Decimals,
                         decimals_volume = security.DecimalsVolume,
                         security_type = security.SecurityType.ToString(),
