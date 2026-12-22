@@ -259,6 +259,7 @@ namespace OsEngine.MCP.Modules
                         properties = new
                         {
                             start_portfolio = new { type = "number" },
+                            tab_capital = new { type = "object", description = "Next run: BotTabSimple tab name to initial capital. Empty object clears. Session only. Set start_portfolio separately for aggregate." },
                             portfolio_calculation_enabled = new { type = "boolean" }
                         },
                         required = new string[0]
@@ -1112,6 +1113,8 @@ namespace OsEngine.MCP.Modules
             return new
             {
                 start_portfolio = server.StartPortfolio,
+                tab_capital = server.NextTabCapital,
+                tab_balances = server.NextTabCapital.Keys.ToDictionary(k => k, k => server.AccountForTab(k)?.ValueCurrent),
                 portfolio_calculation_enabled = server.ProfitMarketIsOn
             };
         }
@@ -1128,6 +1131,13 @@ namespace OsEngine.MCP.Modules
             McpConfigPayloadValidator.Validate(parameters, "tester_portfolio_set_config", SendLog);
 
             bool portfolioChanged = false;
+
+            if (parameters.TryGetProperty("tab_capital", out JsonElement capital))
+            {
+                if (capital.ValueKind != JsonValueKind.Object)
+                    throw new ArgumentException("tab_capital must be an object");
+                server.ConfigureTabCapital(capital.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetDecimal()));
+            }
 
             if (parameters.TryGetProperty("start_portfolio", out JsonElement startPortfolioElement)
                 && startPortfolioElement.ValueKind == JsonValueKind.Number

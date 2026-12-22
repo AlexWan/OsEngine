@@ -1064,6 +1064,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     return null;
                 }
 
+                if (_connector.MyServer is TesterServer tester && tester.AccountForTab(TabName) is Portfolio account)
+                    return account;
+
                 if (_portfolio == null)
                 {
                     _portfolio = _connector.Portfolio;
@@ -8044,7 +8047,7 @@ namespace OsEngine.OsTrader.Panels.Tab
                             if(position.SecurityName.EndsWith("_divs") == false
                                 && position.SecurityName.EndsWith("_funding") == false)
                             {
-                                ((TesterServer)_connector.MyServer).AddProfit(profit);
+                                ((TesterServer)_connector.MyServer).AddProfit(profit, TabName);
                             }
                         }
                         else if (_connector.ServerType == ServerType.Optimizer)

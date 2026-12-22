@@ -461,7 +461,8 @@ namespace OsEngine.Market.Connectors
                 {
                     if (_myServer != null)
                     {
-                        return _myServer.GetPortfolioForName(PortfolioName);
+                        return (_myServer as TesterServer)?.AccountForTab(_name)
+                            ?? _myServer.GetPortfolioForName(PortfolioName);
                     }
                     return null;
                 }
@@ -2059,7 +2060,7 @@ namespace OsEngine.Market.Connectors
 
                 order.SecurityNameCode = SecurityName;
                 order.SecurityClassCode = SecurityClass;
-                order.PortfolioNumber = PortfolioName;
+                order.PortfolioNumber = (_myServer as TesterServer)?.AccountForTab(_name)?.Number ?? PortfolioName;
                 order.ServerType = ServerType;
                 order.TimeCreate = MarketTime;
 
@@ -2103,7 +2104,7 @@ namespace OsEngine.Market.Connectors
 
                 if (string.IsNullOrEmpty(order.PortfolioNumber))
                 {
-                    order.PortfolioNumber = PortfolioName;
+                    order.PortfolioNumber = (_myServer as TesterServer)?.AccountForTab(_name)?.Number ?? PortfolioName;
                 }
 
                 if (_myServer.ServerStatus == ServerConnectStatus.Disconnect)

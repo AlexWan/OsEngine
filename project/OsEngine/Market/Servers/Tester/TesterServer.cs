@@ -1102,6 +1102,7 @@ namespace OsEngine.Market.Servers.Tester
                     _portfolios[0].ValueBegin = StartPortfolio;
                     _portfolios[0].ValueBlocked = 0;
                     _portfolios[0].ClearPositionOnBoard();
+                    ResetTabAccounts();
                 }
 
                 ProfitArray = new List<decimal>();
@@ -3403,12 +3404,51 @@ namespace OsEngine.Market.Servers.Tester
         }
         private bool _profitMarketIsOn = true;
 
+        internal Dictionary<string, decimal> NextTabCapital { get; private set; } = new Dictionary<string, decimal>();
+        private volatile Dictionary<string, Portfolio> _tabAccounts = new Dictionary<string, Portfolio>();
+
+        internal void ConfigureTabCapital(Dictionary<string, decimal> amounts)
+        {
+            if (TesterRegime != TesterRegime.NotActive)
+                throw new InvalidOperationException("Stop the tester before configuring tab capital");
+            if (amounts.Any(p => string.IsNullOrWhiteSpace(p.Key) || p.Value <= 0))
+                throw new ArgumentException("Expected positive capital for each tab");
+            NextTabCapital = new Dictionary<string, decimal>(amounts);
+        }
+
+        internal void ResetTabAccounts()
+        {
+            var accounts = NextTabCapital.ToDictionary(p => p.Key, p => new Portfolio
+            {
+                Number = "TesterTab_" + p.Key,
+                ServerUniqueName = _portfolios[0].ServerUniqueName,
+                ValueBegin = p.Value,
+                ValueCurrent = p.Value
+            });
+            foreach (Portfolio account in accounts.Values)
+                account.ClearPositionOnBoard();
+            _tabAccounts = accounts;
+        }
+
+        internal Portfolio AccountForTab(string tab)
+        {
+            return tab != null && _tabAccounts.TryGetValue(tab, out Portfolio result) ? result : null;
+        }
+
         public void AddProfit(decimal profit)
+        {
+            AddProfit(profit, null);
+        }
+
+        internal void AddProfit(decimal profit, string tab)
         {
             if (_profitMarketIsOn == false)
             {
                 return;
             }
+            Portfolio account = AccountForTab(tab);
+            if (account != null)
+                account.ValueCurrent += profit;
             _portfolios[0].ValueCurrent += profit;
             ProfitArray.Add(_portfolios[0].ValueCurrent);
 
@@ -3464,7 +3504,17 @@ namespace OsEngine.Market.Servers.Tester
 
         private void ChangePosition(Order orderExecute)
         {
-            List<PositionOnBoard> positions = _portfolios[0].GetPositionOnBoard();
+            if (orderExecute == null) return;
+            Portfolio account = _tabAccounts.Count == 0 ? null : GetPortfolioForName(orderExecute.PortfolioNumber);
+            if (account != null && account != _portfolios[0])
+                ChangePosition(account, orderExecute);
+            ChangePosition(_portfolios[0], orderExecute);
+            PortfoliosChangeEvent?.Invoke(_portfolios);
+        }
+
+        private static void ChangePosition(Portfolio account, Order orderExecute)
+        {
+            List<PositionOnBoard> positions = account.GetPositionOnBoard();
 
             if (positions == null ||
                 orderExecute == null)
@@ -3493,12 +3543,7 @@ namespace OsEngine.Market.Servers.Tester
                 myPositioin.ValueCurrent -= orderExecute.Volume;
             }
 
-            _portfolios[0].SetNewPosition(myPositioin);
-
-            if (PortfoliosChangeEvent != null)
-            {
-                PortfoliosChangeEvent(_portfolios);
-            }
+            account.SetNewPosition(myPositioin);
         }
 
         private void UpdatePortfolios(List<Portfolio> portfoliosNew)
@@ -3519,6 +3564,8 @@ namespace OsEngine.Market.Servers.Tester
                 return null;
             }
 
+            if (name != null && name.StartsWith("TesterTab_", StringComparison.Ordinal))
+                return AccountForTab(name.Substring("TesterTab_".Length));
             return _portfolios.Find(portfolio => portfolio.Number == name);
         }
 
