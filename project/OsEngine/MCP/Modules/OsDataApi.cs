@@ -1419,7 +1419,9 @@ namespace OsEngine.MCP.Modules
                     name = set.SetName,
                     regime = set.BaseSettings.Regime.ToString(),
                     status = set.GetAggregateStatus().ToString(),
-                    percent_load = set.PercentLoad()
+                    percent_load = set.PercentLoad(),
+                    finished = set.IsLoadFinished(),
+                    incomplete_loaders = IncompleteLoaders(set.SecuritiesLoad)
                 };
             }
             catch (ArgumentException ex)
@@ -1572,6 +1574,7 @@ namespace OsEngine.MCP.Modules
                     time_end = loader.TimeEnd,
                     objects_count = loader.Objects(),
                     percent_load = loader.PercentLoad(),
+                    pieces = PieceProgress(loader.DataPies),
                     status = loader.Status.ToString()
                 };
             }
@@ -1673,6 +1676,50 @@ namespace OsEngine.MCP.Modules
         #endregion
 
         #region Event handlers
+
+        internal static object PieceProgress(List<DataPie> pieces)
+        {
+            DataPie[] snapshot = pieces == null ? Array.Empty<DataPie>() : pieces.ToArray();
+            int loaded = 0;
+            List<object> pending = new List<object>();
+            foreach (DataPie piece in snapshot)
+            {
+                if (piece != null && piece.Status == DataPieStatus.Load)
+                {
+                    loaded++;
+                }
+                else if (piece != null && pending.Count < 10)
+                {
+                    pending.Add(new { start = piece.Start, end = piece.End, attempts = piece.CountTriesToLoadSet, status = piece.Status.ToString() });
+                }
+            }
+
+            return new { total = snapshot.Length, loaded, missing = snapshot.Length - loaded, first_missing = pending };
+        }
+
+        private static List<object> IncompleteLoaders(List<SecurityToLoad> securities)
+        {
+            List<object> result = new List<object>();
+            if (securities == null) return result;
+            foreach (SecurityToLoad security in securities.ToArray())
+            {
+                if (security?.SecLoaders == null) continue;
+                foreach (SecurityTfLoader loader in security.SecLoaders.ToArray())
+                {
+                    if (loader == null) continue;
+                    if (loader.DataPies != null && loader.DataPies.Count > 0 &&
+                        loader.LoadedPieces() == loader.DataPies.Count) continue;
+                    result.Add(new
+                    {
+                        security = security.SecName,
+                        timeframe = loader.TimeFrame.ToString(),
+                        status = loader.Status.ToString(),
+                        pieces = PieceProgress(loader.DataPies)
+                    });
+                }
+            }
+            return result;
+        }
 
         private void Master_SetLoadCompletedEvent(string setName, decimal percentLoad)
         {
