@@ -1201,6 +1201,16 @@ namespace OsEngine.OsOptimizer
                 {
                     try
                     {
+                        if (StrictSpecs.IsChecked)
+                        {
+                            var issues = OsEngine.MCP.Modules.SpecValidation.Errors(_master.Storage.Securities, _master.Storage.MissingSpecFields);
+                            if (issues.Count > 0)
+                            {
+                                System.Windows.MessageBox.Show(string.Join(Environment.NewLine, issues), "SecuritiesSettings.txt");
+                                return;
+                            }
+                        }
+                        
                         started = _master.Start();
                     }
                     catch (Exception ex)

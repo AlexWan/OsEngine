@@ -9,7 +9,13 @@
         </Grid.RowDefinitions>
         <Grid>
             <Rectangle Margin="5,5,5,5"/>
-            <Button Name="ButtonGo" Content="Go!" Margin="0,82,24,19" Height="Auto" VerticalAlignment="Center" MinHeight="40" HorizontalAlignment="Right" Width="148" FontSize="14" Click="ButtonGo_Click" />
+            <Button Name="ButtonGo" Content="Go!" Margin="0,82,24,19" Height="Auto" VerticalAlignment="Center" MinHeight="40" HorizontalAlignment="Right" Width="148" FontSize="14" Click="ButtonGo_Click" ToolTip="Right-click for strict specifications / ПКМ для проверки спецификаций">
+                <Button.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Name="StrictSpecs" Header="Require Lot, PriceStep, PriceStepCost / Проверять спецификации" IsCheckable="True"/>
+                    </ContextMenu>
+                </Button.ContextMenu>
+            </Button>
             <ProgressBar Name="ProgressBarPrime" Height="14" Margin="10,10,24,0" VerticalAlignment="Top"/>
             <Label Name="Label7" Content="Progress" Foreground="{DynamicResource ProgressLabelBrush}" HorizontalAlignment="Left" Margin="10,5,0,0" VerticalAlignment="Top" Height="19" Width="229" FontSize="12"/>
             <Grid Name="GridThreadsProgress" Margin="10,29,326,10" MinHeight="10"/>

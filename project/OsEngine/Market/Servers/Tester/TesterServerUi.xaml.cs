@@ -912,6 +912,16 @@ namespace OsEngine.Market.Servers.Tester
                 return;
             }
 
+            if (StrictSpecs.IsChecked)
+            {
+                var issues = OsEngine.MCP.Modules.SpecValidation.Errors(_server.Securities, _server.MissingSpecFields);
+                if (issues.Count > 0)
+                {
+                    System.Windows.MessageBox.Show(string.Join(Environment.NewLine, issues), "SecuritiesSettings.txt");
+                    return;
+                }
+            }
+            
             Thread worker = new Thread(_server.TestingStart);
             worker.CurrentCulture = new CultureInfo("ru-RU");
             worker.IsBackground = true;
