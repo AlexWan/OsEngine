@@ -6804,6 +6804,8 @@ namespace OsEngine.Market.Servers.Tester
                                                             tester.DataType == SecurityTesterDataType.Candle &&
                                                             tester.TimeFrameSpan == time) == null))
                         {
+                            SendLogMessage("Missing candle series: " + securityName + " " + timeFrameBuilder.TimeFrame,
+                                LogMessageType.Error);
                             return null;
                         }
 
@@ -6812,6 +6814,15 @@ namespace OsEngine.Market.Servers.Tester
                                                             tester.DataType == SecurityTesterDataType.Candle &&
                                                             tester.TimeFrameSpan == time));
                     }
+
+                    // In a mixed set a Day candle is a signal only after its full interval.
+                    var active = _candleSeriesTesterActivate.Where(t => t.Security.Name == securityName &&
+                        t.DataType == SecurityTesterDataType.Candle).ToList();
+                    bool mixed = active.Any(t => t.TimeFrame == TimeFrame.Day) &&
+                                 active.Any(t => t.TimeFrame == TimeFrame.Min5);
+                    foreach (var item in active)
+                        item.PublicationDelay = mixed && item.TimeFrame == TimeFrame.Day ? item.TimeFrameSpan : TimeSpan.Zero;
+
                 }
 
                 CandleSeries series = new CandleSeries(timeFrameBuilder, security, StartProgram.IsTester);
@@ -7389,9 +7400,11 @@ namespace OsEngine.Market.Servers.Tester
 
         private void TesterServer_NewCandleEvent(Candle candle, string nameSecurity, TimeSpan timeFrame)
         {
-            ServerTime = candle.TimeStart;
+            DateTime publication = timeFrame == TimeSpan.FromDays(1) && TimeNow == candle.TimeStart.AddDays(1)
+                ? TimeNow : candle.TimeStart;
+            ServerTime = publication;
 
-            _timeLastCandle = candle.TimeStart;
+            _timeLastCandle = publication;
 
             if (_dataIsActive == false)
             {
@@ -7659,9 +7672,12 @@ namespace OsEngine.Market.Servers.Tester
         // Rejections since the reader opened, drives the anti-flood log scheme
         private int _rejectedBlankCandleLinesFromOpen;
 
+        internal TimeSpan PublicationDelay;
+        private Candle _publishedCandle;
+
         public Candle LastCandle
         {
-            get { return _lastCandle; }
+            get { return PublicationDelay == TimeSpan.Zero ? _lastCandle : _publishedCandle; }
             set { _lastCandle = value; }
         }
 
@@ -7688,23 +7704,24 @@ namespace OsEngine.Market.Servers.Tester
                 return;
             }
 
-            if (LastCandle != null &&
-                LastCandle.TimeStart > now)
+            if (_lastCandle != null &&
+                _lastCandle.TimeStart > now)
             {
                 return;
             }
 
-            if (LastCandle != null &&
-                LastCandle.TimeStart == now)
+            if (_lastCandle != null &&
+                _lastCandle.TimeStart == now)
             {
+                _publishedCandle = _lastCandle;
                 List<Trade> lastTradesSeries = new List<Trade>();
 
                 lastTradesSeries.Add(new Trade()
                 {
-                    Price = LastCandle.Open,
+                    Price = _lastCandle.Open,
                     Volume = 1,
                     Side = Side.Sell,
-                    Time = LastCandle.TimeStart,
+                    Time = _lastCandle.TimeStart + PublicationDelay,
                     SecurityNameCode = Security.Name,
                     TimeFrameInTester = TimeFrame,
                     IdInTester = _tradesId++
@@ -7712,10 +7729,10 @@ namespace OsEngine.Market.Servers.Tester
 
                 lastTradesSeries.Add(new Trade()
                 {
-                    Price = LastCandle.High,
+                    Price = _lastCandle.High,
                     Volume = 1,
                     Side = Side.Buy,
-                    Time = LastCandle.TimeStart,
+                    Time = _lastCandle.TimeStart + PublicationDelay,
                     SecurityNameCode = Security.Name,
                     TimeFrameInTester = TimeFrame,
                     IdInTester = _tradesId++
@@ -7723,10 +7740,10 @@ namespace OsEngine.Market.Servers.Tester
 
                 lastTradesSeries.Add(new Trade()
                 {
-                    Price = LastCandle.Low,
+                    Price = _lastCandle.Low,
                     Volume = 1,
                     Side = Side.Sell,
-                    Time = LastCandle.TimeStart,
+                    Time = _lastCandle.TimeStart + PublicationDelay,
                     SecurityNameCode = Security.Name,
                     TimeFrameInTester = TimeFrame,
                     IdInTester = _tradesId++
@@ -7734,10 +7751,10 @@ namespace OsEngine.Market.Servers.Tester
 
                 lastTradesSeries.Add(new Trade()
                 {
-                    Price = LastCandle.Close,
+                    Price = _lastCandle.Close,
                     Volume = 1,
                     Side = Side.Sell,
-                    Time = LastCandle.TimeStart,
+                    Time = _lastCandle.TimeStart + PublicationDelay,
                     SecurityNameCode = Security.Name,
                     TimeFrameInTester = TimeFrame,
                     IdInTester = _tradesId++
@@ -7750,14 +7767,14 @@ namespace OsEngine.Market.Servers.Tester
 
                 if (NewCandleEvent != null)
                 {
-                    NewCandleEvent(LastCandle, Security.Name, TimeFrameSpan);
+                    NewCandleEvent(_lastCandle, Security.Name, TimeFrameSpan);
                 }
 
                 return;
             }
 
-            while (LastCandle == null ||
-                LastCandle.TimeStart < now)
+            while (_lastCandle == null ||
+                _lastCandle.TimeStart < now)
             {
                 string nextRow = _reader.ReadLine();
                 _candleLineNo++;
@@ -7776,20 +7793,21 @@ namespace OsEngine.Market.Servers.Tester
                     continue;
                 }
 
-                LastCandle = new Candle();
-                LastCandle.SetCandleFromString(nextRow);
+                _lastCandle = new Candle();
+                _lastCandle.SetCandleFromString(nextRow);
             }
 
-            if (LastCandle.TimeStart <= now)
+            if (_lastCandle.TimeStart <= now)
             {
+                _publishedCandle = _lastCandle;
                 List<Trade> lastTradesSeries = new List<Trade>();
 
                 lastTradesSeries.Add(new Trade()
                 {
-                    Price = LastCandle.Open,
+                    Price = _lastCandle.Open,
                     Volume = 1,
                     Side = Side.Sell,
-                    Time = LastCandle.TimeStart,
+                    Time = _lastCandle.TimeStart + PublicationDelay,
                     SecurityNameCode = Security.Name,
                     TimeFrameInTester = TimeFrame,
                     IdInTester = _tradesId++
@@ -7797,10 +7815,10 @@ namespace OsEngine.Market.Servers.Tester
 
                 lastTradesSeries.Add(new Trade()
                 {
-                    Price = LastCandle.High,
+                    Price = _lastCandle.High,
                     Volume = 1,
                     Side = Side.Buy,
-                    Time = LastCandle.TimeStart,
+                    Time = _lastCandle.TimeStart + PublicationDelay,
                     SecurityNameCode = Security.Name,
                     TimeFrameInTester = TimeFrame,
                     IdInTester = _tradesId++
@@ -7808,10 +7826,10 @@ namespace OsEngine.Market.Servers.Tester
 
                 lastTradesSeries.Add(new Trade()
                 {
-                    Price = LastCandle.Low,
+                    Price = _lastCandle.Low,
                     Volume = 1,
                     Side = Side.Sell,
-                    Time = LastCandle.TimeStart,
+                    Time = _lastCandle.TimeStart + PublicationDelay,
                     SecurityNameCode = Security.Name,
                     TimeFrameInTester = TimeFrame,
                     IdInTester = _tradesId++
@@ -7819,10 +7837,10 @@ namespace OsEngine.Market.Servers.Tester
 
                 lastTradesSeries.Add(new Trade()
                 {
-                    Price = LastCandle.Close,
+                    Price = _lastCandle.Close,
                     Volume = 1,
                     Side = Side.Sell,
-                    Time = LastCandle.TimeStart,
+                    Time = _lastCandle.TimeStart + PublicationDelay,
                     SecurityNameCode = Security.Name,
                     TimeFrameInTester = TimeFrame,
                     IdInTester = _tradesId++
@@ -7835,7 +7853,7 @@ namespace OsEngine.Market.Servers.Tester
 
                 if (NewCandleEvent != null)
                 {
-                    NewCandleEvent(LastCandle, Security.Name, TimeFrameSpan);
+                    NewCandleEvent(_lastCandle, Security.Name, TimeFrameSpan);
                 }
 
             }
@@ -8781,6 +8799,7 @@ namespace OsEngine.Market.Servers.Tester
                 _dealsStream = null;
                 LastDateTime = DateTime.MinValue;
                 LastCandle = null;
+                _publishedCandle = null;
                 DataExhausted = false;
                 CurrentStreamType = "";
                 _currentFileDate = DateTime.MinValue;
@@ -8813,7 +8832,8 @@ namespace OsEngine.Market.Servers.Tester
             }
             else if (DataType == SecurityTesterDataType.Candle)
             {
-                CheckCandles(now);
+                if (now.Ticks >= PublicationDelay.Ticks)
+                    CheckCandles(now - PublicationDelay);
             }
             else if (DataType == SecurityTesterDataType.MarketDepth)
             {
