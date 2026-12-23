@@ -898,6 +898,11 @@ namespace OsEngine.Market.Servers.Tester
                 if (value != _serverConnectStatus)
                 {
                     _serverConnectStatus = value;
+                    if (value == ServerConnectStatus.Connect)
+                    {
+                        // A fresh Connect session may explain each start rejection once again.
+                        _startNullLogged = 0;
+                    }
                     SendLogMessage(_serverConnectStatus + OsLocalization.Market.Message7, LogMessageType.Connect);
                     if (ConnectStatusChangeEvent != null)
                     {
@@ -6678,6 +6683,25 @@ namespace OsEngine.Market.Servers.Tester
 
         private object _starterLocker = new object();
 
+        // A start rejection is explained once per reason per Connect session. Connect reset is unlocked.
+        private const int StartNullEmptyName = 1;
+        private const int StartNullNotConnected = 2;
+        private const int StartNullListsMissing = 4;
+        private const int StartNullSecurityUnknown = 8;
+        private const int StartNullFixtureMissing = 16;
+
+        private int _startNullLogged;
+
+        private void LogStartNullBranch(int reasonBit, string message)
+        {
+            if ((_startNullLogged & reasonBit) != 0)
+            {
+                return;
+            }
+            _startNullLogged |= reasonBit;
+            SendLogMessage(message, LogMessageType.System);
+        }
+
         private DateTime _lastStartSecurityTime;
 
         // TestingStart rejects starts within five seconds of a subscription; the MCP path waits it out.
@@ -6692,17 +6716,20 @@ namespace OsEngine.Market.Servers.Tester
             {
                 if (securityName == "")
                 {
+                    LogStartNullBranch(StartNullEmptyName, "Tester start rejected: empty security name");
                     return null;
                 }
 
                 // need to start the server if it is still disabled / надо запустить сервер если он ещё отключен
                 if (ServerStatus != ServerConnectStatus.Connect)
                 {
+                    LogStartNullBranch(StartNullNotConnected, "Tester start rejected: server is not connected");
                     return null;
                 }
 
                 if (_securities == null || _portfolios == null)
                 {
+                    LogStartNullBranch(StartNullListsMissing, "Tester start rejected: securities or portfolios are not loaded");
                     return null;
                 }
 
@@ -6710,6 +6737,7 @@ namespace OsEngine.Market.Servers.Tester
 
                 if (security == null)
                 {
+                    LogStartNullBranch(StartNullSecurityUnknown, "Tester start rejected: security " + securityName + " is not registered");
                     return null;
                 }
 
@@ -6804,6 +6832,7 @@ namespace OsEngine.Market.Servers.Tester
                                                             tester.DataType == SecurityTesterDataType.Candle &&
                                                             tester.TimeFrameSpan == time) == null))
                         {
+                            LogStartNullBranch(StartNullFixtureMissing, "Tester start rejected: no candle fixture data for " + securityName + " " + timeFrameBuilder.TimeFrame);
                             return null;
                         }
 

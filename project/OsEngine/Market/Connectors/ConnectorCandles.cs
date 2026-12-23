@@ -80,6 +80,8 @@ namespace OsEngine.Market.Connectors
         /// </summary>
         private bool _canSave;
 
+        private bool _absentSettingsLogged;
+
         /// <summary>
         /// upload settings
         /// </summary>
@@ -87,6 +89,12 @@ namespace OsEngine.Market.Connectors
         {
             if (!File.Exists(@"Engine\" + _name + @"ConnectorPrime.txt"))
             {
+                if (_absentSettingsLogged == false)
+                {
+                    _absentSettingsLogged = true;
+                    // ServerMaster stream is required: connector LogMessageEvent is not wired at load time.
+                    ServerMaster.SendNewLogMessage("Connector settings absent for " + _name + ", subscription inactive until configured", LogMessageType.System);
+                }
                 return;
             }
             try
@@ -838,10 +846,14 @@ namespace OsEngine.Market.Connectors
 
         private DateTime _lastReconnectTime;
 
+        private bool _eventsSkipLogged;
+
         private object _reconnectLocker = new object();
 
         private void Reconnect()
         {
+            // A reconnect is a new episode. The events-disabled skip line may speak once again per episode.
+            _eventsSkipLogged = false;
             try
             {           
                 lock (_reconnectLocker)
@@ -960,6 +972,7 @@ namespace OsEngine.Market.Connectors
         {
             // Per-run ownership token: the finally of this stack frame releases only the slot this run incremented.
             bool slotHeld = false;
+            bool noneLoggedThisRun = false;
             try
             {
                 while (true)
@@ -983,6 +996,12 @@ namespace OsEngine.Market.Connectors
                             // Робот отключен пользователем. Не подписываемся в этот раз.
                             // Ускоряет тесты кратно, если тестируется портфель роботов и часть отключена
                             _taskIsDead = true;
+                            if (_eventsSkipLogged == false)
+                            {
+                                _eventsSkipLogged = true;
+                                // ServerMaster stream is required: subscription can fail before any log subscriber is attached.
+                                ServerMaster.SendNewLogMessage("Subscription skipped: events disabled for " + SecurityName, LogMessageType.System);
+                            }
                             return;
                         }
 
@@ -1018,6 +1037,11 @@ namespace OsEngine.Market.Connectors
                     if (ServerType == ServerType.None ||
                         string.IsNullOrWhiteSpace(SecurityName))
                     {
+                        if (noneLoggedThisRun == false)
+                        {
+                            noneLoggedThisRun = true;
+                            ServerMaster.SendNewLogMessage("Subscription idle: no server type or security name for " + _name, LogMessageType.System);
+                        }
                         continue;
                     }
 
