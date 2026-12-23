@@ -1145,6 +1145,12 @@ namespace OsEngine.Entity.WebSocketOsEngine
                 return new byte[0];
             }
 
+            // A marker-only payload encodes no content; the appended marker would fabricate decodable bytes
+            if ((length % 4) == 0 && AllSyncMarkers(payload, length))
+            {
+                throw new WebSocketException("XT WebSocket: permessage-deflate payload did not inflate");
+            }
+
             // RFC 7692 7.2.2: the wire strips the sync-flush marker; append it before inflate
             byte[] appended = new byte[length + 4];
             Buffer.BlockCopy(payload, 0, appended, 0, length);
@@ -1193,6 +1199,20 @@ namespace OsEngine.Entity.WebSocketOsEngine
 
                 return result.ToArray();
             }
+        }
+
+        private static bool AllSyncMarkers(byte[] payload, int length)
+        {
+            // The caller buffer can be longer than the message, so the scan is bounded by length only
+            for (int i = 0; i + 3 < length; i += 4)
+            {
+                if (payload[i] != 0x00 || payload[i + 1] != 0x00 || payload[i + 2] != 0xFF || payload[i + 3] != 0xFF)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private async Task KeepAliveLoopAsync(CancellationToken token)
