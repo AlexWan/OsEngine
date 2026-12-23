@@ -2023,8 +2023,6 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             try
             {
-                _positionViewer.ClearJournalsArray();
-
                 List<Journal.Journal> journals = new List<Journal.Journal>();
 
                 for (int i = 0; i < Tabs.Count; i++)
@@ -2040,10 +2038,7 @@ namespace OsEngine.OsTrader.Panels.Tab
                     }
                 }
 
-                if (journals.Count > 0)
-                {
-                    _positionViewer.SetJournals(journals);
-                }
+                _positionViewer.ReplaceJournals(journals);
             }
             catch (Exception error)
             {

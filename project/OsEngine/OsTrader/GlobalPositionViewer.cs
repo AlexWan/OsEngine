@@ -635,6 +635,11 @@ namespace OsEngine.OsTrader
                         {
                             Journal.Journal journal = journals[i];
 
+                            if (journal == null)
+                            {
+                                continue;
+                            }
+
                             if (journal.OpenPositions != null
                                 && journal.OpenPositions.Count != 0)
                             {
@@ -652,8 +657,10 @@ namespace OsEngine.OsTrader
                             }
                         }
                     }
-                    catch
+                    catch (Exception error)
                     {
+                        // A reader fault must be visible; the loop keeps skipping only this cycle.
+                        SendNewLogMessage(error.ToString(), LogMessageType.Error);
                         continue;
                     }
 

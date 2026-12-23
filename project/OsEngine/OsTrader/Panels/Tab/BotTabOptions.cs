@@ -1878,10 +1878,7 @@ namespace OsEngine.OsTrader.Panels.Tab
                     }
                 }
 
-                if (journals.Count > 0)
-                {
-                    _positionViewer.SetJournals(journals);
-                }
+                _positionViewer.ReplaceJournals(journals);
             }
             catch (Exception error)
             {
