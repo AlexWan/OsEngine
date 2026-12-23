@@ -149,6 +149,15 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                 {
                     UnsubscribeFromAllWebSockets();
                     _subscribedSecurities.Clear();
+
+                    if (_publicSubscriptionPayloads != null)
+                    {
+                        lock (_publicSubscriptionPayloads)
+                        {
+                            _publicSubscriptionPayloads.Clear();
+                        }
+                    }
+
                     _depthStates.Clear();
                     DeleteWebSocketConnection();
                     _allDepths.Clear();
@@ -858,6 +867,7 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                     }
 
                     webSocketPublicNew.EmitOnPing = true;
+                    webSocketPublicNew.StrictDataLiveness = true;
                     webSocketPublicNew.OnOpen += WebSocketPublicNew_OnOpen;
                     webSocketPublicNew.OnMessage += WebSocketPublicNew_OnMessage;
                     webSocketPublicNew.OnError += WebSocketPublicNew_OnError;
@@ -1105,12 +1115,57 @@ namespace OsEngine.Market.Servers.XT.XTFutures
                     {
                         CheckSocketsActivate();
                         SendLogMessage("XTFutures WebSocket Public connection open", LogMessageType.System);
+
+                        // Replay only after the whole server is active again; a half-open activation must not send subscriptions.
+                        if (ServerStatus == ServerConnectStatus.Connect
+                            && IsCompletelyDeleted == false)
+                        {
+                            ReplayPublicSubscriptions(sender);
+                        }
                     }
                 }
                 catch (Exception ex)
                 {
                     SendLogMessage(ex.ToString(), LogMessageType.Error);
                 }
+            }
+
+            private void ReplayPublicSubscriptions(object sender)
+            {
+                WebSocketDeflate socket = sender as WebSocketDeflate;
+
+                if (socket == null
+                    || _publicSubscriptionPayloads == null)
+                {
+                    return;
+                }
+
+                bool isPrimary = _webSocketPublic.Count > 0 && ReferenceEquals(_webSocketPublic[0], socket);
+                List<XtfPublicSubscriptionPayload> snapshot = new List<XtfPublicSubscriptionPayload>();
+
+                lock (_publicSubscriptionPayloads)
+                {
+                    foreach (XtfPublicSubscriptionPayload entry in _publicSubscriptionPayloads)
+                    {
+                        if (isPrimary || ReferenceEquals(entry.Socket, socket))
+                        {
+                            entry.Socket = socket;
+                            snapshot.Add(entry);
+                        }
+                    }
+                }
+
+                if (snapshot.Count == 0)
+                {
+                    return;
+                }
+
+                foreach (XtfPublicSubscriptionPayload entry in snapshot)
+                {
+                    SendPublic(socket, entry.Payload);
+                }
+
+                SendLogMessage($"XTFutures public subscriptions replayed on open. socket={_webSocketPublic.IndexOf(socket)}, count={snapshot.Count}", LogMessageType.System);
             }
 
             private void _webSocketPrivate_OnError(object sender, OsEngine.Entity.WebSocketOsEngine.ErrorEventArgs e)
@@ -1285,6 +1340,15 @@ namespace OsEngine.Market.Servers.XT.XTFutures
 
             private List<string> _subscribedSecurities = new List<string>();
 
+            // Verbatim payloads replayed on socket open; the XT server keeps no subscription state between connections.
+            private List<XtfPublicSubscriptionPayload> _publicSubscriptionPayloads = new List<XtfPublicSubscriptionPayload>();
+
+            private sealed class XtfPublicSubscriptionPayload
+            {
+                public string Payload;
+                public WebSocketDeflate Socket;
+            }
+
             public void Subscribe(Security security)
             {
                 try
@@ -1368,8 +1432,22 @@ namespace OsEngine.Market.Servers.XT.XTFutures
 
                     if (webSocketPublic != null)
                     {
-                        SendPublic(webSocketPublic, $"{{\"method\":\"SUBSCRIBE\",\"params\":[\"depth_update@{security.Name}\", \"depth@{security.Name},20,100ms\"],\"id\":\"1126\"}}");
-                        SendPublic(webSocketPublic, $"{{\"method\":\"SUBSCRIBE\",\"params\":[\"trade@{security.Name}\"],\"id\":\"1127\"}}");
+                        string depthPayload = $"{{\"method\":\"SUBSCRIBE\",\"params\":[\"depth_update@{security.Name}\", \"depth@{security.Name},20,100ms\"],\"id\":\"1126\"}}";
+                        string tradePayload = $"{{\"method\":\"SUBSCRIBE\",\"params\":[\"trade@{security.Name}\"],\"id\":\"1127\"}}";
+
+                        SendPublic(webSocketPublic, depthPayload);
+                        SendPublic(webSocketPublic, tradePayload);
+
+                        if (_publicSubscriptionPayloads == null)
+                        {
+                            _publicSubscriptionPayloads = new List<XtfPublicSubscriptionPayload>();
+                        }
+
+                        lock (_publicSubscriptionPayloads)
+                        {
+                            _publicSubscriptionPayloads.Add(new XtfPublicSubscriptionPayload { Payload = depthPayload, Socket = webSocketPublic });
+                            _publicSubscriptionPayloads.Add(new XtfPublicSubscriptionPayload { Payload = tradePayload, Socket = webSocketPublic });
+                        }
                     }
                 }
                 catch (Exception exception)

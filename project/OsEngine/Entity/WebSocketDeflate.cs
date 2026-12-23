@@ -50,6 +50,12 @@ namespace OsEngine.Entity.WebSocketOsEngine
         /// <summary>Как в обёртке: входящий текст ping/Ping получает pong и не уходит в OnMessage.</summary>
         public bool EmitOnPing = false;
 
+        /// <summary>
+        /// True: completed content messages alone refresh the data-liveness stamp; keep-alive echo does not.
+        /// Default false keeps the legacy stamp-on-any-frame rule. Set true on XT public links only.
+        /// </summary>
+        public bool StrictDataLiveness { get; set; }
+
         public void SetProxy(IWebProxy proxy)
         {
             _proxy = proxy;
@@ -84,7 +90,8 @@ namespace OsEngine.Entity.WebSocketOsEngine
 
         private const int _keepAliveIntervalMs = 30000;
 
-        // Мёртвый пир: сервер не ответил ни на что за это время. Протокольный ping живёт независимо от рыночных данных
+        // Strict mode: the dead timeout counts content messages only; keep-alive echo does not extend liveness.
+        // Default mode keeps the legacy stamp-on-any-frame rule for event-only channels.
         private const int _keepAliveDeadMs = 90000;
 
         private const int _keepAliveStepMs = 10000;
@@ -858,7 +865,11 @@ namespace OsEngine.Entity.WebSocketOsEngine
                         return;
                     }
 
-                    Interlocked.Exchange(ref _lastIncomingTicks, DateTime.UtcNow.Ticks);
+                    // Default mode: any inbound frame proves liveness. Strict mode stamps completed content only.
+                    if (StrictDataLiveness == false)
+                    {
+                        Interlocked.Exchange(ref _lastIncomingTicks, DateTime.UtcNow.Ticks);
+                    }
 
                     if (frame.Opcode == _opcodePing)
                     {
@@ -877,6 +888,12 @@ namespace OsEngine.Entity.WebSocketOsEngine
                         if (token.IsCancellationRequested)
                         {
                             return;
+                        }
+
+                        // Strict mode counts the server-initiated close as inbound proof of a living peer.
+                        if (StrictDataLiveness)
+                        {
+                            Interlocked.Exchange(ref _lastIncomingTicks, DateTime.UtcNow.Ticks);
                         }
 
                         int code = frame.Payload.Length >= 2 ? (frame.Payload[0] << 8) | frame.Payload[1] : 0;
@@ -950,6 +967,12 @@ namespace OsEngine.Entity.WebSocketOsEngine
                         : message.ToArray();
 
                     int deliveredOpcode = messageOpcode;
+
+                    // Strict mode: completed content refreshes liveness; fragments never stamp on their own.
+                    if (StrictDataLiveness && IsKeepAliveEcho(inflated, deliveredOpcode == _opcodeText) == false)
+                    {
+                        Interlocked.Exchange(ref _lastIncomingTicks, DateTime.UtcNow.Ticks);
+                    }
 
                     message.Dispose();
                     message = null;
@@ -1029,6 +1052,20 @@ namespace OsEngine.Entity.WebSocketOsEngine
                     OnMessage(this, message);
                 }
             }
+        }
+
+        // XT keep-alive is a bare-text exchange. Such payloads prove the link, not the data path.
+        private static bool IsKeepAliveEcho(byte[] payload, bool isText)
+        {
+            if (isText == false || payload.Length > 5)
+            {
+                return false;
+            }
+
+            string text = Encoding.UTF8.GetString(payload);
+
+            return text.Equals("ping", StringComparison.OrdinalIgnoreCase)
+                || text.Equals("pong", StringComparison.OrdinalIgnoreCase);
         }
 
         private struct ReceivedFrame
