@@ -24,9 +24,16 @@ namespace OsEngine.OsOptimizer
         public void Load(BotPanel bot)
         {
             OptimizerReport report = new OptimizerReport(bot.Parameters);
-            report.LoadState(bot);
 
-            Reports.Add(report);
+            try
+            {
+                report.LoadState(bot);
+            }
+            finally
+            {
+                // A metric failure must not discard the finished run; the report keeps what LoadState filled in.
+                Reports.Add(report);
+            }
         }
 
         public StringBuilder GetSaveString()

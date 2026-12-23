@@ -450,8 +450,16 @@ namespace OsEngine.Journal.Internal
                 return 0;
             }
 
-            decimal mean = returns.Average();
-            decimal sumSquaredDifferences = 0;
+            // Absolute portfolio profits can exceed the decimal range, so the accumulators are double.
+            double sum = 0;
+
+            foreach (decimal value in returns)
+            {
+                sum += (double)value;
+            }
+
+            double mean = sum / length;
+            double sumSquaredDifferences = 0;
 
             foreach (decimal value in returns)
             {
@@ -460,16 +468,15 @@ namespace OsEngine.Journal.Internal
                     continue;
                 }
 
-                decimal difference = value - mean;
+                double difference = (double)value - mean;
                 sumSquaredDifferences += difference * difference;
             }
 
-            // Sample standard deviation (divide by n-1)
-            decimal variance = sumSquaredDifferences / (length);
-            decimal sd = (decimal)Math.Sqrt((double)variance) / 100;
-            //decimal sd = (decimal)Math.Sqrt((double)variance);
+            // Variance divides by n, not the sample divisor n-1.
+            double variance = sumSquaredDifferences / length;
+            double sd = Math.Sqrt(variance) / 100;
 
-            return Math.Round(sd, 5);
+            return Math.Round((decimal)sd, 5);
         }
 
         public static int GetProfitDeal(Position[] deals)
