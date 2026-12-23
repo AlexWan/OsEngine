@@ -39,18 +39,21 @@ namespace OsEngine.OsTrader
         {
             try
             {
-                if (_journals == null)
+                lock (_journalsLocker)
                 {
-                    _journals = new List<Journal.Journal>();
-                }
+                    if (_journals == null)
+                    {
+                        _journals = new List<Journal.Journal>();
+                    }
 
-                if (journals == null
-                    || journals.Count == 0)
-                {
-                    return;
-                }
+                    if (journals == null
+                        || journals.Count == 0)
+                    {
+                        return;
+                    }
 
-                _journals.AddRange(journals);
+                    _journals.AddRange(journals);
+                }
             }
             catch (Exception error)
             {
@@ -62,13 +65,16 @@ namespace OsEngine.OsTrader
         {
             try
             {
-                if (_journals == null
-                    || _journals.Count == 0)
+                lock (_journalsLocker)
                 {
-                    return;
-                }
+                    if (_journals == null
+                        || _journals.Count == 0)
+                    {
+                        return;
+                    }
 
-                _journals?.Clear();
+                    _journals?.Clear();
+                }
             }
             catch (Exception error)
             {
@@ -76,15 +82,27 @@ namespace OsEngine.OsTrader
             }
         }
 
+        public void ReplaceJournals(List<Journal.Journal> journals)
+        {
+            lock (_journalsLocker)
+            {
+                _journals = journals == null
+                    ? new List<Journal.Journal>()
+                    : new List<Journal.Journal>(journals);
+            }
+        }
+
         public Position GetPositionForNumber(int number)
         {
+            Journal.Journal[] journals = GetJournalsSnapshot();
+
             List<Position> deals = new List<Position>();
 
-            for (int i = 0; i < _journals.Count; i++)
+            for (int i = 0; i < journals.Length; i++)
             {
-                if (_journals[i] != null)
+                if (journals[i] != null)
                 {
-                    List<Position> curPoses = _journals[i].OpenPositions;
+                    List<Position> curPoses = journals[i].OpenPositions;
 
                     deals.AddRange(curPoses);
                 }
@@ -95,13 +113,15 @@ namespace OsEngine.OsTrader
 
         public Position GetClosePositionForNumber(int number)
         {
+            Journal.Journal[] journals = GetJournalsSnapshot();
+
             List<Position> deals = new List<Position>();
 
-            for (int i = 0; i < _journals.Count; i++)
+            for (int i = 0; i < journals.Length; i++)
             {
-                if (_journals[i] != null)
+                if (journals[i] != null)
                 {
-                    List<Position> curPoses = _journals[i].AllPosition;
+                    List<Position> curPoses = journals[i].AllPosition;
 
                     deals.AddRange(curPoses);
                 }
@@ -120,7 +140,11 @@ namespace OsEngine.OsTrader
                     return;
                 }
 
-                _journals = null;
+                lock (_journalsLocker)
+                {
+                    _journals = null;
+                }
+
                 _gridOpenPoses.Rows.Clear();
             }
             catch (Exception error)
@@ -131,9 +155,27 @@ namespace OsEngine.OsTrader
 
         private List<Journal.Journal> _journals;
 
+        private readonly object _journalsLocker = new object();
+
+        private Journal.Journal[] GetJournalsSnapshot()
+        {
+            lock (_journalsLocker)
+            {
+                if (_journals == null)
+                {
+                    return Array.Empty<Journal.Journal>();
+                }
+
+                return _journals.ToArray();
+            }
+        }
+
         public void Delete()
         {
-            _journals = null;
+            lock (_journalsLocker)
+            {
+                _journals = null;
+            }
 
             if (_hostOpenPoses != null)
             {
@@ -587,9 +629,11 @@ namespace OsEngine.OsTrader
 
                     try
                     {
-                        for (int i = 0; _journals != null && i < _journals.Count; i++)
+                        Journal.Journal[] journals = GetJournalsSnapshot();
+
+                        for (int i = 0; i < journals.Length; i++)
                         {
-                            Journal.Journal journal = _journals[i];
+                            Journal.Journal journal = journals[i];
 
                             if (journal.OpenPositions != null
                                 && journal.OpenPositions.Count != 0)

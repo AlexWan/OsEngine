@@ -1273,11 +1273,6 @@ namespace OsEngine.OsTrader
             {
                 _riskManager.ClearJournals();
 
-                if (_globalPositionViewer != null)
-                {
-                    _globalPositionViewer.ClearJournalsArray();
-                }
-
                 // snapshot: this method runs on the screener worker via NewTabCreateEvent,
                 // while UI mutates PanelsArray
                 BotPanel[] panels = GetPanelsArraySnapshot();
@@ -1292,16 +1287,13 @@ namespace OsEngine.OsTrader
                     {
                         _riskManager.SetNewJournal(journalsCurrent[i2]);
 
-                        if (_globalPositionViewer != null)
-                        {
-                            journalsAll.AddRange(journalsCurrent[i2]);
-                        }
+                        journalsAll.Add(journalsCurrent[i2]);
                     }
                 }
 
                 if (_globalPositionViewer != null)
                 {
-                    _globalPositionViewer.SetJournals(journalsAll);
+                    _globalPositionViewer.ReplaceJournals(journalsAll);
                 }
 
                 if (_buyAtStopPosViewer != null)
