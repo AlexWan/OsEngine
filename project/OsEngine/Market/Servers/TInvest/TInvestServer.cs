@@ -4855,9 +4855,10 @@ namespace OsEngine.Market.Servers.TInvest
                     streamWrapper.StreamBlockedUntilUtc = DateTime.UtcNow.AddSeconds(120);
                     streamWrapper.StreamBlockCount++;
                     streamWrapper.LastReconnectError = rpcExMd;
+                    bool isStreamLimit = string.Equals(rpcExMd.Status.Detail?.Trim(), "80001", StringComparison.Ordinal);
                     SendLogMessage($"Broker refused stream {streamWrapper.Name} (ResourceExhausted, subs="
                         + streamWrapper.Subscriptions.Count + "). Stream blocked for 120s, respawn suppressed. Detail: "
-                        + rpcExMd.Status.Detail, LogMessageType.Error);
+                        + rpcExMd.Status.Detail, isStreamLimit ? LogMessageType.System : LogMessageType.Error);
                 }
 
                 SendLogMessage($"TInvest stream {streamWrapper.Name} exception: " + ex.Message, LogMessageType.System);
