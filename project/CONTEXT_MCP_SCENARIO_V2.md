@@ -225,9 +225,11 @@ data: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"notic
 9. Включить сет: `osengine_data_set_on` `{"name":"MyDownloadSet"}`.
 10. Мониторить загрузку раз в 5–10 c: `osengine_data_get_set_status` `{"name":"MyDownloadSet"}`. В ответе:
     - `status` — `Loading` (идёт) или `Load` (завершена);
-    - `percent_load` — процент.
-    Конкретная бумага: `osengine_data_get_security_status` `{"name":"MyDownloadSet","security":"SBER","timeframe":"Min1"}` → `objects_count` — реальное число скачанных свечей (надёжнее `percent_load`: подтверждает, что данные пришли, а не «100% от пустого»).
-11. Когда `status == Load` и `percent_load` = 100 (или реальное значение < 100 при частичной загрузке) — сообщить, что скачивание завершено.
+    - `percent_load` — процент;
+    - `finished` — завершена ли загрузка всего сета (`true`, когда все лоадеры дошли до `Load`);
+    - `incomplete_loaders` — лоадеры с недогруженными интервалами (`security`, `timeframe`, `status`, `pieces`). Непустой список — признак частичной загрузки, а не паузы.
+    Конкретная бумага: `osengine_data_get_security_status` `{"name":"MyDownloadSet","security":"SBER","timeframe":"Min1"}` → `objects_count` — реальное число скачанных свечей (надёжнее `percent_load`: подтверждает, что данные пришли, а не «100% от пустого»); `pieces` — прогресс по интервалам (`total`, `loaded`, `missing`, `first_missing`).
+11. Когда `finished == true` (или `status == Load` и `percent_load` = 100) — сообщить, что скачивание завершено. Если `finished == false` и `incomplete_loaders` непуст — часть данных не скачалась (отличимо от паузы).
 12. По желанию выключить сет: `osengine_data_set_off` `{"name":"MyDownloadSet"}`.
 
 ## Сценарий 11б. Скачать исторические стаканы (MarketDepthHistory)

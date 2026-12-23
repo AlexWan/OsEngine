@@ -1168,6 +1168,8 @@ namespace OsEngine.McpApi.TestStand.Tests
                 bool downloadStarted = false;
                 waitStart = DateTime.Now;
                 string lastSetStatus = string.Empty;
+                string lastSetStatusText = string.Empty;
+                string lastSecurityStatusText = string.Empty;
                 decimal lastSetPercent = 0;
                 int lastObjectsCount = 0;
 
@@ -1184,6 +1186,8 @@ namespace OsEngine.McpApi.TestStand.Tests
                     if (IsSuccessResponse(setStatusResponse, out string setStatusText)
                         && !string.IsNullOrEmpty(setStatusText))
                     {
+                        lastSetStatusText = setStatusText;
+
                         using (var setStatusDocument = JsonDocument.Parse(setStatusText))
                         {
                             if (setStatusDocument.RootElement.TryGetProperty("status", out JsonElement statusElement))
@@ -1201,6 +1205,8 @@ namespace OsEngine.McpApi.TestStand.Tests
                     if (IsSuccessResponse(securityStatusResponse, out string securityStatusText)
                         && !string.IsNullOrEmpty(securityStatusText))
                     {
+                        lastSecurityStatusText = securityStatusText;
+
                         using (var securityStatusDocument = JsonDocument.Parse(securityStatusText))
                         {
                             if (securityStatusDocument.RootElement.TryGetProperty("objects_count", out JsonElement objectsElement))
@@ -1235,6 +1241,24 @@ namespace OsEngine.McpApi.TestStand.Tests
                 }
 
                 _context.RecordPass(Module, setStatusMethod, $"download finished: status={lastSetStatus}, percent={lastSetPercent}, objects={lastObjectsCount}");
+
+                if (!ValidateSetStatusPayload(lastSetStatusText, out string setFieldsError))
+                {
+                    _context.RecordFail(Module, setStatusMethod, "download status fields: " + setFieldsError);
+                }
+                else
+                {
+                    _context.RecordPass(Module, setStatusMethod, "download status fields: finished, incomplete_loaders present");
+                }
+
+                if (!ValidateSecurityStatusPayload(lastSecurityStatusText, out string piecesError))
+                {
+                    _context.RecordFail(Module, securityStatusMethod, "pieces field: " + piecesError);
+                }
+                else
+                {
+                    _context.RecordPass(Module, securityStatusMethod, "pieces field present and consistent");
+                }
 
                 // Turn the set off and clean up.
                 _context.Client.ToolsCall(offMethod, new { name = setName });
@@ -1661,6 +1685,151 @@ namespace OsEngine.McpApi.TestStand.Tests
             {
                 return false;
             }
+        }
+
+        private bool ValidateSetStatusPayload(string setStatusText, out string error)
+        {
+            error = string.Empty;
+
+            try
+            {
+                using (JsonDocument document = JsonDocument.Parse(setStatusText))
+                {
+                    JsonElement root = document.RootElement;
+
+                    if (!root.TryGetProperty("finished", out JsonElement finished)
+                        || (finished.ValueKind != JsonValueKind.True && finished.ValueKind != JsonValueKind.False))
+                    {
+                        error = "'finished' is missing or not a boolean";
+                        return false;
+                    }
+
+                    if (finished.ValueKind != JsonValueKind.True)
+                    {
+                        error = "'finished' is false after download reported Load";
+                        return false;
+                    }
+
+                    if (!root.TryGetProperty("incomplete_loaders", out JsonElement incomplete)
+                        || incomplete.ValueKind != JsonValueKind.Array)
+                    {
+                        error = "'incomplete_loaders' is missing or not an array";
+                        return false;
+                    }
+
+                    foreach (JsonElement loader in incomplete.EnumerateArray())
+                    {
+                        if (loader.ValueKind != JsonValueKind.Object
+                            || !loader.TryGetProperty("security", out JsonElement security)
+                            || security.ValueKind != JsonValueKind.String
+                            || !loader.TryGetProperty("timeframe", out JsonElement timeframe)
+                            || timeframe.ValueKind != JsonValueKind.String
+                            || !loader.TryGetProperty("status", out JsonElement status)
+                            || status.ValueKind != JsonValueKind.String
+                            || !loader.TryGetProperty("pieces", out JsonElement loaderPieces))
+                        {
+                            error = "'incomplete_loaders' item is missing security/timeframe/status/pieces";
+                            return false;
+                        }
+
+                        if (!ValidatePieceProgress(loaderPieces, out error))
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                error = "invalid JSON: " + ex.Message;
+                return false;
+            }
+
+            return true;
+        }
+
+        private bool ValidateSecurityStatusPayload(string securityStatusText, out string error)
+        {
+            error = string.Empty;
+
+            try
+            {
+                using (JsonDocument document = JsonDocument.Parse(securityStatusText))
+                {
+                    JsonElement root = document.RootElement;
+
+                    if (!root.TryGetProperty("pieces", out JsonElement pieces))
+                    {
+                        error = "'pieces' is missing";
+                        return false;
+                    }
+
+                    return ValidatePieceProgress(pieces, out error);
+                }
+            }
+            catch (Exception ex)
+            {
+                error = "invalid JSON: " + ex.Message;
+                return false;
+            }
+        }
+
+        private bool ValidatePieceProgress(JsonElement pieces, out string error)
+        {
+            error = string.Empty;
+
+            if (pieces.ValueKind != JsonValueKind.Object)
+            {
+                error = "'pieces' is not an object";
+                return false;
+            }
+
+            if (!pieces.TryGetProperty("total", out JsonElement totalElement)
+                || !pieces.TryGetProperty("loaded", out JsonElement loadedElement)
+                || !pieces.TryGetProperty("missing", out JsonElement missingElement)
+                || !totalElement.TryGetInt32(out int total)
+                || !loadedElement.TryGetInt32(out int loaded)
+                || !missingElement.TryGetInt32(out int missing))
+            {
+                error = "'pieces' is missing integer counters total/loaded/missing";
+                return false;
+            }
+
+            if (total < 0 || loaded < 0 || missing < 0 || loaded + missing != total)
+            {
+                error = $"'pieces' counters are inconsistent: total={total}, loaded={loaded}, missing={missing}";
+                return false;
+            }
+
+            if (!pieces.TryGetProperty("first_missing", out JsonElement firstMissing)
+                || firstMissing.ValueKind != JsonValueKind.Array)
+            {
+                error = "'pieces.first_missing' is missing or not an array";
+                return false;
+            }
+
+            int firstMissingCount = firstMissing.GetArrayLength();
+
+            if (firstMissingCount > 10 || firstMissingCount > missing)
+            {
+                error = $"'pieces.first_missing' length {firstMissingCount} exceeds limit or missing count {missing}";
+                return false;
+            }
+
+            foreach (JsonElement item in firstMissing.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object
+                    || !item.TryGetProperty("start", out _)
+                    || !item.TryGetProperty("end", out _)
+                    || !item.TryGetProperty("attempts", out _)
+                    || !item.TryGetProperty("status", out _))
+                {
+                    error = "'pieces.first_missing' item is missing start/end/attempts/status";
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private string EnsureFinamServerInstance()
