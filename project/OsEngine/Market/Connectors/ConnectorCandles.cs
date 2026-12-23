@@ -896,8 +896,6 @@ namespace OsEngine.Market.Connectors
                 if (_taskIsDead == true)
                 {
                     _taskIsDead = false;
-                    // A restarted run must not be suffocated by the stop flag left raised by the previous run.
-                    _needToStopThread = false;
                     Task.Run(Subscribe);
 
                     if (NewCandlesChangeEvent != null)

@@ -6683,7 +6683,7 @@ namespace OsEngine.Market.Servers.Tester
 
         private object _starterLocker = new object();
 
-        // A start rejection is explained once per reason per Connect session. Written under _starterLocker.
+        // A start rejection is explained once per reason per Connect session. Connect reset is unlocked.
         private const int StartNullEmptyName = 1;
         private const int StartNullNotConnected = 2;
         private const int StartNullListsMissing = 4;
