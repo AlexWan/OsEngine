@@ -6338,7 +6338,7 @@ namespace OsEngine.OsTrader.Panels.Tab
                     + "Position num: " + position.Number.ToString()
                     , LogMessageType.Trade);
 
-                if (position.OpenOrders[0].SecurityNameCode.EndsWith(" TestPaper"))
+                if (IsPositionTestPaper(position))
                 {
                     _connector.OrderExecute(newOrder, true);
                 }
@@ -6486,7 +6486,7 @@ namespace OsEngine.OsTrader.Panels.Tab
                    + "Position num: " + position.Number.ToString()
                    , LogMessageType.Trade);
 
-                if (position.OpenOrders[0].SecurityNameCode.EndsWith(" TestPaper"))
+                if (IsPositionTestPaper(position))
                 {
                     _connector.OrderExecute(newOrder, true);
                 }
@@ -6591,7 +6591,7 @@ namespace OsEngine.OsTrader.Panels.Tab
                 }
                 position.AddNewCloseOrder(closeOrder);
 
-                if (position.OpenOrders[0].SecurityNameCode.EndsWith(" TestPaper"))
+                if (IsPositionTestPaper(position))
                 {
                     _connector.OrderExecute(closeOrder, true);
                 }
@@ -6665,6 +6665,12 @@ namespace OsEngine.OsTrader.Panels.Tab
                 }
                 price = RoundPrice(price, Security, sideCloseOrder);
 
+                if (position.State == PositionStateType.Done &&
+                    position.OpenVolume == 0)
+                {
+                    return;
+                }
+
                 Order closeOrder = _dealCreator.CreateCloseOrderForDeal(
                     Security, position, price,
                     priceType, lifeTime, StartProgram,
@@ -6686,7 +6692,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
                 position.AddNewCloseOrder(closeOrder);
 
-                if (position.OpenOrders[0].SecurityNameCode.EndsWith(" TestPaper"))
+                if (IsPositionTestPaper(position))
                 {
                     _connector.OrderExecute(closeOrder, true);
                 }
@@ -6699,6 +6705,29 @@ namespace OsEngine.OsTrader.Panels.Tab
             {
                 SetNewLogMessage(error.ToString(), LogMessageType.Error);
             }
+        }
+
+        private bool IsPositionTestPaper(Position position)
+        {
+            try
+            {
+                List<Order> orders = position.OpenOrders;
+                for (int i = 0; i < orders.Count; i++)
+                {
+                    Order order = orders[i];
+                    if (order == null)
+                    {
+                        continue;
+                    }
+                    return order.SecurityNameCode != null
+                        && order.SecurityNameCode.EndsWith(" TestPaper");
+                }
+            }
+            catch (ArgumentOutOfRangeException error)
+            {
+                SetNewLogMessage("TestPaper marker read race on position " + position.Number + ". " + error.ToString(), LogMessageType.Error);
+            }
+            return _connector.EmulatorIsOn;
         }
 
         /// <summary>
