@@ -559,7 +559,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "optimizer_load_report",
-                    Description = "Load optimization results from a file (replaces current results)",
+                    Description = "Load optimization results from a file (replaces current results). Must not be called while the optimization is running",
                     InputSchema = new
                     {
                         type = "object",
@@ -2907,6 +2907,8 @@ namespace OsEngine.MCP.Modules
 
         private object LoadReport(JsonElement parameters)
         {
+            EnsureOptimizationIdle("optimizer_load_report");
+
             SortBotsType? loadedSortType;
             int loadedLimit;
             ValidateReportFields(parameters, out loadedSortType, out loadedLimit);
@@ -2946,7 +2948,7 @@ namespace OsEngine.MCP.Modules
                 }
             }
 
-            master._optimizerExecutor.ReportsToFazes = reports;
+            AssignReportsWhenIdle(master, reports, "optimizer_load_report");
 
             return GetReport(parameters);
         }
@@ -3083,7 +3085,7 @@ namespace OsEngine.MCP.Modules
             }
 
             OptimizerMaster master = GetMasterRequired();
-            master._optimizerExecutor.ReportsToFazes = reports;
+            AssignReportsWhenIdle(master, reports, "optimizer_load_report_db");
 
             return GetReport(parameters);
         }
@@ -3229,6 +3231,21 @@ namespace OsEngine.MCP.Modules
             {
                 throw new InvalidOperationException(
                     toolName + " must not be called while the optimization is running");
+            }
+        }
+
+        private void AssignReportsWhenIdle(OptimizerMaster master, List<OptimizerFazeReport> reports, string toolName)
+        {
+            // assignment only; keeps FazesMutationLocker a leaf lock
+            lock (master.FazesMutationLocker)
+            {
+                if (master._optimizerExecutor != null && master._optimizerExecutor.IsRunning)
+                {
+                    throw new InvalidOperationException(
+                        toolName + " must not be called while the optimization is running");
+                }
+
+                master._optimizerExecutor.ReportsToFazes = reports;
             }
         }
 
