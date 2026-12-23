@@ -81,8 +81,8 @@ namespace OsEngine.Language
             "Ru:Ваша версия .Net 4.5 or later. Робот не будет работать в Вашей системе. С.м. в инструкции главу: Требования к Windows и .Net_");
 
         public string Message5 => OsLocalization.ConvertToLocString(
-            "Eng:Something went wrong !!! An unhandled exception occurred. " +
-            "Ru:ВСЁ ПРОПАЛО!!! Произошло не обработанное исключение. " );
+            "Eng:Something went wrong !!! An unhandled exception occurred._" +
+            "Ru:ВСЁ ПРОПАЛО!!! Произошло не обработанное исключение._" );
 
         public string Message6 => OsLocalization.ConvertToLocString(
             "Eng:It looks like you didn't run the program from its folder. Not by creating a shortcut, but by moving the program. You can't do that!_" +
