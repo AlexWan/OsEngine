@@ -58,8 +58,8 @@ namespace OsEngine.Market.FundingLayer
         #region Public methods
 
         /// <summary>
-        /// Strips the Tester ".txt" suffix so "CNYRUBF.txt" maps to "CNYRUBF.json".
-        /// Снимает суффикс ".txt" Тестера, чтобы "CNYRUBF.txt" сопоставлялся с "CNYRUBF.json".
+        /// Strips Tester and Finam suffixes so candle names map to settled funding files.
+        /// Снимает суффиксы Тестера и Finam, чтобы имена свечей сопоставлялись с файлами settled funding.
         /// </summary>
         public static string NormalizeSecurityName(string securityName)
         {
@@ -73,6 +73,12 @@ namespace OsEngine.Market.FundingLayer
             if (result.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
             {
                 result = result.Substring(0, result.Length - 4);
+            }
+
+            // Finam marks MOEX perpetual futures with the internal 202409 suffix.
+            if (result.EndsWith("F202409", StringComparison.Ordinal))
+            {
+                result = result.Substring(0, result.Length - 6);
             }
 
             return result;
@@ -182,6 +188,15 @@ namespace OsEngine.Market.FundingLayer
         /// </summary>
         public FundingExchange ResolveExchange(string securityNameClass, string normalizedName, string hintMode)
         {
+            return ResolveExchange(securityNameClass, normalizedName, hintMode, ServerType.None);
+        }
+
+        /// <summary>
+        /// Resolves the funding exchange: explicit robot hint, security class, trading connector, then set Settings.txt.
+        /// Определяет биржу фандинга: явная подсказка робота, класс бумаги, торговый коннектор, затем Settings.txt сета.
+        /// </summary>
+        public FundingExchange ResolveExchange(string securityNameClass, string normalizedName, string hintMode, ServerType serverType)
+        {
             FundingExchange byHint = ParseHint(hintMode);
 
             if (byHint != FundingExchange.None)
@@ -194,6 +209,13 @@ namespace OsEngine.Market.FundingLayer
             if (byClass != FundingExchange.None)
             {
                 return byClass;
+            }
+
+            FundingExchange byServer = DetectByServer(serverType, securityNameClass);
+
+            if (byServer != FundingExchange.None)
+            {
+                return byServer;
             }
 
             if (string.IsNullOrEmpty(normalizedName))
@@ -236,6 +258,40 @@ namespace OsEngine.Market.FundingLayer
             if (nameClass == "USDT" || nameClass.StartsWith("FUT_USDT", StringComparison.Ordinal))
             {
                 return FundingExchange.Binance;
+            }
+
+            if (IsMoexFuturesClass(nameClass))
+            {
+                return FundingExchange.Moex;
+            }
+
+            return FundingExchange.None;
+        }
+
+        /// <summary>
+        /// Resolves the generic Futures class only for explicitly supported Russian MOEX trading connectors.
+        /// Определяет общий класс Futures только для явно поддержанных российских торговых коннекторов MOEX.
+        /// </summary>
+        public static FundingExchange DetectByServer(ServerType serverType, string nameClass)
+        {
+            if (nameClass != "Futures")
+            {
+                return FundingExchange.None;
+            }
+
+            if (serverType == ServerType.TInvest
+                || serverType == ServerType.TInvestAutoFollow
+                || serverType == ServerType.Transaq
+                || serverType == ServerType.QuikLua
+                || serverType == ServerType.Plaza
+                || serverType == ServerType.Finam
+                || serverType == ServerType.FinamGrpc
+                || serverType == ServerType.AstsBridge
+                || serverType == ServerType.Alor
+                || serverType == ServerType.MoexFixFastTwimeFutures
+                || serverType == ServerType.BCS)
+            {
+                return FundingExchange.Moex;
             }
 
             return FundingExchange.None;
@@ -291,7 +347,7 @@ namespace OsEngine.Market.FundingLayer
                 || IsMoexFuturesClass(info.SecClass);
         }
 
-        private bool IsMoexFuturesClass(string secClass)
+        private static bool IsMoexFuturesClass(string secClass)
         {
             if (string.IsNullOrWhiteSpace(secClass))
             {

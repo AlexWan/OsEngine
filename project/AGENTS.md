@@ -45,12 +45,11 @@ cd Tests/McpTestStand/OsEngine.McpApi.TestStand/bin/Debug/net10.0
 ./OsEngine.McpApi.TestStand.exe --module 5,6
 ```
 
-Фактические полные результаты (21.12.2026, после fast-forward на `b20a33879` и возврата funding WIP):
-**V2 — 254/258**, **V1 — 268/272**; protocol violations нет в обоих прогонах. Это фактические, а не целевые 100%.
-В V2 Data упал на открытии OsData, а Optimizer — на MOEX funding timeout с последующим каскадом. Targeted-повторы:
-Data **19/19**, Optimizer MOEX **22/22**, Bybit **23/23**; Binance **21/22** — архив `BinanceData` не выдал свечи.
-В V1 `ServerInstance` требует реальные ключи в `test-secrets`; Optimizer Binance и две live-проверки `ConfigTabPair` упали на недоступном Binance-архиве.
-`WikiFunding` в обоих полных прогонах — **10/10**.
+Фактические результаты тестов:
+- MCP полные (до последних правок, 24.12.2026): **V2 — 275/281**, **V1 — 252/261**, protocol violations нет; targeted закрыты `Data` V1 **19/19**, `Optimizer` V1/V2 **22/22**, `ConfigTabPair` V2 **23/23**, `ServerInstance` V1 **8/8**, `WikiFunding` V1/V2 **10/10**.
+- OsTester полные (до последних правок, 24.12.2026): **V2/V1 — 58/65**; известные не-фандинговые падения `MarketDepthAllCandleState 5/9` и `Pair 2/3`. Binance-кейсы `Funding`/`FundingParity` зависят от VPN.
+- Targeted 24.12.2026 после performance-правок: `FundingUnits` **249/249**; OsTester `FundingSpreadCapture` **1/1**, `FundingSpreadCaptureOptimizer` **1/1**, `Funding` MOEX **5/5**, `Funding` Bybit **5/5**, `FundingMoexSourcesTester` **2/2**, `FundingMoexSourcesOptimizer` **2/2**, `FundingParity` MOEX **1/1**; MCP `WikiFunding` V1/V2 **10/10**, `Optimizer` V1/V2 с `OSENGINE_FUNDING_TEST_EXCHANGE=Binance` **22/22**.
+- Полные прогоны после финальных performance-правок не перезапускались.
 
 **Важно:** тестовый стенд MCP API (`OsEngine.McpApi.TestStand.exe`) запускать только с **явного разрешения пользователя**.
 

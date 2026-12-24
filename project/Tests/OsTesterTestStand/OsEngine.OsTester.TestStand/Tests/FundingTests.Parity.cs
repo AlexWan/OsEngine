@@ -120,6 +120,257 @@ namespace OsEngine.OsTester.TestStand.Tests
             }
         }
 
+        public void RunSpreadCaptureOptimizerAll()
+        {
+            ExchangeCase exchangeCase = new ExchangeCase
+            {
+                Exchange = "Bybit",
+                Security = "BTCUSDT.P",
+                SecurityClass = "",
+                ServerType = "BybitData",
+                SetName = "McpFundingSpreadBybit",
+                TimeZoneId = "UTC"
+            };
+            RunSpreadCaptureOptimizerCase(exchangeCase, "funding_spread_capture_optimizer", false);
+        }
+
+        public void RunMoexSourcesOptimizerAll()
+        {
+            string sourceFilter = Environment.GetEnvironmentVariable("OSENGINE_FUNDING_SOURCE") ?? string.Empty;
+            ExchangeCase[] cases =
+            {
+                new ExchangeCase { Exchange = "MOEX", Security = "SBERF202409", FundingSecurity = "SBERF", SecurityClass = "", ServerType = "Finam", SetName = "McpFundingMoexFinam", TimeZoneId = "Russian Standard Time" },
+                new ExchangeCase { Exchange = "MOEX", Security = "CNYRUBF", SecurityClass = "", ServerType = "TDataHistory", SetName = "McpFundingMoexTData", TimeZoneId = "Russian Standard Time" }
+            };
+
+            for (int i = 0; i < cases.Length; i++)
+            {
+                if (string.IsNullOrWhiteSpace(sourceFilter) == false
+                    && string.Equals(cases[i].ServerType, sourceFilter, StringComparison.OrdinalIgnoreCase) == false)
+                {
+                    continue;
+                }
+
+                RunSpreadCaptureOptimizerCase(cases[i], "funding_moex_" + cases[i].ServerType.ToLowerInvariant() + "_optimizer", true);
+            }
+        }
+
+        private void RunSpreadCaptureOptimizerCase(ExchangeCase exchangeCase, string method, bool verifyFunding)
+        {
+            int expectedFundingCount = 0;
+            decimal expectedFundingSum = 0m;
+
+            try
+            {
+                if (verifyFunding)
+                {
+                    if (!EnsureCachedOrDownloadedFunding(exchangeCase, out List<SettledFundingEvent> settledEvents, out string historyError))
+                    {
+                        RecordFail(method, historyError);
+                        return;
+                    }
+
+                    expectedFundingCount = settledEvents.Count;
+
+                    for (int i = 0; i < settledEvents.Count; i++)
+                    {
+                        expectedFundingSum -= settledEvents[i].SwapRate;
+                    }
+                }
+                else if (!DownloadFunding(exchangeCase.Exchange, exchangeCase.Security))
+                {
+                    RecordFail(method, "не удалось скачать фандинг " + exchangeCase.Security);
+                    return;
+                }
+
+                if (!DownloadCandles(exchangeCase))
+                {
+                    RecordFail(method, "не удалось подготовить свечной сет " + exchangeCase.SetName);
+                    return;
+                }
+
+                _context.RestartOsEngine("-optimizer");
+
+                if (!WaitForOptimizerParity())
+                {
+                    RecordFail(method, "Оптимизатор не стал доступен после перезапуска");
+                    return;
+                }
+
+                ParityOptimizerSnapshot snapshot = CaptureOptimizerParitySnapshot();
+
+                try
+                {
+                    object dataRequest = new
+                    {
+                        source_type = "Set",
+                        set_name = exchangeCase.SetName,
+                        type_tester_data = "Candle",
+                        date_from = FundFromUtc.ToString("yyyy-MM-dd'T'HH:mm:ss"),
+                        date_to = FundToUtc.ToString("yyyy-MM-dd'T'HH:mm:ss")
+                    };
+
+                    if (!ApplyOptimizerParityDataConfig(dataRequest, exchangeCase.SetName)
+                        || !WaitForOptimizerParityStorage())
+                    {
+                        throw new InvalidOperationException("хранилище Оптимизатора не загрузило сет " + exchangeCase.SetName);
+                    }
+
+                    CallParityRequired("optimizer_dividends_set_config", new
+                    {
+                        dividends_is_on = false,
+                        taxes_is_on = false,
+                        margin_regime = "Off"
+                    });
+                    CallParityRequired("optimizer_trade_settings_set", new
+                    {
+                        commission_type = "None",
+                        commission_value = 0m,
+                        order_execution_type = "Touch",
+                        slippage_to_simple_order = 0,
+                        slippage_to_stop_order = 0,
+                        start_deposit = 1000000m,
+                        clearing = new object[0],
+                        non_trade_periods = new object[0]
+                    });
+                    CallParityRequired("optimizer_filters_set", new
+                    {
+                        filter_profit_is_on = false,
+                        filter_max_draw_down_is_on = false,
+                        filter_middle_profit_is_on = false,
+                        filter_profit_factor_is_on = false,
+                        filter_deals_count_is_on = false
+                    });
+                    CallParityRequired("optimizer_phases_set", new
+                    {
+                        time_start = FundFromUtc.ToString("yyyy-MM-dd'T'HH:mm:ss"),
+                        time_end = FundToUtc.ToString("yyyy-MM-dd'T'HH:mm:ss"),
+                        iteration_count = 1,
+                        last_in_sample = true
+                    });
+                    CallParityRequired("optimizer_bot_set", new { strategy_name = "FundingSpreadCapture" });
+
+                    JsonElement tabs = CallParityRequired("optimizer_bot_tab_get_config", new { });
+                    CaptureOptimizerParityTabFiles(snapshot, tabs);
+
+                    foreach (JsonElement tab in tabs.GetProperty("tabs").EnumerateArray())
+                    {
+                        CallParityRequired("optimizer_bot_tab_set_config", new
+                        {
+                            tab_name = tab.GetProperty("tab_name").GetString(),
+                            security_name = exchangeCase.Security + ".txt",
+                            security_class = exchangeCase.SecurityClass,
+                            time_frame = "Min30"
+                        });
+                    }
+
+                    CallParityRequired("optimizer_params_set", new
+                    {
+                        parameters = new object[]
+                        {
+                            new { name = "Regime", value = "On" },
+                            new { name = "Volume type", value = "Contracts" },
+                            new { name = "Volume", value = 1m },
+                            new { name = "Futures price coefficient", value = 1m },
+                            new { name = "Hedge ratio", value = 1m },
+                            new { name = "Max hedge deviation percent", value = 100m },
+                            new { name = "Futures mode", value = "Off" },
+                            new { name = "Spot mode", value = "OnlyLong" },
+                            new { name = "Min abs spread percent", value = 0m, start = 0m, stop = 0m, step = 1m, on = true },
+                            new { name = "Entry window seconds", value = 3600 },
+                            new { name = "Min seconds before funding", value = 0 },
+                            new { name = "Exit candles after funding", value = verifyFunding ? 2 : 1 },
+                            new { name = "Max holding minutes", value = 10080 },
+                            new { name = "Close on data loss", value = false },
+                            new { name = "Close on shutdown", value = false },
+                            new { name = "Check second leg", value = "Off" },
+                            new { name = "Use current funding filter", value = "Off" },
+                            new { name = "Funding exchange", value = "Auto" }
+                        }
+                    });
+
+                    SetOptimizerParityFunding(exchangeCase, false);
+                    int positionsOff = RunOptimizerSpreadCapturePass(out decimal profitOff);
+
+                    if (positionsOff <= 0)
+                    {
+                        RecordFail(method, "Оптимизатор не открыл ни одной позиции");
+                        return;
+                    }
+
+                    if (verifyFunding == false)
+                    {
+                        RecordPass(method, "Оптимизатор открыл и закрыл spot-ногу через после-событийную свечу; positions=" + positionsOff);
+                        return;
+                    }
+
+                    SetOptimizerParityFunding(exchangeCase, true);
+                    int positionsOn = RunOptimizerSpreadCapturePass(out decimal profitOn);
+
+                    int actualFundingCount = positionsOn - positionsOff;
+
+                    if (actualFundingCount != expectedFundingCount)
+                    {
+                        RecordFail(method, $"synthetic funding positions={actualFundingCount}, expected={expectedFundingCount}; "
+                            + $"positions OFF/ON={positionsOff}/{positionsOn}");
+                        return;
+                    }
+
+                    decimal actualFundingSum = profitOn - profitOff;
+
+                    if (actualFundingSum != expectedFundingSum)
+                    {
+                        RecordFail(method, $"funding delta={actualFundingSum}, expected={expectedFundingSum}; "
+                            + $"profit OFF={profitOff}, ON={profitOn}");
+                        return;
+                    }
+
+                    RecordPass(method, $"source={exchangeCase.ServerType}, positions={positionsOff}+{actualFundingCount} funding, "
+                        + $"profit OFF={profitOff}, ON={profitOn}, delta={actualFundingSum}");
+                }
+                finally
+                {
+                    RestoreOptimizerParitySnapshot(snapshot);
+                }
+            }
+            catch (Exception error)
+            {
+                RecordFail(method, "spread capture optimizer exception: " + error.Message);
+            }
+        }
+
+        private int RunOptimizerSpreadCapturePass(out decimal profit)
+        {
+            profit = 0m;
+            JsonElement started = CallParityRequired("optimizer_start", new { });
+
+            if (!started.GetProperty("started").GetBoolean() || !WaitForOptimizerParityEnd())
+            {
+                throw new InvalidOperationException("прогон Оптимизатора не завершился");
+            }
+
+            JsonElement report = CallParityRequired("optimizer_get_report", new { });
+            int positions = 0;
+            int reportCount = 0;
+
+            foreach (JsonElement phase in report.GetProperty("fazes").EnumerateArray())
+            {
+                foreach (JsonElement item in phase.GetProperty("reports").EnumerateArray())
+                {
+                    positions += item.GetProperty("positions_count").GetInt32();
+                    profit += item.GetProperty("total_profit").GetDecimal();
+                    reportCount++;
+                }
+            }
+
+            if (reportCount != 1)
+            {
+                throw new InvalidOperationException("ожидался один отчёт Оптимизатора, получено: " + reportCount);
+            }
+
+            return positions;
+        }
+
         private void RunParityCase(ExchangeCase exchangeCase)
         {
             string method = "funding_parity_" + exchangeCase.Exchange.ToLowerInvariant();
@@ -659,6 +910,8 @@ namespace OsEngine.OsTester.TestStand.Tests
             string engineDirectory = GetParityEngineDirectory();
             snapshot.Files.Add(CaptureParityFile(Path.Combine(engineDirectory, "SmaTrendSample_StandartOptimizerParameters.txt")));
             snapshot.Files.Add(CaptureParityFile(Path.Combine(engineDirectory, "SmaTrendSample_StandartOptimizerParametersOnOff.txt")));
+            snapshot.Files.Add(CaptureParityFile(Path.Combine(engineDirectory, "FundingSpreadCapture_StandartOptimizerParameters.txt")));
+            snapshot.Files.Add(CaptureParityFile(Path.Combine(engineDirectory, "FundingSpreadCapture_StandartOptimizerParametersOnOff.txt")));
             return snapshot;
         }
 

@@ -1866,6 +1866,11 @@ ContextMenuStrip menu)
                     return;
                 }
 
+                if (_myCandles.Count == 0)
+                {
+                    return;
+                }
+
                 if (_isPaint == false)
                 {
                     return;
@@ -1982,7 +1987,7 @@ ContextMenuStrip menu)
                         {
                             xIndexPoint = curTrade.NumberCandleInTester;
 
-                            if(xIndexPoint > _myCandles.Count)
+                            if(xIndexPoint >= _myCandles.Count)
                             {
                                 curTrade.NumberCandleInTester = 0;
                                 xIndexPoint = 0;
@@ -1992,6 +1997,11 @@ ContextMenuStrip menu)
                         if(xIndexPoint == 0)
                         {
                             xIndexPoint = GetTimeIndex(timePoint, curTrade.Price);
+                        }
+
+                        if (xIndexPoint >= _myCandles.Count)
+                        {
+                            xIndexPoint = _myCandles.Count - 1;
                         }
 
                         if (xIndexPoint == 0)
