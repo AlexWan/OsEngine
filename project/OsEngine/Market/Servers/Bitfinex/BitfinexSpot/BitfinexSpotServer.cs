@@ -1878,59 +1878,79 @@ namespace OsEngine.Market.Servers.Bitfinex
 
         private void CheckActivationSockets()
         {
+            bool disconnectRequired = false;
+            bool connectFlipped = false;
+            bool socketsActivated = false;
+            Exception handlerError = null;
+
+            // Verdict only under the locker; events, Disconnect and logging run outside it
             lock (_lockerCheckActivateionSockets)
             {
                 try
                 {
-                    if (_webSocketPrivate == null
-                       || _webSocketPrivate?.ReadyState != WebSocketState.Open)
+                    disconnectRequired = _webSocketPrivate == null
+                        || _webSocketPrivate?.ReadyState != WebSocketState.Open;
+
+                    if (!disconnectRequired && _webSocketPublicMarketDepths.Count == 0)
                     {
-                        Disconnect();
-                        return;
+                        disconnectRequired = true;
                     }
 
-                    if (_webSocketPublicMarketDepths.Count == 0)
+                    if (!disconnectRequired
+                        && (_webSocketPublicMarketDepths[0] == null
+                        || _webSocketPublicMarketDepths[0]?.ReadyState != WebSocketState.Open))
                     {
-                        Disconnect();
-                        return;
+                        disconnectRequired = true;
                     }
 
-                    WebSocket webSocketPublicMarketDepths = _webSocketPublicMarketDepths[0];
-
-                    if (webSocketPublicMarketDepths == null
-                        || webSocketPublicMarketDepths?.ReadyState != WebSocketState.Open)
+                    if (!disconnectRequired && _webSocketPublicTrades.Count == 0)
                     {
-                        Disconnect();
-                        return;
+                        disconnectRequired = true;
                     }
 
-                    if (_webSocketPublicTrades.Count == 0)
+                    if (!disconnectRequired
+                        && (_webSocketPublicTrades[0] == null
+                        || _webSocketPublicTrades[0]?.ReadyState != WebSocketState.Open))
                     {
-                        Disconnect();
-                        return;
+                        disconnectRequired = true;
                     }
 
-                    WebSocket webSocketPublicTrades = _webSocketPublicTrades[0];
-
-                    if (webSocketPublicTrades == null
-                        || webSocketPublicTrades?.ReadyState != WebSocketState.Open)
+                    if (!disconnectRequired)
                     {
-                        Disconnect();
-                        return;
-                    }
+                        if (ServerStatus != ServerConnectStatus.Connect)
+                        {
+                            ServerStatus = ServerConnectStatus.Connect;
+                            connectFlipped = true;
+                        }
 
-                    if (ServerStatus != ServerConnectStatus.Connect)
-                    {
-                        ServerStatus = ServerConnectStatus.Connect;
-                        ConnectEvent?.Invoke();
+                        socketsActivated = true;
                     }
-
-                    SendLogMessage("All sockets activated.", LogMessageType.System);
                 }
                 catch (Exception exception)
                 {
-                    SendLogMessage(exception.ToString(), LogMessageType.Error);
+                    handlerError = exception;
                 }
+            }
+
+            if (handlerError != null)
+            {
+                SendLogMessage(handlerError.ToString(), LogMessageType.Error);
+                return;
+            }
+
+            if (disconnectRequired)
+            {
+                Disconnect();
+            }
+
+            if (connectFlipped)
+            {
+                ConnectEvent?.Invoke();
+            }
+
+            if (socketsActivated)
+            {
+                SendLogMessage("All sockets activated.", LogMessageType.System);
             }
         }
 
