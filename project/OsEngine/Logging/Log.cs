@@ -1508,8 +1508,24 @@ namespace OsEngine.Logging
 
             _host.Child = _grid;
 
-            // Дорисовать сообщения, накопленные до привязки вкладки.
-            TryPaintLog();
+            // При активных скрытых типах вкладка возвращается с сеткой, в которой остались строки
+            // прошлой привязки: перестройка из кольца применяет флаги и к накопленной очереди,
+            // и к ним. Без скрытых типов — прежний дребейн очереди накопленного до привязки.
+            bool filterActive;
+
+            lock (_messageTypeFilterLock)
+            {
+                filterActive = _hiddenMessageTypes.Count > 0;
+            }
+
+            if (filterActive)
+            {
+                RebuildVisibleMessages();
+            }
+            else
+            {
+                TryPaintLog();
+            }
         }
 
         /// <summary>
