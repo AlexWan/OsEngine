@@ -133,6 +133,8 @@ namespace OsEngine.Logging
 
             if (_startProgram != StartProgram.IsOsOptimizer)
             {
+                LoadMessageTypeFilter();
+
                 lock (_starterLocker)
                 {
                     if (_watcher == null)
@@ -277,6 +279,28 @@ namespace OsEngine.Logging
 
                 items.Add(new ToolStripMenuItem(OsLocalization.Logging.Label31));
                 items[^1].Click += Log_ClearOldMessages_Click;
+
+                // Подменю фильтра: чекбокс на каждый тип LogMessageType, флаг означает «виден».
+                // Пункты называют типы как в колонке «Тип» сетки — там печатается значение enum как есть.
+                ToolStripMenuItem filterItem = new ToolStripMenuItem(OsLocalization.Logging.Label36);
+
+                foreach (LogMessageType type in Enum.GetValues(typeof(LogMessageType)))
+                {
+                    ToolStripMenuItem typeItem = new ToolStripMenuItem(type.ToString());
+                    typeItem.Tag = type;
+                    typeItem.Checked = IsMessageTypeVisible(type);
+
+                    if (type == LogMessageType.Trade)
+                    {
+                        // Скрытие Trade убирает и штатные уведомления движка об исполнении сделок
+                        typeItem.ToolTipText = OsLocalization.Logging.Label37;
+                    }
+
+                    typeItem.Click += Log_FilterType_Click;
+                    filterItem.DropDownItems.Add(typeItem);
+                }
+
+                items.Add(filterItem);
 
                 ContextMenuStrip menu = new ContextMenuStrip(); 
                 menu.Items.AddRange(items.ToArray());
@@ -785,6 +809,208 @@ namespace OsEngine.Logging
         }
 
         /// <summary>
+        /// messages hidden from this log view. Writes go through SetMessageTypeVisible, reads through paint and menu
+        /// типы сообщений, скрытые из отображения этого лога. Пишет только SetMessageTypeVisible, читают краска и меню
+        /// </summary>
+        private readonly HashSet<LogMessageType> _hiddenMessageTypes = new HashSet<LogMessageType>();
+
+        /// <summary>
+        /// guard for _hiddenMessageTypes
+        /// защита _hiddenMessageTypes
+        /// </summary>
+        private readonly object _messageTypeFilterLock = new object();
+
+        /// <summary>
+        /// hidden-types file: one LogMessageType name per line. Missing, empty or corrupt file means no filter
+        /// файл скрытых типов: по одному имени LogMessageType в строке. Нет файла, пустой или битый файл — нет фильтра
+        /// </summary>
+        private string MessageTypeFilterFileName => @"Engine\Log\" + _uniqName + @"LogFilter.txt";
+
+        /// <summary>
+        /// Is the message type displayed now. For Optimizer every type is always displayed: the filter is not applied there
+        /// Виден ли тип сообщений сейчас. Для Optimizer всегда видимы все типы: фильтр к нему не применяется
+        /// </summary>
+        public bool IsMessageTypeVisible(LogMessageType type)
+        {
+            if (_startProgram == StartProgram.IsOsOptimizer)
+            {
+                return true;
+            }
+
+            lock (_messageTypeFilterLock)
+            {
+                return !_hiddenMessageTypes.Contains(type);
+            }
+        }
+
+        /// <summary>
+        /// hide or show the message type in log view: updates the set, saves the settings file, rebuilds the grid from the ring
+        /// скрыть или показать тип сообщений в отображении лога: меняет множество, сохраняет файл настройки, перестраивает сетку из кольца
+        /// </summary>
+        public void SetMessageTypeVisible(LogMessageType type, bool visible)
+        {
+            if (_startProgram == StartProgram.IsOsOptimizer)
+            {
+                return;
+            }
+
+            lock (_messageTypeFilterLock)
+            {
+                if (visible)
+                {
+                    _hiddenMessageTypes.Remove(type);
+                }
+                else
+                {
+                    _hiddenMessageTypes.Add(type);
+                }
+
+                SaveMessageTypeFilter();
+            }
+
+            RebuildVisibleMessages();
+        }
+
+        private void Log_FilterType_Click(object sender, EventArgs e)
+        {
+            try
+            {
+                ToolStripMenuItem item = (ToolStripMenuItem)sender;
+                LogMessageType type = (LogMessageType)item.Tag;
+                SetMessageTypeVisible(type, !IsMessageTypeVisible(type));
+                item.Checked = IsMessageTypeVisible(type);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(ex.ToString());
+            }
+        }
+
+        private void LoadMessageTypeFilter()
+        {
+            try
+            {
+                if (!File.Exists(MessageTypeFilterFileName))
+                {
+                    return;
+                }
+
+                foreach (string line in File.ReadAllLines(MessageTypeFilterFileName))
+                {
+                    LogMessageType type;
+                    if (Enum.TryParse<LogMessageType>(line.Trim(), out type))
+                    {
+                        lock (_messageTypeFilterLock)
+                        {
+                            _hiddenMessageTypes.Add(type);
+                        }
+                    }
+                }
+            }
+            catch (Exception error)
+            {
+                // Битый файл настройки равен «нет фильтр»: конструктор лога на нём не падает
+                System.Diagnostics.Debug.WriteLine("Log filter load error: " + error.ToString());
+            }
+        }
+
+        // вызывается под _messageTypeFilterLock
+        private void SaveMessageTypeFilter()
+        {
+            try
+            {
+                if (!Directory.Exists(@"Engine\Log\"))
+                {
+                    Directory.CreateDirectory(@"Engine\Log\");
+                }
+
+                List<string> hidden = new List<string>();
+
+                foreach (LogMessageType type in _hiddenMessageTypes)
+                {
+                    hidden.Add(type.ToString());
+                }
+
+                File.WriteAllLines(MessageTypeFilterFileName, hidden);
+            }
+            catch (Exception error)
+            {
+                System.Diagnostics.Debug.WriteLine("Log filter save error: " + error.ToString());
+            }
+        }
+
+        /// <summary>
+        /// refill the grid from the last-messages ring under the current flags. Queue is drained so a pending
+        /// message is not painted a second time; the screen keeps at most the ring capacity of last messages
+        /// перечитать сетку из кольца последних сообщений под текущими флагами. Очередь дренируется, чтобы
+        /// непрорисованное сообщение не появилось второй раз; на экране не более ёмкости кольца последних сообщений
+        /// </summary>
+        private void RebuildVisibleMessages()
+        {
+            if (_isDelete)
+            {
+                return;
+            }
+
+            WindowsFormsHost host = _host;
+
+            if (host == null
+                || _grid == null)
+            {
+                // Вкладка не привязана к экрану: после StartPaint очередь будет дренирована под текущими флагами
+                return;
+            }
+
+            // Маршалинг через Dispatcher WPF-хоста, как в PaintMessage: InvokeRequired лжёт на grid с несозданным handle
+            System.Windows.Threading.Dispatcher dispatcher = host.Dispatcher;
+            if (dispatcher != null
+                && !dispatcher.CheckAccess())
+            {
+                dispatcher.BeginInvoke(new Action(RebuildVisibleMessages));
+                return;
+            }
+
+            try
+            {
+                LogMessage[] snapshot;
+
+                lock (_recentMessagesLock)
+                {
+                    LogMessage pending;
+                    while (_incomingMessages.TryDequeue(out pending))
+                    {
+                    }
+
+                    snapshot = _recentMessages.ToArray();
+                }
+
+                _grid.Rows.Clear();
+
+                for (int i = 0; i < snapshot.Length; i++)
+                {
+                    LogMessage message = snapshot[i];
+
+                    if (message == null
+                        || string.IsNullOrWhiteSpace(message.Message))
+                    {
+                        continue;
+                    }
+
+                    if (!IsMessageTypeVisible(message.Type))
+                    {
+                        continue;
+                    }
+
+                    PaintMessageGrid(message);
+                }
+            }
+            catch (Exception error)
+            {
+                System.Diagnostics.Debug.WriteLine("Log filter rebuild error: " + error.ToString());
+            }
+        }
+
+        /// <summary>
         /// incoming message
         /// входящее сообщение
         /// </summary>
@@ -805,8 +1031,14 @@ namespace OsEngine.Logging
             if (_startProgram != StartProgram.IsOsOptimizer)
             {
                 LogMessage messageLog = new LogMessage { Message = message, Time = DateTime.Now, Type = type };
-                AddToRecentMessagesRing(messageLog);
-                _incomingMessages.Enqueue(messageLog);
+
+                // Кольцо и UI-очередь фиксируются под одним локом кольца: перестройка сетки при смене фильтра
+                // атомарно снимает снимок и дренирует очередь — в сетке нет ни дублей, ни потерянных строк
+                lock (_recentMessagesLock)
+                {
+                    AddToRecentMessagesRing(messageLog);
+                    _incomingMessages.Enqueue(messageLog);
+                }
 
                 if (_incomingMessages.Count > BacklogMessagesCount)
                 {
@@ -880,6 +1112,12 @@ namespace OsEngine.Logging
             try
             {
                 if (_isDelete == true)
+                {
+                    return;
+                }
+
+                // Фильтр скрытия действует только на отображение: кольцо, файл-лог, MessageSender и MCP-буфер сообщение получили
+                if (!IsMessageTypeVisible(messageLog.Type))
                 {
                     return;
                 }
