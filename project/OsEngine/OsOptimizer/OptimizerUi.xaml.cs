@@ -4132,8 +4132,21 @@ namespace OsEngine.OsOptimizer
 
             if(bot == null)
             {
-                CustomMessageBoxUi messageUi = new CustomMessageBoxUi(OsLocalization.Optimizer.Message10);
-                messageUi.ShowDialog();
+                string reason = _master.LastTestBotNullReason switch
+                {
+                    OptimizerExecutor.TestBotNullReason.PrimeRunning => OsLocalization.Optimizer.Message46,
+                    OptimizerExecutor.TestBotNullReason.SingleTestRunning => OsLocalization.Optimizer.Message47,
+                    OptimizerExecutor.TestBotNullReason.NoDataSources => OsLocalization.Optimizer.Message48,
+                    OptimizerExecutor.TestBotNullReason.RobotMismatch => OsLocalization.Optimizer.Message49,
+                    OptimizerExecutor.TestBotNullReason.ConnectTimeout => OsLocalization.Optimizer.Message10,
+                    _ => ""
+                };
+
+                if (reason != "")
+                {
+                    CustomMessageBoxUi messageUi = new CustomMessageBoxUi(reason);
+                    messageUi.ShowDialog();
+                }
                 return;
             }
 

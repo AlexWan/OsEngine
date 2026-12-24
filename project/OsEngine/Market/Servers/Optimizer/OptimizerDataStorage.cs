@@ -2467,6 +2467,7 @@ namespace OsEngine.Market.Servers.Optimizer
 
         public void ResetEmptySourceWarnings()
         {
+            // Run boundary is the optimizer Start. A lone TestBot reuses this key set until the next Start
             lock (_storageLocker)
             {
                 _emptySourceWarnings.Clear();

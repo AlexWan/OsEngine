@@ -922,6 +922,15 @@ namespace OsEngine.OsOptimizer
         {
             OptimizerServer server = CreateNewServer(report, true);
 
+            // TestingStart on zero registered storages throws, so skip the phase like TestBot does
+            if (server.NoDataSecuritiesCount > 0 && server.RegisteredSecuritiesCount == 0)
+            {
+                SendLogMessage("Optimizer. Test skipped. No data for robot data sources in this phase",
+                    LogMessageType.System);
+                RemoveFailedServer(server);
+                return;
+            }
+
             try
             {
                 decimal num = Convert.ToDecimal(botName.Substring(0, 1));
@@ -1042,7 +1051,7 @@ namespace OsEngine.OsOptimizer
                     }
 
                     if (string.IsNullOrEmpty(candleTab.SecurityName) == false &&
-                        server.IsNoDataSecurity(candleTab.SecurityName))
+                        server.IsNoDataSecurity(candleTab.SecurityName, candleTab.TimeFrame))
                     {
                         continue;
                     }
@@ -1060,11 +1069,15 @@ namespace OsEngine.OsOptimizer
                     continue;
                 }
 
-                if (screener.Tabs != null && screener.Tabs.Count > 0)
+                // The screener worker mutates Tabs live, so external readers must take an atomic snapshot
+                List<BotTabSimple> subTabs = new List<BotTabSimple>();
+                screener.CopyTabsInto(subTabs);
+
+                if (subTabs.Count > 0)
                 {
-                    for (int i2 = 0; i2 < screener.Tabs.Count; i2++)
+                    for (int i2 = 0; i2 < subTabs.Count; i2++)
                     {
-                        if (screener.Tabs[i2] == null || SimpleTabReadyOrSkipped(screener.Tabs[i2], server) == false)
+                        if (subTabs[i2] == null || SimpleTabReadyOrSkipped(subTabs[i2], server) == false)
                         {
                             return false;
                         }
@@ -1074,15 +1087,19 @@ namespace OsEngine.OsOptimizer
                 }
 
                 // Sub-tabs are built later, so the configured names are the only evidence of a planned skip
-                if (screener.SecuritiesNames == null || screener.SecuritiesNames.Count == 0)
+                ActivatedSecurity[] names = screener.SecuritiesNames == null
+                    ? new ActivatedSecurity[0]
+                    : screener.SecuritiesNames.ToArray();
+
+                if (names.Length == 0)
                 {
                     continue;
                 }
 
-                for (int i2 = 0; i2 < screener.SecuritiesNames.Count; i2++)
+                for (int i2 = 0; i2 < names.Length; i2++)
                 {
-                    if (string.IsNullOrEmpty(screener.SecuritiesNames[i2].SecurityName) == false &&
-                        server.IsNoDataSecurity(screener.SecuritiesNames[i2].SecurityName))
+                    if (string.IsNullOrEmpty(names[i2].SecurityName) == false &&
+                        server.IsNoDataSecurityAnyTimeFrame(names[i2].SecurityName))
                     {
                         continue;
                     }
@@ -1106,7 +1123,7 @@ namespace OsEngine.OsOptimizer
                 return false;
             }
 
-            return server.IsNoDataSecurity(simple.Connector.SecurityName);
+            return server.IsNoDataSecurity(simple.Connector.SecurityName, simple.Connector.TimeFrame);
         }
 
         /// <summary>
@@ -1281,7 +1298,7 @@ namespace OsEngine.OsOptimizer
 
                         if (secToStart == null)
                         {
-                            server.RegisterNoDataSecurity(simple.Connector.SecurityName);
+                            server.RegisterNoDataSecurity(simple.Connector.SecurityName, simple.Connector.TimeFrame);
                             SendSkippedSourceOnce("Optimizer. Security not found in storage. Source skipped",
                                 string.IsNullOrEmpty(simple.Connector.SecurityName) ? simple.TabName : simple.Connector.SecurityName);
                             continue;
@@ -1307,7 +1324,7 @@ namespace OsEngine.OsOptimizer
 
                             if (secToStart == null)
                             {
-                                server.RegisterNoDataSecurity(index.Tabs[i2].SecurityName);
+                                server.RegisterNoDataSecurity(index.Tabs[i2].SecurityName, index.Tabs[i2].TimeFrame);
                                 SendSkippedSourceOnce("Optimizer. Security not found in storage. Source skipped",
                                     string.IsNullOrEmpty(index.Tabs[i2].SecurityName) ? "Index:" + i2 : index.Tabs[i2].SecurityName);
                                 continue;
@@ -1340,7 +1357,7 @@ namespace OsEngine.OsOptimizer
 
                             if (secToStart == null)
                             {
-                                server.RegisterNoDataSecurity(screener.Tabs[i2].Connector.SecurityName);
+                                server.RegisterNoDataSecurity(screener.Tabs[i2].Connector.SecurityName, screener.Tabs[i2].Connector.TimeFrame);
                                 SendSkippedSourceOnce("Optimizer. Security not found in storage. Source skipped",
                                     string.IsNullOrEmpty(screener.Tabs[i2].Connector.SecurityName) ? "Screener:" + i2 : screener.Tabs[i2].Connector.SecurityName);
                                 continue;
@@ -1670,11 +1687,28 @@ namespace OsEngine.OsOptimizer
 
         #region Single bot test
 
+        // Explains why TestBot returned null; the UI dialog text is chosen from it
+        public enum TestBotNullReason
+        {
+            None,
+            PrimeRunning,
+            SingleTestRunning,
+            NoDataSources,
+            RobotMismatch,
+            ConnectTimeout
+        }
+
+        // Set by the component reporting the failure. TestBot resets it on entry, so the UI never reads a stale cause
+        public TestBotNullReason LastTestBotNullReason { get; set; }
+
         public BotPanel TestBot(OptimizerFazeReport reportFaze,
             OptimizerReport reportToBot, StartProgram startProgram, AwaitObject awaitObj)
         {
+            LastTestBotNullReason = TestBotNullReason.None;
+
             if (_primeThreadWorker != null)
             {
+                LastTestBotNullReason = TestBotNullReason.PrimeRunning;
                 return null;
             }
 
@@ -1690,6 +1724,7 @@ namespace OsEngine.OsOptimizer
             // Every configured source was skipped for this phase, so there is nothing to replay
             if (server.NoDataSecuritiesCount > 0 && server.RegisteredSecuritiesCount == 0)
             {
+                LastTestBotNullReason = TestBotNullReason.NoDataSources;
                 SendLogMessage("Optimizer. Test skipped. No data for robot data sources in this phase",
                     LogMessageType.System);
                 awaitObj.Dispose();
@@ -1704,6 +1739,7 @@ namespace OsEngine.OsOptimizer
 
             if (bot == null)
             {
+                LastTestBotNullReason = TestBotNullReason.RobotMismatch;
                 SendLogMessage("Test over with error. A different robot is selected in the optimizer", LogMessageType.Error);
                 awaitObj.Dispose();
                 return null;
@@ -1718,6 +1754,7 @@ namespace OsEngine.OsOptimizer
                 if (timeStartWaiting.AddSeconds(20) < DateTime.Now)
                 {
 
+                    LastTestBotNullReason = TestBotNullReason.ConnectTimeout;
                     SendLogMessage(
                         OsLocalization.Optimizer.Message10,
                         LogMessageType.Error);

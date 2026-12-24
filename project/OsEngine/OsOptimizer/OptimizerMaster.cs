@@ -2324,10 +2324,17 @@ namespace OsEngine.OsOptimizer
 
         #region One bot test
 
+        // The UI dialog text is chosen from the cause reported when TestBot returned null
+        public OptimizerExecutor.TestBotNullReason LastTestBotNullReason
+        {
+            get { return _optimizerExecutor.LastTestBotNullReason; }
+        }
+
         public BotPanel TestBot(OptimizerFazeReport faze, OptimizerReport report)
         {
             if (_aloneTestIsOver == false)
             {
+                _optimizerExecutor.LastTestBotNullReason = OptimizerExecutor.TestBotNullReason.SingleTestRunning;
                 return null;
             }
 
