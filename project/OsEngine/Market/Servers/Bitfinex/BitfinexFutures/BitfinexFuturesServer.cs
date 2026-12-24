@@ -1007,7 +1007,7 @@ namespace OsEngine.Market.Servers.Bitfinex.BitfinexFutures
 
         private readonly object _lockerCheckActivateionSockets = new object();
 
-        // Bumped under the locker whenever socket lists are rebuilt; socket rotation rechecks it before re-adding
+        // Bumped when socket lists are torn down; rotation rechecks it before re-adding
         private int _socketsGeneration;
 
         private List<WebSocket> _webSocketPublicMarketDepths = new List<WebSocket>();
@@ -1155,6 +1155,47 @@ namespace OsEngine.Market.Servers.Bitfinex.BitfinexFutures
             {
                 SendLogMessage(exception.ToString(), LogMessageType.Error);
                 return null;
+            }
+        }
+
+        // Detach first so a discarded rotation socket cannot raise OnClose into a live session
+        private void CloseUnrotatedMarketDepths(WebSocket webSocketPublicMarketDepths)
+        {
+            try
+            {
+                webSocketPublicMarketDepths.OnOpen -= WebSocketPublicMarketDepthsNew_OnOpen;
+                webSocketPublicMarketDepths.OnClose -= WebSocketPublicMarketDepthsNew_OnClose;
+                webSocketPublicMarketDepths.OnMessage -= WebSocketPublicMarketDepthsNew_OnMessage;
+                webSocketPublicMarketDepths.OnError -= WebSocketPublicMarketDepthsNew_OnError;
+
+                if (webSocketPublicMarketDepths.ReadyState == WebSocketState.Open)
+                {
+                    webSocketPublicMarketDepths.CloseAsync();
+                }
+            }
+            catch (Exception error)
+            {
+                SendLogMessage(error.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void CloseUnrotatedTrades(WebSocket webSocketPublicTrades)
+        {
+            try
+            {
+                webSocketPublicTrades.OnOpen -= WebSocketPublicTradesNew_OnOpen;
+                webSocketPublicTrades.OnClose -= WebSocketPublicTradesNew_OnClose;
+                webSocketPublicTrades.OnMessage -= WebSocketPublicTradesNew_OnMessage;
+                webSocketPublicTrades.OnError -= WebSocketPublicTradesNew_OnError;
+
+                if (webSocketPublicTrades.ReadyState == WebSocketState.Open)
+                {
+                    webSocketPublicTrades.CloseAsync();
+                }
+            }
+            catch (Exception error)
+            {
+                SendLogMessage(error.ToString(), LogMessageType.Error);
             }
         }
 
@@ -1865,16 +1906,14 @@ namespace OsEngine.Market.Servers.Bitfinex.BitfinexFutures
                     if (!rotationAccepted)
                     {
                         // Re-adding after teardown would resurrect sockets in the cleared lists
-                        if (newSocketMarketDepths != null
-                            && newSocketMarketDepths.ReadyState == WebSocketState.Open)
+                        if (newSocketMarketDepths != null)
                         {
-                            newSocketMarketDepths.CloseAsync();
+                            CloseUnrotatedMarketDepths(newSocketMarketDepths);
                         }
 
-                        if (newSocketTrades != null
-                            && newSocketTrades.ReadyState == WebSocketState.Open)
+                        if (newSocketTrades != null)
                         {
-                            newSocketTrades.CloseAsync();
+                            CloseUnrotatedTrades(newSocketTrades);
                         }
                     }
                 }
