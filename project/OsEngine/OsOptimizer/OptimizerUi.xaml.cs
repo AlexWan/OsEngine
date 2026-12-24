@@ -4132,6 +4132,8 @@ namespace OsEngine.OsOptimizer
 
             if(bot == null)
             {
+                CustomMessageBoxUi messageUi = new CustomMessageBoxUi(OsLocalization.Optimizer.Message10);
+                messageUi.ShowDialog();
                 return;
             }
 

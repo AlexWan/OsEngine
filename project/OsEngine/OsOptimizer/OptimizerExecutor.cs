@@ -74,6 +74,7 @@ namespace OsEngine.OsOptimizer
             // сброс до старта прайм-потона: доступ к набору закрыт гейтом _primeThreadWorker
             // (:47 от повторного Start, TestBot :1345 от одновременной работы) — потоки тут ещё не гонят
             _skippedSourceWarnings.Clear();
+            _master.Storage.ResetEmptySourceWarnings();
 
             // Publication re-validates under the master leaf lock, the same lock ResetDataPeriods holds for the phase swap
             bool started = false;
@@ -944,7 +945,7 @@ namespace OsEngine.OsOptimizer
 
             DateTime timeStartWaiting = DateTime.Now;
 
-            while (bot.IsConnected == false)
+            while (IsBotReadyOrDataSkipped(bot, server) == false)
             {
                 Thread.Sleep(1);
 
@@ -990,6 +991,122 @@ namespace OsEngine.OsOptimizer
             }
 
             server.TestingStart();
+        }
+
+        // The connect-wait releases tabs that data preparation registered as no-data in this phase
+        private bool IsBotReadyOrDataSkipped(BotPanel bot, OptimizerServer server)
+        {
+            if (bot.IsConnected)
+            {
+                return true;
+            }
+
+            List<BotTabSimple> simpleTabs = bot.TabsSimple;
+            List<BotTabScreener> screenerTabs = bot.TabsScreener;
+            List<BotTabIndex> indexTabs = bot.TabsIndex;
+
+            if (simpleTabs == null || screenerTabs == null || indexTabs == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < simpleTabs.Count; i++)
+            {
+                if (simpleTabs[i] == null || SimpleTabReadyOrSkipped(simpleTabs[i], server) == false)
+                {
+                    return false;
+                }
+            }
+
+            for (int i = 0; i < indexTabs.Count; i++)
+            {
+                BotTabIndex index = indexTabs[i];
+
+                if (index == null || index.IsConnected)
+                {
+                    continue;
+                }
+
+                if (index.Tabs == null)
+                {
+                    return false;
+                }
+
+                for (int i2 = 0; i2 < index.Tabs.Count; i2++)
+                {
+                    ConnectorCandles candleTab = index.Tabs[i2];
+
+                    if (candleTab == null || candleTab.IsConnected)
+                    {
+                        continue;
+                    }
+
+                    if (string.IsNullOrEmpty(candleTab.SecurityName) == false &&
+                        server.IsNoDataSecurity(candleTab.SecurityName))
+                    {
+                        continue;
+                    }
+
+                    return false;
+                }
+            }
+
+            for (int i = 0; i < screenerTabs.Count; i++)
+            {
+                BotTabScreener screener = screenerTabs[i];
+
+                if (screener == null || screener.IsConnected)
+                {
+                    continue;
+                }
+
+                if (screener.Tabs != null && screener.Tabs.Count > 0)
+                {
+                    for (int i2 = 0; i2 < screener.Tabs.Count; i2++)
+                    {
+                        if (screener.Tabs[i2] == null || SimpleTabReadyOrSkipped(screener.Tabs[i2], server) == false)
+                        {
+                            return false;
+                        }
+                    }
+
+                    continue;
+                }
+
+                // Sub-tabs are built later, so the configured names are the only evidence of a planned skip
+                if (screener.SecuritiesNames == null || screener.SecuritiesNames.Count == 0)
+                {
+                    continue;
+                }
+
+                for (int i2 = 0; i2 < screener.SecuritiesNames.Count; i2++)
+                {
+                    if (string.IsNullOrEmpty(screener.SecuritiesNames[i2].SecurityName) == false &&
+                        server.IsNoDataSecurity(screener.SecuritiesNames[i2].SecurityName))
+                    {
+                        continue;
+                    }
+
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool SimpleTabReadyOrSkipped(BotTabSimple simple, OptimizerServer server)
+        {
+            if (simple.IsConnected)
+            {
+                return true;
+            }
+
+            if (simple.Connector == null || string.IsNullOrEmpty(simple.Connector.SecurityName))
+            {
+                return false;
+            }
+
+            return server.IsNoDataSecurity(simple.Connector.SecurityName);
         }
 
         /// <summary>
@@ -1164,6 +1281,7 @@ namespace OsEngine.OsOptimizer
 
                         if (secToStart == null)
                         {
+                            server.RegisterNoDataSecurity(simple.Connector.SecurityName);
                             SendSkippedSourceOnce("Optimizer. Security not found in storage. Source skipped",
                                 string.IsNullOrEmpty(simple.Connector.SecurityName) ? simple.TabName : simple.Connector.SecurityName);
                             continue;
@@ -1189,6 +1307,7 @@ namespace OsEngine.OsOptimizer
 
                             if (secToStart == null)
                             {
+                                server.RegisterNoDataSecurity(index.Tabs[i2].SecurityName);
                                 SendSkippedSourceOnce("Optimizer. Security not found in storage. Source skipped",
                                     string.IsNullOrEmpty(index.Tabs[i2].SecurityName) ? "Index:" + i2 : index.Tabs[i2].SecurityName);
                                 continue;
@@ -1221,6 +1340,7 @@ namespace OsEngine.OsOptimizer
 
                             if (secToStart == null)
                             {
+                                server.RegisterNoDataSecurity(screener.Tabs[i2].Connector.SecurityName);
                                 SendSkippedSourceOnce("Optimizer. Security not found in storage. Source skipped",
                                     string.IsNullOrEmpty(screener.Tabs[i2].Connector.SecurityName) ? "Screener:" + i2 : screener.Tabs[i2].Connector.SecurityName);
                                 continue;
@@ -1567,6 +1687,16 @@ namespace OsEngine.OsOptimizer
 
             OptimizerServer server = CreateNewServer(reportFaze, false);
 
+            // Every configured source was skipped for this phase, so there is nothing to replay
+            if (server.NoDataSecuritiesCount > 0 && server.RegisteredSecuritiesCount == 0)
+            {
+                SendLogMessage("Optimizer. Test skipped. No data for robot data sources in this phase",
+                    LogMessageType.System);
+                awaitObj.Dispose();
+                RemoveFailedServer(server);
+                return null;
+            }
+
             List<IIStrategyParameter> parametrs = reportToBot.GetParameters();
 
             BotPanel bot = CreateNewBot(botName,
@@ -1581,7 +1711,7 @@ namespace OsEngine.OsOptimizer
 
             DateTime timeStartWaiting = DateTime.Now;
 
-            while (bot.IsConnected == false)
+            while (IsBotReadyOrDataSkipped(bot, server) == false)
             {
                 Thread.Sleep(10);
 

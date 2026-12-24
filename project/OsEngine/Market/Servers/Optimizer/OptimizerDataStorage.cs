@@ -2454,6 +2454,25 @@ namespace OsEngine.Market.Servers.Optimizer
 
         private object _storageLocker = new object();
 
+        // One empty-source announcement per security per run: repeats across phases are noise
+        private readonly HashSet<string> _emptySourceWarnings = new HashSet<string>();
+
+        public bool ShouldWarnEmptySource(string securityName, string kind)
+        {
+            lock (_storageLocker)
+            {
+                return _emptySourceWarnings.Add(securityName + "|" + kind);
+            }
+        }
+
+        public void ResetEmptySourceWarnings()
+        {
+            lock (_storageLocker)
+            {
+                _emptySourceWarnings.Clear();
+            }
+        }
+
         public DataStorage GetStorageToSecurity(Security security, TimeFrame timeFrame, DateTime timeStart, DateTime timeEnd)
         {
             lock (_storageLocker)
@@ -2676,11 +2695,11 @@ namespace OsEngine.Market.Servers.Optimizer
                         candles.Add(candle);
                     }
 
-                    if (candles.Count == 0)
+                    if (candles.Count == 0 && ShouldWarnEmptySource(security.Name, _typeTesterData.ToString()))
                     {
                         SendLogMessage(OsLocalization.Market.Message32 + timeStart.ToShortDateString() +
                                        OsLocalization.Market.Message33 + timeEnd.ToShortDateString() +
-                                       OsLocalization.Market.Message14 + security.Name, LogMessageType.Error);
+                                       OsLocalization.Market.Message14 + security.Name, LogMessageType.System);
                     }
 
                     DataStorage storage = new DataStorage();
@@ -2741,10 +2760,10 @@ namespace OsEngine.Market.Servers.Optimizer
                     trades.Add(trade);
                 }
 
-                if (trades.Count == 0)
+                if (trades.Count == 0 && ShouldWarnEmptySource(security.Name, _typeTesterData.ToString()))
                 {
                     SendLogMessage(OsLocalization.Market.Message34 + timeStart.ToShortDateString() +
-                                   OsLocalization.Market.Message33 + timeEnd.ToShortDateString() + OsLocalization.Market.Message14 + security.Name, LogMessageType.Error);
+                                   OsLocalization.Market.Message33 + timeEnd.ToShortDateString() + OsLocalization.Market.Message14 + security.Name, LogMessageType.System);
                 }
 
                 DataStorage storage = new DataStorage();
@@ -2779,10 +2798,10 @@ namespace OsEngine.Market.Servers.Optimizer
                     timeStart, timeEnd, _tradesInMemoryCount,
                     message => SendLogMessage(message, LogMessageType.Error));
 
-                if (access.Count == 0)
+                if (access.Count == 0 && ShouldWarnEmptySource(security.Name, _typeTesterData.ToString()))
                 {
                     SendLogMessage(OsLocalization.Market.Message34 + timeStart.ToShortDateString() +
-                                   OsLocalization.Market.Message33 + timeEnd.ToShortDateString() + OsLocalization.Market.Message14 + security.Name, LogMessageType.Error);
+                                   OsLocalization.Market.Message33 + timeEnd.ToShortDateString() + OsLocalization.Market.Message14 + security.Name, LogMessageType.System);
                 }
 
                 DataStorage storage = new DataStorage();
@@ -2841,10 +2860,10 @@ namespace OsEngine.Market.Servers.Optimizer
                     marketDepths.Add(depth);
                 }
 
-                if (marketDepths.Count == 0)
+                if (marketDepths.Count == 0 && ShouldWarnEmptySource(security.Name, _typeTesterData.ToString()))
                 {
                     SendLogMessage(OsLocalization.Market.Message34 + timeStart.ToShortDateString() +
-                                   OsLocalization.Market.Message33 + timeEnd.ToShortDateString() + " Бумага: " + security.Name, LogMessageType.Error);
+                                   OsLocalization.Market.Message33 + timeEnd.ToShortDateString() + OsLocalization.Market.Message14 + security.Name, LogMessageType.System);
                 }
 
                 DataStorage storage = new DataStorage();

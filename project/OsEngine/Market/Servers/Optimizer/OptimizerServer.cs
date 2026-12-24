@@ -836,7 +836,12 @@ namespace OsEngine.Market.Servers.Optimizer
 
                     if (newStorage == null)
                     {
-                        SendLogMessage(OsLocalization.Market.Message36, LogMessageType.Error);
+                        RegisterNoDataSecurity(security.Name);
+                        if (_storagePrime.ShouldWarnEmptySource(security.Name, "NoData"))
+                        {
+                            SendLogMessage(OsLocalization.Market.Message36 + ". " +
+                                OsLocalization.Market.Message14 + security.Name, LogMessageType.System);
+                        }
                         return;
                     }
                 }
@@ -856,6 +861,12 @@ namespace OsEngine.Market.Servers.Optimizer
                 }
 
                 _storages.Add(newStorage);
+
+                // A successful load overrides an earlier no-data verdict for the same security
+                lock (_noDataLocker)
+                {
+                    _noDataSecurities.Remove(security.Name);
+                }
 
                 if (_securities.Find(s => s.Name == _storages[_storages.Count - 1].Security.Name) == null)
                 {
@@ -2355,6 +2366,54 @@ namespace OsEngine.Market.Servers.Optimizer
         }
 
         private List<Security> _securities = new List<Security>();
+
+        // A security whose data preparation failed never gets a series on this server
+        private readonly HashSet<string> _noDataSecurities = new HashSet<string>();
+
+        private readonly object _noDataLocker = new object();
+
+        public void RegisterNoDataSecurity(string securityName)
+        {
+            if (string.IsNullOrEmpty(securityName))
+            {
+                return;
+            }
+
+            lock (_noDataLocker)
+            {
+                _noDataSecurities.Add(securityName);
+            }
+        }
+
+        public bool IsNoDataSecurity(string securityName)
+        {
+            lock (_noDataLocker)
+            {
+                return _noDataSecurities.Contains(securityName);
+            }
+        }
+
+        public int NoDataSecuritiesCount
+        {
+            get
+            {
+                lock (_noDataLocker)
+                {
+                    return _noDataSecurities.Count;
+                }
+            }
+        }
+
+        public int RegisteredSecuritiesCount
+        {
+            get
+            {
+                lock (_starterLocker)
+                {
+                    return _securities == null ? 0 : _securities.Count;
+                }
+            }
+        }
 
         public Security GetSecurityForName(string securityName, string securityClass)
         {
