@@ -2368,12 +2368,27 @@ namespace OsEngine.OsOptimizer
 
         private async void RunAloneBotTest()
         {
-            await Task.Delay(2000);
-            _resultBotAloneTest =
-                _optimizerExecutor.TestBot(_fazeToTestAloneTest, _reportToTestAloneTest,
-                StartProgram.IsTester, _awaitUiMasterAloneTest);
+            try
+            {
+                await Task.Delay(2000);
+                _resultBotAloneTest =
+                    _optimizerExecutor.TestBot(_fazeToTestAloneTest, _reportToTestAloneTest,
+                    StartProgram.IsTester, _awaitUiMasterAloneTest);
+            }
+            catch (Exception error)
+            {
+                SendLogMessage(error.ToString(), LogMessageType.Error);
+            }
+            finally
+            {
+                // Without this the latch and the modal await window survive any worker exception forever
+                _aloneTestIsOver = true;
 
-            _aloneTestIsOver = true;
+                if (_awaitUiMasterAloneTest != null && _awaitUiMasterAloneTest.IsDisposed == false)
+                {
+                    _awaitUiMasterAloneTest.Dispose();
+                }
+            }
         }
 
         #endregion
