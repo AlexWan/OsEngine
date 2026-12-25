@@ -122,7 +122,7 @@ _screenerTab.PositionOpeningSuccesEvent += Screener_PositionOpeningSuccesEvent; 
 
 ## 6. MCP-шпаргалка
 
-- `bot_create(strategy_name, name)` — создать робота.
+- `bot_create(strategy_name, name|bot_name)` — создать робота. `bot_name` — алиас `name`.
 - `bot_get_sources(bot_id)` — тип таба (`Simple`/`Screener`) и `tab_name`.
 - `bot_set_config_tab_simple` / `bot_set_config_tab_screener` — настроить таб на `Tester` + `candle_market_data_type=MarketDepth`.
 - `bot_set_params(bot_id, parameters)` — задать параметры.
