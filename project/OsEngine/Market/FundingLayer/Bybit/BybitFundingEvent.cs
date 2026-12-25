@@ -47,6 +47,14 @@ namespace OsEngine.Market.FundingLayer.Bybit
 
         public string Currency { get; set; } = "USDT";
 
+        public DateTimeOffset? PreviousFundingTimeUtc { get; set; }
+
+        public DateTimeOffset? NextFundingTimeUtc { get; set; }
+
+        public int? FundingIntervalMinutes { get; set; }
+
+        public decimal? CurrentFundingRatePercent { get; set; }
+
         public List<BybitFundingEvent> Events { get; set; } = new List<BybitFundingEvent>();
     }
 }

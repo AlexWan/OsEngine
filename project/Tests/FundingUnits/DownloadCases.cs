@@ -4,6 +4,7 @@
 // идемпотентный повтор. Всё в изолированных под-каталогах temp.
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Threading;
 using OsEngine.Market.FundingLayer;
 using OsEngine.Market.FundingLayer.Binance;
@@ -77,6 +78,65 @@ namespace OsEngine.Tests.FundingUnits
             Check("M9 дозаполнение FundingRate при чтении старого JSON",
                 backfilled != null && backfilled.Events[0].FundingRate == 0.04494m / 88.59m,
                 "rate=" + (backfilled != null && backfilled.Events[0].FundingRate != null ? backfilled.Events[0].FundingRate.ToString() : "null"));
+
+            FakeTransport currentTransport = new FakeTransport();
+            currentTransport.Register("swaprates", "{\"marketdata\":{\"columns\":[\"SECID\",\"BOARDID\",\"TRADEDATE\",\"TRADETIME\",\"LAST\"],\"data\":[[\"CNYRUBF\",\"FUSR\",\"2026-12-21\",\"15:54:00\",0.0031]]}}");
+            currentTransport.Register("forts/boards/RFUD", "{\"marketdata\":{\"columns\":[\"SECID\",\"LAST\",\"SETTLEPRICE\"],\"data\":[[\"CNYRUBF\",12.40,12.39]]}}");
+            FundingCurrentData current = new MoexFundingSource(currentTransport).GetCurrent("CNYRUBF", CancellationToken.None);
+            Check("M10 MOEX current percent", current != null && current.CurrentFundingRatePercent == 0.025m,
+                "percent=" + (current == null ? "null" : current.CurrentFundingRatePercent.ToString()));
+            Check("M11 MOEX next funding UTC", current != null && current.NextFundingTimeUtc == new DateTimeOffset(2026, 12, 21, 16, 0, 0, TimeSpan.Zero),
+                "next=" + (current == null ? "null" : current.NextFundingTimeUtc.ToString()));
+
+            CaseMoexPagination();
+        }
+
+        private static void CaseMoexPagination()
+        {
+            Console.WriteLine("-- MOEX пагинация истории (100 строк на страницу)");
+
+            const int totalRows = 168;
+            FakeTransport transport = new FakeTransport();
+            transport.RegisterDynamic("SBERF", delegate (string url)
+            {
+                int start = 0;
+                int startIndex = url.IndexOf("start=", StringComparison.Ordinal);
+
+                if (startIndex >= 0)
+                {
+                    int.TryParse(url.Substring(startIndex + 6), out start);
+                }
+
+                int rows = Math.Min(100, Math.Max(0, totalRows - start));
+                StringBuilder data = new StringBuilder();
+
+                for (int i = 0; i < rows; i++)
+                {
+                    if (i > 0)
+                    {
+                        data.Append(",");
+                    }
+
+                    string tradeDate = new DateTime(2024, 1, 1).AddDays(start + i).ToString("yyyy-MM-dd");
+                    data.Append("[\"RFUD\",\"" + tradeDate + "\",\"SBERF\",0.01,null,100.0]");
+                }
+
+                return "{\"history\":{\"columns\":[\"BOARDID\",\"TRADEDATE\",\"SECID\",\"SWAPRATE\",\"SWAPRATE_CURR\",\"SETTLEPRICE\"],\"data\":[" + data + "]}," +
+                    "\"history.cursor\":{\"metadata\":{\"INDEX\":{\"type\":\"int64\"},\"TOTAL\":{\"type\":\"int64\"},\"PAGESIZE\":{\"type\":\"int64\"}}," +
+                    "\"columns\":[\"INDEX\",\"TOTAL\",\"PAGESIZE\"],\"data\":[[" + start + "," + totalRows + ",100]]}}";
+            });
+
+            List<MoexFundingEvent> events = new MoexFundingSource(transport).GetSettled("SBERF",
+                new DateTime(2019, 1, 1), new DateTime(2026, 1, 1), CancellationToken.None);
+
+            string lastExpected = new DateTime(2024, 1, 1).AddDays(totalRows - 1).ToString("yyyy-MM-dd");
+
+            Check("M12 MOEX пагинация: 168 событий за 2 запроса, без дублей",
+                events.Count == totalRows
+                && transport.RequestedUrls.Count == 2
+                && events[0].TradeDate == "2024-01-01"
+                && events[totalRows - 1].TradeDate == lastExpected,
+                "count=" + events.Count + " requests=" + transport.RequestedUrls.Count);
         }
 
         private static void CaseBybitSource()
@@ -98,6 +158,16 @@ namespace OsEngine.Tests.FundingUnits
                 "markPrice=" + (events.Count > 0 ? (events[0].MarkPrice?.ToString() ?? "null") : "?"));
             Check("B5 timestamp → UTC (не default)", events.Count == 2 && events[0].EventTimeUtc != default(DateTimeOffset),
                 "time=" + (events.Count > 0 ? events[0].EventTimeUtc.ToString() : "?"));
+
+            FakeTransport currentTransport = new FakeTransport();
+            currentTransport.Register("tickers", "{\"retCode\":0,\"result\":{\"list\":[{\"symbol\":\"ADAUSDT\",\"fundingRate\":\"0.0001\",\"nextFundingTime\":\"1781679600000\",\"fundingIntervalHour\":\"8\"}]}}");
+            FundingCurrentData current = new BybitFundingSource(currentTransport).GetCurrent("ADAUSDT", CancellationToken.None);
+            Check("B6 Bybit current converted to percent", current != null && current.CurrentFundingRatePercent == 0.01m,
+                "percent=" + (current == null ? "null" : current.CurrentFundingRatePercent.ToString()));
+            Check("B7 Bybit next funding", current != null && current.NextFundingTimeUtc == DateTimeOffset.FromUnixTimeMilliseconds(1781679600000),
+                "next=" + (current == null ? "null" : current.NextFundingTimeUtc.ToString()));
+            Check("B8 Bybit interval minutes", current != null && current.FundingIntervalMinutes == 480,
+                "interval=" + (current == null ? "null" : current.FundingIntervalMinutes.ToString()));
         }
 
         private static void CaseBinanceSource()
@@ -119,6 +189,14 @@ namespace OsEngine.Tests.FundingUnits
                 "rateType=" + (events.Count > 0 ? events[0].RateType : "?"));
             Check("N5 rateType Special сохраняется", events.Count == 2 && events[1].RateType == "Special",
                 "rateType=" + (events.Count > 1 ? events[1].RateType : "?"));
+
+            FakeTransport currentTransport = new FakeTransport();
+            currentTransport.Register("premiumIndex", "{\"symbol\":\"ADAUSDT\",\"lastFundingRate\":\"0.0001\",\"nextFundingTime\":1781679600000,\"time\":1781679539000}");
+            FundingCurrentData current = new BinanceFundingSource(currentTransport).GetCurrent("ADAUSDT", CancellationToken.None);
+            Check("N6 Binance current converted to percent", current != null && current.CurrentFundingRatePercent == 0.01m,
+                "percent=" + (current == null ? "null" : current.CurrentFundingRatePercent.ToString()));
+            Check("N7 Binance next funding", current != null && current.NextFundingTimeUtc == DateTimeOffset.FromUnixTimeMilliseconds(1781679600000),
+                "next=" + (current == null ? "null" : current.NextFundingTimeUtc.ToString()));
         }
 
         private static void CaseUpdateFullAndIdempotent()
@@ -308,6 +386,8 @@ namespace OsEngine.Tests.FundingUnits
         {
             private readonly Dictionary<string, string> _responses = new Dictionary<string, string>();
 
+            private readonly Dictionary<string, Func<string, string>> _dynamicResponses = new Dictionary<string, Func<string, string>>();
+
             public readonly List<string> RequestedUrls = new List<string>();
 
             public void Register(string urlSubstring, string json)
@@ -315,9 +395,22 @@ namespace OsEngine.Tests.FundingUnits
                 _responses[urlSubstring] = json;
             }
 
+            public void RegisterDynamic(string urlSubstring, Func<string, string> factory)
+            {
+                _dynamicResponses[urlSubstring] = factory;
+            }
+
             public string Get(string url, CancellationToken token)
             {
                 RequestedUrls.Add(url);
+
+                foreach (KeyValuePair<string, Func<string, string>> dynamicPair in _dynamicResponses)
+                {
+                    if (url.Contains(dynamicPair.Key))
+                    {
+                        return dynamicPair.Value(url);
+                    }
+                }
 
                 foreach (KeyValuePair<string, string> pair in _responses)
                 {

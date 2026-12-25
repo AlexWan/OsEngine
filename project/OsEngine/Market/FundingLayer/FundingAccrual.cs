@@ -53,6 +53,11 @@ namespace OsEngine.Market.FundingLayer
 
         private readonly object _recordsLocker = new object();
 
+        private static readonly Dictionary<string, TimeZoneInfo> _timeZoneCache =
+            new Dictionary<string, TimeZoneInfo>(StringComparer.OrdinalIgnoreCase);
+
+        private static readonly object _timeZoneCacheLocker = new object();
+
         private long _sequence;
 
         public event Action<string, LogMessageType> LogMessageEvent;
@@ -90,6 +95,11 @@ namespace OsEngine.Market.FundingLayer
             {
                 _records.Clear();
                 _sequence = 0;
+            }
+
+            if (RecordsChangedEvent != null)
+            {
+                RecordsChangedEvent();
             }
         }
 
@@ -185,7 +195,8 @@ namespace OsEngine.Market.FundingLayer
             IFundingExchangeHint hint = bot as IFundingExchangeHint;
             string hintMode = hint == null ? null : hint.FundingExchangeMode;
 
-            FundingExchange exchange = _resolver.ResolveExchange(tab.Security.NameClass, normalizedName, hintMode);
+            ServerType serverType = tab.Connector == null ? ServerType.None : tab.Connector.ServerType;
+            FundingExchange exchange = _resolver.ResolveExchange(tab.Security.NameClass, normalizedName, hintMode, serverType);
 
             if (exchange == FundingExchange.None)
             {
@@ -229,20 +240,16 @@ namespace OsEngine.Market.FundingLayer
 
             decimal baseVolume = position.OpenVolume;
 
-            for (int i = 0; i < file.Events.Count; i++)
+            TimeZoneInfo timeZone = GetTimeZone(timezoneId);
+            DateTimeOffset positionOpenUtc = ConvertServerTimeToUtc(position.TimeOpen, timeZone);
+            DateTimeOffset currentServerTimeUtc = ConvertServerTimeToUtc(currentServerTime, timeZone);
+            int startIndex = FindFirstEventAtOrAfter(file.Events, e => e.EventTimeUtc, positionOpenUtc);
+            int endIndex = FindFirstEventAfter(file.Events, e => e.EventTimeUtc, currentServerTimeUtc);
+
+            for (int i = startIndex; i < endIndex; i++)
             {
                 MoexFundingEvent fundingEvent = file.Events[i];
-                DateTime eventLocal = ToLocal(fundingEvent.EventTimeUtc, timezoneId);
-
-                if (eventLocal > currentServerTime)
-                {
-                    break;
-                }
-
-                if (position.TimeOpen > eventLocal)
-                {
-                    continue;
-                }
+                DateTime eventLocal = ToLocal(fundingEvent.EventTimeUtc, timeZone);
 
                 string key = "Moex|" + bot.NameStrategyUniq + "|" + tab.TabName + "|" + position.Number + "|" + fundingEvent.EventTimeUtc.ToString("o");
 
@@ -272,7 +279,7 @@ namespace OsEngine.Market.FundingLayer
                 string signalOpen = BuildSignalOpen(amount, currency, fundingEvent.FundingRate, fundingEvent.SwapRate);
                 decimal closePrice = price - fundingEvent.SwapRate;
 
-                if (!CreateFundingPosition(bot, tab, position, price, closePrice, currentServerTime, signalOpen))
+                if (!CreateFundingPositionForEvent(bot, tab, position, price, closePrice, currentServerTime, signalOpen))
                 {
                     continue;
                 }
@@ -310,20 +317,16 @@ namespace OsEngine.Market.FundingLayer
 
             decimal baseVolume = position.OpenVolume;
 
-            for (int i = 0; i < file.Events.Count; i++)
+            TimeZoneInfo timeZone = GetTimeZone(timezoneId);
+            DateTimeOffset positionOpenUtc = ConvertServerTimeToUtc(position.TimeOpen, timeZone);
+            DateTimeOffset currentServerTimeUtc = ConvertServerTimeToUtc(currentServerTime, timeZone);
+            int startIndex = FindFirstEventAtOrAfter(file.Events, e => e.EventTimeUtc, positionOpenUtc);
+            int endIndex = FindFirstEventAfter(file.Events, e => e.EventTimeUtc, currentServerTimeUtc);
+
+            for (int i = startIndex; i < endIndex; i++)
             {
                 BybitFundingEvent fundingEvent = file.Events[i];
-                DateTime eventLocal = ToLocal(fundingEvent.EventTimeUtc, timezoneId);
-
-                if (eventLocal > currentServerTime)
-                {
-                    break;
-                }
-
-                if (position.TimeOpen > eventLocal)
-                {
-                    continue;
-                }
+                DateTime eventLocal = ToLocal(fundingEvent.EventTimeUtc, timeZone);
 
                 string key = "Bybit|" + bot.NameStrategyUniq + "|" + tab.TabName + "|" + position.Number + "|" + fundingEvent.EventTimeUtc.ToString("o");
 
@@ -353,7 +356,7 @@ namespace OsEngine.Market.FundingLayer
                 string signalOpen = BuildSignalOpen(amount, currency, fundingEvent.FundingRate, 0m);
                 decimal closePrice = price * (1m - fundingEvent.FundingRate);
 
-                if (!CreateFundingPosition(bot, tab, position, price, closePrice, currentServerTime, signalOpen))
+                if (!CreateFundingPositionForEvent(bot, tab, position, price, closePrice, currentServerTime, signalOpen))
                 {
                     continue;
                 }
@@ -390,7 +393,13 @@ namespace OsEngine.Market.FundingLayer
 
             decimal baseVolume = position.OpenVolume;
 
-            for (int i = 0; i < file.Events.Count; i++)
+            TimeZoneInfo timeZone = GetTimeZone(timezoneId);
+            DateTimeOffset positionOpenUtc = ConvertServerTimeToUtc(position.TimeOpen, timeZone);
+            DateTimeOffset currentServerTimeUtc = ConvertServerTimeToUtc(currentServerTime, timeZone);
+            int startIndex = FindFirstEventAtOrAfter(file.Events, e => e.EventTimeUtc, positionOpenUtc);
+            int endIndex = FindFirstEventAfter(file.Events, e => e.EventTimeUtc, currentServerTimeUtc);
+
+            for (int i = startIndex; i < endIndex; i++)
             {
                 BinanceFundingEvent fundingEvent = file.Events[i];
 
@@ -399,17 +408,7 @@ namespace OsEngine.Market.FundingLayer
                     continue; // Special не начисляется
                 }
 
-                DateTime eventLocal = ToLocal(fundingEvent.EventTimeUtc, timezoneId);
-
-                if (eventLocal > currentServerTime)
-                {
-                    break;
-                }
-
-                if (position.TimeOpen > eventLocal)
-                {
-                    continue;
-                }
+                DateTime eventLocal = ToLocal(fundingEvent.EventTimeUtc, timeZone);
 
                 string key = "Binance|" + bot.NameStrategyUniq + "|" + tab.TabName + "|" + position.Number + "|" + fundingEvent.EventTimeUtc.ToString("o");
 
@@ -439,7 +438,7 @@ namespace OsEngine.Market.FundingLayer
                 string signalOpen = BuildSignalOpen(amount, currency, fundingEvent.FundingRate, 0m);
                 decimal closePrice = price * (1m - fundingEvent.FundingRate);
 
-                if (!CreateFundingPosition(bot, tab, position, price, closePrice, currentServerTime, signalOpen))
+                if (!CreateFundingPositionForEvent(bot, tab, position, price, closePrice, currentServerTime, signalOpen))
                 {
                     continue;
                 }
@@ -491,6 +490,45 @@ namespace OsEngine.Market.FundingLayer
             }
 
             return 0;
+        }
+
+        /// <summary>
+        /// Visual price for the synthetic funding position: current tab market price like dividends,
+        /// fallback to the event price. The price delta (event close - event open) is preserved,
+        /// so the synthetic ProfitPortfolioAbs and the accrued amount stay unchanged.
+        /// Цена синтетической позиции фандинга для отображения: текущая цена вкладки как у дивидендов,
+        /// иначе цена события. Дельта цены (закрытие − открытие события) сохраняется,
+        /// поэтому ProfitPortfolioAbs синтетики и сумма начисления не меняются.
+        /// </summary>
+        private bool CreateFundingPositionForEvent(BotPanel bot, BotTabSimple tab, Position position,
+            decimal eventPrice, decimal eventClosePrice, DateTime currentServerTime, string signalOpen)
+        {
+            decimal visualPrice = tab.PriceBestAsk;
+
+            if (visualPrice == 0)
+            {
+                List<Candle> candles = tab.CandlesAll;
+
+                if (candles != null && candles.Count > 0)
+                {
+                    visualPrice = candles[candles.Count - 1].Close;
+                }
+            }
+
+            if (visualPrice <= 0)
+            {
+                visualPrice = eventPrice;
+            }
+
+            decimal visualClosePrice = visualPrice + (eventClosePrice - eventPrice);
+
+            if (visualClosePrice <= 0)
+            {
+                visualPrice = eventPrice;
+                visualClosePrice = eventClosePrice;
+            }
+
+            return CreateFundingPosition(bot, tab, position, visualPrice, visualClosePrice, currentServerTime, signalOpen);
         }
 
         private string BuildSignalOpen(decimal amount, string currency, decimal? rate, decimal swapRate)
@@ -686,8 +724,23 @@ namespace OsEngine.Market.FundingLayer
             return result;
         }
 
-        private DateTime ToLocal(DateTimeOffset utc, string timezoneId)
+        private static TimeZoneInfo GetTimeZone(string timezoneId)
         {
+            if (string.IsNullOrWhiteSpace(timezoneId))
+            {
+                return TimeZoneInfo.Utc;
+            }
+
+            lock (_timeZoneCacheLocker)
+            {
+                TimeZoneInfo cached;
+
+                if (_timeZoneCache.TryGetValue(timezoneId, out cached))
+                {
+                    return cached;
+                }
+            }
+
             TimeZoneInfo timeZone;
 
             try
@@ -699,7 +752,76 @@ namespace OsEngine.Market.FundingLayer
                 timeZone = TimeZoneInfo.Utc;
             }
 
+            lock (_timeZoneCacheLocker)
+            {
+                _timeZoneCache[timezoneId] = timeZone;
+            }
+
+            return timeZone;
+        }
+
+        private static DateTime ToLocal(DateTimeOffset utc, TimeZoneInfo timeZone)
+        {
             return TimeZoneInfo.ConvertTime(utc, timeZone).DateTime;
+        }
+
+        private static DateTimeOffset ConvertServerTimeToUtc(DateTime serverTime, TimeZoneInfo timeZone)
+        {
+            try
+            {
+                DateTime local = DateTime.SpecifyKind(serverTime, DateTimeKind.Unspecified);
+                return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(local, timeZone));
+            }
+            catch (Exception)
+            {
+                return new DateTimeOffset(DateTime.SpecifyKind(serverTime, DateTimeKind.Utc));
+            }
+        }
+
+        private static int FindFirstEventAtOrAfter<T>(List<T> events,
+            Func<T, DateTimeOffset> getEventTimeUtc, DateTimeOffset targetUtc)
+        {
+            int left = 0;
+            int right = events.Count;
+
+            while (left < right)
+            {
+                int mid = left + (right - left) / 2;
+
+                if (getEventTimeUtc(events[mid]) < targetUtc)
+                {
+                    left = mid + 1;
+                }
+                else
+                {
+                    right = mid;
+                }
+            }
+
+            return left;
+        }
+
+        private static int FindFirstEventAfter<T>(List<T> events,
+            Func<T, DateTimeOffset> getEventTimeUtc, DateTimeOffset targetUtc)
+        {
+            int left = 0;
+            int right = events.Count;
+
+            while (left < right)
+            {
+                int mid = left + (right - left) / 2;
+
+                if (getEventTimeUtc(events[mid]) <= targetUtc)
+                {
+                    left = mid + 1;
+                }
+                else
+                {
+                    right = mid;
+                }
+            }
+
+            return left;
         }
 
         private void WarnOnce(string scope, string securityName)

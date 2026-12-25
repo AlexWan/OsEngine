@@ -428,20 +428,17 @@ namespace OsEngine.MCP.Modules
             }
 
             MoexFundingFile file = store.Load(name);
-            List<object> events = new List<object>();
+            List<object> tail = new List<object>();
 
             if (file != null && file.Events != null)
             {
-                for (int i = 0; i < file.Events.Count; i++)
+                // Events are sorted ascending: collect only the last limit matching events
+                // scanning backwards instead of building DTOs for the whole history.
+                for (int i = file.Events.Count - 1; i >= 0 && tail.Count < limit; i--)
                 {
                     MoexFundingEvent fundingEvent = file.Events[i];
 
                     if (fundingEvent == null)
-                    {
-                        continue;
-                    }
-
-                    if (from != null && fundingEvent.EventTimeUtc.UtcDateTime < from.Value)
                     {
                         continue;
                     }
@@ -451,7 +448,12 @@ namespace OsEngine.MCP.Modules
                         continue;
                     }
 
-                    events.Add(new
+                    if (from != null && fundingEvent.EventTimeUtc.UtcDateTime < from.Value)
+                    {
+                        break;
+                    }
+
+                    tail.Add(new
                     {
                         event_time_utc = fundingEvent.EventTimeUtc.ToString("O"),
                         trade_date = fundingEvent.TradeDate,
@@ -464,7 +466,7 @@ namespace OsEngine.MCP.Modules
                 }
             }
 
-            List<object> tail = Tail(events, limit);
+            tail.Reverse();
 
             return new
             {
@@ -486,20 +488,17 @@ namespace OsEngine.MCP.Modules
             }
 
             BybitFundingFile file = store.Load(name);
-            List<object> events = new List<object>();
+            List<object> tail = new List<object>();
 
             if (file != null && file.Events != null)
             {
-                for (int i = 0; i < file.Events.Count; i++)
+                // Events are sorted ascending: collect only the last limit matching events
+                // scanning backwards instead of building DTOs for the whole history.
+                for (int i = file.Events.Count - 1; i >= 0 && tail.Count < limit; i--)
                 {
                     BybitFundingEvent fundingEvent = file.Events[i];
 
                     if (fundingEvent == null)
-                    {
-                        continue;
-                    }
-
-                    if (from != null && fundingEvent.EventTimeUtc.UtcDateTime < from.Value)
                     {
                         continue;
                     }
@@ -509,7 +508,12 @@ namespace OsEngine.MCP.Modules
                         continue;
                     }
 
-                    events.Add(new
+                    if (from != null && fundingEvent.EventTimeUtc.UtcDateTime < from.Value)
+                    {
+                        break;
+                    }
+
+                    tail.Add(new
                     {
                         event_time_utc = fundingEvent.EventTimeUtc.ToString("O"),
                         trade_date = (string)null,
@@ -522,7 +526,7 @@ namespace OsEngine.MCP.Modules
                 }
             }
 
-            List<object> tail = Tail(events, limit);
+            tail.Reverse();
 
             return new
             {
@@ -544,20 +548,17 @@ namespace OsEngine.MCP.Modules
             }
 
             BinanceFundingFile file = store.Load(name);
-            List<object> events = new List<object>();
+            List<object> tail = new List<object>();
 
             if (file != null && file.Events != null)
             {
-                for (int i = 0; i < file.Events.Count; i++)
+                // Events are sorted ascending: collect only the last limit matching events
+                // scanning backwards instead of building DTOs for the whole history.
+                for (int i = file.Events.Count - 1; i >= 0 && tail.Count < limit; i--)
                 {
                     BinanceFundingEvent fundingEvent = file.Events[i];
 
                     if (fundingEvent == null)
-                    {
-                        continue;
-                    }
-
-                    if (from != null && fundingEvent.EventTimeUtc.UtcDateTime < from.Value)
                     {
                         continue;
                     }
@@ -567,7 +568,12 @@ namespace OsEngine.MCP.Modules
                         continue;
                     }
 
-                    events.Add(new
+                    if (from != null && fundingEvent.EventTimeUtc.UtcDateTime < from.Value)
+                    {
+                        break;
+                    }
+
+                    tail.Add(new
                     {
                         event_time_utc = fundingEvent.EventTimeUtc.ToString("O"),
                         trade_date = (string)null,
@@ -580,7 +586,7 @@ namespace OsEngine.MCP.Modules
                 }
             }
 
-            List<object> tail = Tail(events, limit);
+            tail.Reverse();
 
             return new
             {
@@ -590,23 +596,6 @@ namespace OsEngine.MCP.Modules
                 count = tail.Count,
                 events = tail
             };
-        }
-
-        private static List<object> Tail(List<object> items, int limit)
-        {
-            if (items.Count <= limit)
-            {
-                return items;
-            }
-
-            List<object> result = new List<object>(limit);
-
-            for (int i = items.Count - limit; i < items.Count; i++)
-            {
-                result.Add(items[i]);
-            }
-
-            return result;
         }
 
         #endregion

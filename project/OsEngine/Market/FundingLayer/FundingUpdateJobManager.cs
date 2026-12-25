@@ -28,6 +28,8 @@ namespace OsEngine.Market.FundingLayer
         public DateTime? From;
 
         public DateTime? To;
+
+        public bool IncludeCurrent;
     }
 
     /// <summary>
@@ -137,7 +139,7 @@ namespace OsEngine.Market.FundingLayer
                 {
                     FundingUpdateResult result = _service.UpdateSecurity(
                         request.Exchange, request.SecurityName, request.SecurityClass,
-                        request.Mode, request.From, request.To, token);
+                        request.Mode, request.From, request.To, token, request.IncludeCurrent);
 
                     if (result.NoData.Count > 0)
                     {

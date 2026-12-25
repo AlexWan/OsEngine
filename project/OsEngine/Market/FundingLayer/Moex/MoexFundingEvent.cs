@@ -59,6 +59,14 @@ namespace OsEngine.Market.FundingLayer.Moex
 
         public string Currency { get; set; } = "RUB";
 
+        public DateTimeOffset? PreviousFundingTimeUtc { get; set; }
+
+        public DateTimeOffset? NextFundingTimeUtc { get; set; }
+
+        public int? FundingIntervalMinutes { get; set; }
+
+        public decimal? CurrentFundingRatePercent { get; set; }
+
         public List<MoexFundingEvent> Events { get; set; } = new List<MoexFundingEvent>();
     }
 }

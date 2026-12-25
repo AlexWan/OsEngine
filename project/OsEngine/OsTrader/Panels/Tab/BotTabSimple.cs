@@ -8569,16 +8569,21 @@ namespace OsEngine.OsTrader.Panels.Tab
 
                     if (tester.TypeTesterData == TesterDataType.Candle)
                     {
-                        if (candles != null && candles.Count > 1)
+                        if (candles != null && candles.Count > 0)
                         {
-                            if (trade.Time == candles[^1].TimeStart)
+                            int candleIndex = candles.Count - 1;
+
+                            while (candleIndex > 0 && candles[candleIndex].TimeStart > trade.Time)
                             {
-                                trade.NumberCandleInTester = candles.Count - 1;
+                                candleIndex--;
                             }
-                            else
+
+                            if (candles[candleIndex].TimeStart > trade.Time)
                             {
-                                trade.NumberCandleInTester = candles.Count;
+                                candleIndex = 0;
                             }
+
+                            trade.NumberCandleInTester = candleIndex;
                         }
                     }
                     else
