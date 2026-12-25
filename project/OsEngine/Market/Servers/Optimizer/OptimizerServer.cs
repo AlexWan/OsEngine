@@ -836,7 +836,12 @@ namespace OsEngine.Market.Servers.Optimizer
 
                     if (newStorage == null)
                     {
-                        SendLogMessage(OsLocalization.Market.Message36, LogMessageType.Error);
+                        RegisterNoDataSecurity(security.Name, timeFrame);
+                        if (_storagePrime.ShouldWarnEmptySource(security.Name, "NoData"))
+                        {
+                            SendLogMessage(OsLocalization.Market.Message36 + ". " +
+                                OsLocalization.Market.Message14 + security.Name, LogMessageType.System);
+                        }
                         return;
                     }
                 }
@@ -856,6 +861,12 @@ namespace OsEngine.Market.Servers.Optimizer
                 }
 
                 _storages.Add(newStorage);
+
+                // A successful load overrides an earlier no-data verdict for this security and time frame
+                lock (_noDataLocker)
+                {
+                    _noDataSecurities.Remove(security.Name + "|" + timeFrame);
+                }
 
                 if (_securities.Find(s => s.Name == _storages[_storages.Count - 1].Security.Name) == null)
                 {
@@ -2355,6 +2366,78 @@ namespace OsEngine.Market.Servers.Optimizer
         }
 
         private List<Security> _securities = new List<Security>();
+
+        // Key is security plus time frame so a failure on one time frame cannot release another one
+        private readonly HashSet<string> _noDataSecurities = new HashSet<string>();
+
+        private readonly object _noDataLocker = new object();
+
+        public void RegisterNoDataSecurity(string securityName, TimeFrame timeFrame)
+        {
+            if (string.IsNullOrEmpty(securityName))
+            {
+                return;
+            }
+
+            lock (_noDataLocker)
+            {
+                _noDataSecurities.Add(securityName + "|" + timeFrame);
+            }
+        }
+
+        public bool IsNoDataSecurity(string securityName, TimeFrame timeFrame)
+        {
+            if (string.IsNullOrEmpty(securityName))
+            {
+                return false;
+            }
+
+            lock (_noDataLocker)
+            {
+                return _noDataSecurities.Contains(securityName + "|" + timeFrame);
+            }
+        }
+
+        // Pre-build screener sub-tabs carry no time frame, so their configured names match the registry by name
+        public bool IsNoDataSecurityAnyTimeFrame(string securityName)
+        {
+            if (string.IsNullOrEmpty(securityName))
+            {
+                return false;
+            }
+
+            string prefix = securityName + "|";
+
+            lock (_noDataLocker)
+            {
+                foreach (string key in _noDataSecurities)
+                {
+                    if (key.StartsWith(prefix, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        public int NoDataSecuritiesCount
+        {
+            get
+            {
+                lock (_noDataLocker)
+                {
+                    return _noDataSecurities.Count;
+                }
+            }
+        }
+
+        public int RegisteredSecuritiesCount
+        {
+            // No locker covers all _securities writers; the List.Count read is atomic and best-effort by design
+            get { return _securities == null ? 0 : _securities.Count; }
+        }
 
         public Security GetSecurityForName(string securityName, string securityClass)
         {
