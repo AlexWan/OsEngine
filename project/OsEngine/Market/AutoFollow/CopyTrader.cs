@@ -273,6 +273,28 @@ namespace OsEngine.Market.AutoFollow
             LogMessageEvent?.Invoke(message, messageType);
         }
 
+        // A failed parse must never apply default(enum); the caller decides how to signal it.
+        private static bool TryReadEnumName<T>(string raw, out T value) where T : struct
+        {
+            value = default(T);
+
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return false;
+            }
+
+            object parsed;
+
+            if (Enum.TryParse(typeof(T), raw.Trim(), true, out parsed) == false
+                || parsed == null)
+            {
+                return false;
+            }
+
+            value = (T)parsed;
+            return true;
+        }
+
         #endregion
     }
 
@@ -360,13 +382,31 @@ namespace OsEngine.Market.AutoFollow
 
                     PortfolioName = reader.ReadLine();
                     IsOn = Convert.ToBoolean(reader.ReadLine());
-                    Enum.TryParse(reader.ReadLine(), out VolumeType);
+                    CopyTraderVolumeType parsedVolumeType;
+
+                    if (TryReadEnumName(reader.ReadLine(), out parsedVolumeType))
+                    {
+                        VolumeType = parsedVolumeType;
+                    }
+                    else
+                    {
+                        SendLogMessage("CopyTrader settings VolumeType cannot be read", LogMessageType.Error);
+                    }
                     
                     VolumeMult = reader.ReadLine().ToDecimal();
                     MasterAsset = reader.ReadLine();
                     SlaveAsset = reader.ReadLine();
                     
-                    Enum.TryParse(reader.ReadLine(), out OrderType);
+                    CopyTraderOrdersType parsedOrderType;
+
+                    if (TryReadEnumName(reader.ReadLine(), out parsedOrderType))
+                    {
+                        OrderType = parsedOrderType;
+                    }
+                    else
+                    {
+                        SendLogMessage("CopyTrader settings OrderType cannot be read", LogMessageType.Error);
+                    }
                     IcebergCount = Convert.ToInt32(reader.ReadLine());
                     LoadSecuritiesFromString(reader.ReadLine());
                     PanelsPosition = reader.ReadLine();
@@ -435,7 +475,10 @@ namespace OsEngine.Market.AutoFollow
 
                 ServerType serverType;
 
-                Enum.TryParse(ServerName.Split('_')[0], out serverType);
+                if (TryReadEnumName(ServerName.Split('_')[0], out serverType) == false)
+                {
+                    return ServerType.None;
+                }
 
                 return serverType;
             }
@@ -2166,6 +2209,28 @@ namespace OsEngine.Market.AutoFollow
         {
             message = "Copy portfolio. Name: " + NameUnique + "\n" + message;
             LogMessageEvent?.Invoke(message, messageType);
+        }
+
+        // A failed parse must never apply default(enum); the caller decides how to signal it.
+        private static bool TryReadEnumName<T>(string raw, out T value) where T : struct
+        {
+            value = default(T);
+
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return false;
+            }
+
+            object parsed;
+
+            if (Enum.TryParse(typeof(T), raw.Trim(), true, out parsed) == false
+                || parsed == null)
+            {
+                return false;
+            }
+
+            value = (T)parsed;
+            return true;
         }
 
         #endregion

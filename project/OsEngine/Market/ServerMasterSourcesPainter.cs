@@ -409,7 +409,12 @@ namespace OsEngine.Market
                     serverNameFull = serverNameFull.Split('_')[0] + "_" + serverNameFull.Split('_')[1];
                 }
 
-                Enum.TryParse(serverNameFull.Split('_')[0], out type);
+                if (TryReadEnumName(serverNameFull.Split('_')[0], out type) == false)
+                {
+                    CustomMessageBoxUi enumUi = new CustomMessageBoxUi(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
+                    enumUi.ShowDialog();
+                    return;
+                }
 
                 List<IServer> servers = ServerMaster.GetServers();
 
@@ -467,6 +472,28 @@ namespace OsEngine.Market
             {
                 ServerMaster.Log?.ProcessMessage(ex.ToString(), Logging.LogMessageType.Error);
             }
+        }
+
+        // A failed parse must never apply default(enum); the caller decides how to signal it.
+        private static bool TryReadEnumName<T>(string raw, out T value) where T : struct
+        {
+            value = default(T);
+
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return false;
+            }
+
+            object parsed;
+
+            if (Enum.TryParse(typeof(T), raw.Trim(), true, out parsed) == false
+                || parsed == null)
+            {
+                return false;
+            }
+
+            value = (T)parsed;
+            return true;
         }
 
         private void ServerStatusChangeEvent(string newState)
