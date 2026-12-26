@@ -388,7 +388,56 @@ namespace OsEngine.Market.Connectors
 
                 _candlesRealizationGrid.EndEdit();
 
-                Enum.TryParse(ComboBoxTypeServer.Text.Split('_')[0], true, out _connectorBot.ServerType);
+                ServerType parsedServerType;
+                CandleMarketDataType parsedMarketDataType;
+                CommissionType parsedCommissionType;
+                bool serverTypeOk = TryReadEnumName(ComboBoxTypeServer.Text.Split('_')[0], out parsedServerType);
+                bool marketDataOk = TryReadEnumName(ComboBoxCandleMarketDataType.Text, out parsedMarketDataType);
+                bool commissionOk = TryReadEnumName(ComboBoxCommissionType.Text, out parsedCommissionType);
+
+                if (serverTypeOk == false
+                    || marketDataOk == false
+                    || commissionOk == false)
+                {
+                    if (ComboBoxTypeServer.IsEnabled && serverTypeOk == false)
+                    {
+                        MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Server is not selected. Choose a server_Ru:Сервер не выбран. Выберите сервер_"));
+                        return;
+                    }
+
+                    if (ComboBoxCandleMarketDataType.IsEnabled && marketDataOk == false)
+                    {
+                        MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Candle data type is not selected. Choose the candle data type_Ru:Тип данных для свечей не выбран. Выберите тип данных_"));
+                        return;
+                    }
+
+                    if (ComboBoxCommissionType.IsEnabled && commissionOk == false)
+                    {
+                        MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Commission type is not selected. Choose a commission type_Ru:Тип комиссии не выбран. Выберите тип комиссии_"));
+                        return;
+                    }
+
+                    if (serverTypeOk == false)
+                    {
+                        SendNewLogMessage("ConnectorCandles. Server type text is not readable. Forced value is kept.", LogMessageType.System);
+                    }
+
+                    if (marketDataOk == false)
+                    {
+                        SendNewLogMessage("ConnectorCandles. Candle data type text is not readable. Previous value is kept.", LogMessageType.System);
+                    }
+
+                    if (commissionOk == false)
+                    {
+                        SendNewLogMessage("ConnectorCandles. Commission type text is not readable. Previous value is kept.", LogMessageType.System);
+                    }
+                }
+
+                if (serverTypeOk)
+                {
+                    _connectorBot.ServerType = parsedServerType;
+                }
+
                 _connectorBot.ServerFullName = _selectedServerName;
 
                 _connectorBot.PortfolioName = ComboBoxPortfolio.Text;
@@ -401,13 +450,15 @@ namespace OsEngine.Market.Connectors
                 _connectorBot.SecurityName = security;
                 _connectorBot.SecurityClass = ComboBoxClass.Text;
 
-                CandleMarketDataType createType;
-                Enum.TryParse(ComboBoxCandleMarketDataType.Text, true, out createType);
-                _connectorBot.CandleMarketDataType = createType;
+                if (marketDataOk)
+                {
+                    _connectorBot.CandleMarketDataType = parsedMarketDataType;
+                }
 
-                CommissionType typeCommission;
-                Enum.TryParse(ComboBoxCommissionType.Text, true, out typeCommission);
-                _connectorBot.CommissionType = typeCommission;
+                if (commissionOk)
+                {
+                    _connectorBot.CommissionType = parsedCommissionType;
+                }
 
                 try
                 {
@@ -483,6 +534,28 @@ namespace OsEngine.Market.Connectors
             }
         }
 
+        // A failed parse must never apply default(enum); the caller keeps the previous value.
+        private static bool TryReadEnumName<T>(string raw, out T value) where T : struct
+        {
+            value = default(T);
+
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return false;
+            }
+
+            object parsed;
+
+            if (Enum.TryParse(typeof(T), raw.Trim(), true, out parsed) == false
+                || parsed == null)
+            {
+                return false;
+            }
+
+            value = (T)parsed;
+            return true;
+        }
+
         private void CheckBoxSaveTradeArrayInCandle_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -540,8 +613,17 @@ namespace OsEngine.Market.Connectors
         {
             try
             {
+                if (ComboBoxCommissionType.SelectedValue == null)
+                {
+                    return;
+                }
+
                 CommissionType typeCommission;
-                Enum.TryParse(ComboBoxCommissionType.SelectedValue.ToString(), true, out typeCommission);
+                if (TryReadEnumName(ComboBoxCommissionType.SelectedValue.ToString(), out typeCommission) == false)
+                {
+                    SendNewLogMessage("ConnectorCandles. Commission type value is not readable. Value is kept.", LogMessageType.System);
+                    return;
+                }
 
                 if (typeCommission == CommissionType.None)
                 {
