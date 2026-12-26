@@ -28,6 +28,12 @@ namespace OsEngine.Market.Servers.Binance.Spot
 {
     public class BinanceServerSpot : AServer
     {
+        // HTTP status is the documented error discriminator; body text can echo caller-controlled values
+        internal static bool IsErrorResponse(int statusCode, string response)
+        {
+            return statusCode < 200 || statusCode > 299;
+        }
+
         public BinanceServerSpot(int uniqueNumber)
         {
             ServerNum = uniqueNumber;
@@ -3803,13 +3809,13 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
                     var response = restResponse.Content;
 
-                    // Гейт и формат — как PerformHttpRequest в BinanceServerFutures (:3604): успех {"code":200,...} не отказ; код биржи сохраняем в тексте
-                    if (response.Contains("code") && !response.StartsWith("{\"code\":200"))
+                    if (BinanceServerSpot.IsErrorResponse((int)restResponse.StatusCode, response))
                     {
+                        SendLogMessage($"Binance Spot: REST {endpoint} HTTP {(int)restResponse.StatusCode}: {RestBodyPreview(response)}", LogMessageType.Error);
+
                         var error = JsonConvert.DeserializeAnonymousType(response, new ErrorMessage());
                         if (error == null || string.IsNullOrEmpty(error.msg))
                         {
-                            // Тело с подстрокой «code» без msg — в лог сырой ответ, иначе в Error-записи пустой текст
                             throw new Exception($"{startUri}. {response}");
                         }
                         throw new Exception(error.code == 0 ? $"{startUri}. {error.msg}" : $"{startUri}. {error.code}: {error.msg}");
@@ -3873,6 +3879,22 @@ namespace OsEngine.Market.Servers.Binance.Spot
                 SendLogMessage(ex.ToString(), LogMessageType.Error);
                 return null;
             }
+        }
+
+        private static string RestBodyPreview(string response)
+        {
+            if (string.IsNullOrEmpty(response))
+            {
+                return "<empty>";
+            }
+
+            string text = response.Replace('\r', ' ').Replace('\n', ' ');
+            if (text.Length > 1000)
+            {
+                text = text.Substring(0, 1000);
+            }
+
+            return text;
         }
 
         // Exact code token for the timestamp-outside-recv-window error; the -1021x family (-10210 and up) must not trip this branch
