@@ -572,9 +572,15 @@ namespace OsEngine.Market.Connectors
         {
             try
             {
+                if (ComboBoxCandleMarketDataType.SelectedValue == null)
+                {
+                    return;
+                }
+
                 CandleMarketDataType currentDataType;
 
-                if (Enum.TryParse(ComboBoxCandleMarketDataType.SelectedValue.ToString(), out currentDataType))
+                // A failed parse must never apply default(enum); the control state is kept.
+                if (TryReadEnumName(ComboBoxCandleMarketDataType.SelectedValue.ToString(), out currentDataType))
                 {
                     if (currentDataType == CandleMarketDataType.MarketDepth)
                     {
@@ -588,6 +594,10 @@ namespace OsEngine.Market.Connectors
                         CheckBoxSaveTradeArrayInCandle.IsChecked = _connectorBot.SaveTradesInCandles;
                         ButtonMarketDepthBuildMaxSpread.Visibility = Visibility.Collapsed;
                     }
+                }
+                else
+                {
+                    SendNewLogMessage("ConnectorCandles. Candle data type value is not readable. Value is kept.", LogMessageType.System);
                 }
             }
             catch (Exception error)
@@ -2275,6 +2285,11 @@ namespace OsEngine.Market.Connectors
         {
             try
             {
+                if (ComboBoxCandleCreateMethodType.SelectedValue == null)
+                {
+                    return;
+                }
+
                 string seriesType = ComboBoxCandleCreateMethodType.SelectedValue.ToString();
 
                 for (int i = 0; i < _series.Count; i++)
