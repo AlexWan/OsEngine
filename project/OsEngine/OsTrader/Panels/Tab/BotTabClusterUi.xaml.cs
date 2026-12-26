@@ -179,10 +179,26 @@ namespace OsEngine.OsTrader.Panels.Tab
             _tab.LineStep = _lineStep;
 
             ClusterType chartType;
-            Enum.TryParse(ComboBoxChartType.Text, out chartType);
+            if (TryReadEnumName(ComboBoxChartType.Text, out chartType) == false)
+            {
+                CustomMessageBoxUi ui = new CustomMessageBoxUi(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
+                ui.ShowDialog();
+                return;
+            }
             _tab.ChartType = chartType;
 
             Close();
+        }
+
+        // A failed parse must never apply default(enum); the caller refuses the change.
+        private static bool TryReadEnumName<TEnum>(string rawValue, out TEnum value) where TEnum : struct, Enum
+        {
+            value = default;
+            if (string.IsNullOrWhiteSpace(rawValue))
+            {
+                return false;
+            }
+            return Enum.TryParse(rawValue, true, out value);
         }
 
         private void ButtonConnectorDialog_Click(object sender, RoutedEventArgs e)

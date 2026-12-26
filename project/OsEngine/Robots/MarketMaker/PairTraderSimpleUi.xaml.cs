@@ -72,6 +72,17 @@ namespace OsEngine.Robots.MarketMaker
             this.Focus();
         }
 
+        // A failed parse must never apply default(enum); the caller refuses the change.
+        private static bool TryReadEnumName<TEnum>(string rawValue, out TEnum value) where TEnum : struct, Enum
+        {
+            value = default;
+            if (string.IsNullOrWhiteSpace(rawValue))
+            {
+                return false;
+            }
+            return Enum.TryParse(rawValue, true, out value);
+        }
+
         private void Button_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -99,7 +110,13 @@ namespace OsEngine.Robots.MarketMaker
                 _strategy.TradeAssetInPortfolio2 = Convert.ToString(TextBoxAssetInPortfolio2.Text);
                 _strategy.Slippage1 = TextBoxSlippage1.Text.ToDecimal();
                 _strategy.Slippage2 = TextBoxSlippage2.Text.ToDecimal();
-                Enum.TryParse(ComboBoxRegime.Text, true, out _strategy.Regime);
+                BotTradeRegime parsedRegime;
+                if (TryReadEnumName(ComboBoxRegime.Text, out parsedRegime) == false)
+                {
+                    MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
+                    return;
+                }
+                _strategy.Regime = parsedRegime;
                 _strategy.CountCandles = Convert.ToInt32(TextBoxCandleCount.Text);
 
                 _strategy.Volume2 = TextBoxVolume2.Text.ToDecimal();

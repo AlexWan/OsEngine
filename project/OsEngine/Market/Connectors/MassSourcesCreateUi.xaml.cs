@@ -279,6 +279,12 @@ namespace OsEngine.Market.Connectors
 
                 MassSourcesCreator curSettings = GetCurSettings();
 
+                if (curSettings == null)
+                {
+                    MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
+                    return;
+                }
+
                 SourcesCreator.CandleCreateMethodType = curSettings.CandleCreateMethodType;
                 SourcesCreator.CommissionType = curSettings.CommissionType;
                 SourcesCreator.CommissionValue = curSettings.CommissionValue;
@@ -303,6 +309,17 @@ namespace OsEngine.Market.Connectors
 
         public bool IsAccepted;
 
+        // A failed parse must never apply default(enum); the caller refuses the change.
+        private static bool TryReadEnumName<TEnum>(string rawValue, out TEnum value) where TEnum : struct, Enum
+        {
+            value = default;
+            if (string.IsNullOrWhiteSpace(rawValue))
+            {
+                return false;
+            }
+            return Enum.TryParse(rawValue, true, out value);
+        }
+
         private MassSourcesCreator GetCurSettings()
         {
             MassSourcesCreator curCreator = new MassSourcesCreator(StartProgram.IsTester);
@@ -313,15 +330,26 @@ namespace OsEngine.Market.Connectors
                 curCreator.EmulatorIsOn = CheckBoxIsEmulator.IsChecked.Value;
             }
 
-            Enum.TryParse(ComboBoxTypeServer.Text.Split('_')[0], true, out curCreator.ServerType);
+            ServerType curServerType;
+            if (TryReadEnumName(ComboBoxTypeServer.Text.Split('_')[0], out curServerType) == false)
+            {
+                return null;
+            }
+            curCreator.ServerType = curServerType;
             curCreator.ServerName = ComboBoxTypeServer.Text;
 
             CandleMarketDataType createType;
-            Enum.TryParse(ComboBoxCandleMarketDataType.Text, true, out createType);
+            if (TryReadEnumName(ComboBoxCandleMarketDataType.Text, out createType) == false)
+            {
+                return null;
+            }
             curCreator.CandleMarketDataType = createType;
 
             CommissionType typeCommission;
-            Enum.TryParse(ComboBoxCommissionType.Text, true, out typeCommission);
+            if (TryReadEnumName(ComboBoxCommissionType.Text, out typeCommission) == false)
+            {
+                return null;
+            }
             curCreator.CommissionType = typeCommission;
 
             if (ComboBoxClass.SelectedItem != null)
@@ -2117,6 +2145,14 @@ namespace OsEngine.Market.Connectors
 
                 string filePath = saveFileDialog.FileName;
 
+                MassSourcesCreator curSettings = GetCurSettings();
+
+                if (curSettings == null)
+                {
+                    MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
+                    return;
+                }
+
                 if (File.Exists(filePath) == false)
                 {
                     using (FileStream stream = File.Create(filePath))
@@ -2124,8 +2160,6 @@ namespace OsEngine.Market.Connectors
                         // do nothin
                     }
                 }
-
-                MassSourcesCreator curSettings = GetCurSettings();
 
                 try
                 {
