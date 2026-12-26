@@ -58,7 +58,11 @@ namespace OsEngine.Candles.Series
             {
                 TimeFrame newTf;
 
-                Enum.TryParse(TimeFrameParameter.ValueString, out newTf);
+                if (TryReadEnumName(TimeFrameParameter.ValueString, out newTf) == false)
+                {
+                    LogUnreadableTimeFrame(TimeFrameParameter.ValueString);
+                }
+                else
                 {
                     TimeFrame = newTf;
                 }
