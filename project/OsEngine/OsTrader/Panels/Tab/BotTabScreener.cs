@@ -753,13 +753,30 @@ namespace OsEngine.OsTrader.Panels.Tab
                         _eventsIsOn = Convert.ToBoolean(reader.ReadLine());
 
                         string seriesName = reader.ReadLine();
-                        CandleSeriesRealization = CandleFactory.CreateCandleSeriesRealization(seriesName);
-                        CandleSeriesRealization.Init(_startProgram);
-                        CandleSeriesRealization.SetSaveString(reader.ReadLine());
+                        ACandlesSeriesRealization next = CandleFactory.CreateCandleSeriesRealization(seriesName);
+                        if (next == null)
+                        {
+                            // Factory returns null for an unknown name. Null must not replace the line 7 realization.
+                            SendNewLogMessage("ScreenerSet.txt line 12: candle series realization \"" + seriesName + "\" not found by the factory. Realization from line 7 is kept.", LogMessageType.Error);
+                        }
+                        else
+                        {
+                            CandleSeriesRealization = next;
+                            CandleSeriesRealization.Init(_startProgram);
+                            CandleSeriesRealization.SetSaveString(reader.ReadLine());
+                        }
                     }
-                    catch
+                    catch (Exception error)
                     {
-                        // ignore
+                        SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                    }
+
+                    if (CandleSeriesRealization == null)
+                    {
+                        // A loaded tab must never hold a null realization. Same fallback as the outer catch.
+                        _candleCreateMethodType = "Simple";
+                        CandleSeriesRealization = CandleFactory.CreateCandleSeriesRealization("Simple");
+                        CandleSeriesRealization.Init(_startProgram);
                     }
 
 
