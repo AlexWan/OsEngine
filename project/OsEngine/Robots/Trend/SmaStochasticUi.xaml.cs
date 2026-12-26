@@ -55,6 +55,17 @@ namespace OsEngine.Robots.Trend
             this.Focus();
         }
 
+        // A failed parse must never apply default(enum); the caller refuses the change.
+        private static bool TryReadEnumName<TEnum>(string rawValue, out TEnum value) where TEnum : struct, Enum
+        {
+            value = default;
+            if (string.IsNullOrWhiteSpace(rawValue))
+            {
+                return false;
+            }
+            return Enum.TryParse(rawValue, true, out value);
+        }
+
         private void Button_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -83,7 +94,13 @@ namespace OsEngine.Robots.Trend
             _strategy.Downline = Convert.ToDecimal(StochDown.Text);
             _strategy.Step = Convert.ToDecimal(Step.Text);
 
-            Enum.TryParse(ComboBoxRegime.Text, true, out _strategy.Regime);
+            BotTradeRegime parsedRegime;
+            if (TryReadEnumName(ComboBoxRegime.Text, out parsedRegime) == false)
+            {
+                MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
+                return;
+            }
+            _strategy.Regime = parsedRegime;
 
             _strategy.Save();
             Close();

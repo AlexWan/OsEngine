@@ -68,6 +68,17 @@ namespace OsEngine.Charts.CandleChart.Indicators
             this.Focus();
         }
 
+        // A failed parse must never apply default(enum); the caller refuses the change.
+        private static bool TryReadEnumName<TEnum>(string rawValue, out TEnum value) where TEnum : struct, Enum
+        {
+            value = default;
+            if (string.IsNullOrWhiteSpace(rawValue))
+            {
+                return false;
+            }
+            return Enum.TryParse(rawValue, true, out value);
+        }
+
         /// <summary>
         /// accept button
         /// кнопка принять
@@ -91,7 +102,13 @@ namespace OsEngine.Charts.CandleChart.Indicators
             _trix.Period = Convert.ToInt32(TextBoxLength.Text);
             _trix.PaintOn = CheckBoxPaintOnOff.IsChecked.Value;
 
-            Enum.TryParse(Movingbox.Text, out _trix.TypeCalculationAverage);
+            MovingAverageTypeCalculation parsedTypeCalculationAverage;
+            if (TryReadEnumName(Movingbox.Text, out parsedTypeCalculationAverage) == false)
+            {
+                MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
+                return;
+            }
+            _trix.TypeCalculationAverage = parsedTypeCalculationAverage;
 
             _trix.Save();
 

@@ -227,7 +227,36 @@ namespace OsEngine.OsTrader.Panels.Tab
                     return;
                 }
 
-                Enum.TryParse(ComboBoxTypeServer.Text.Split('_')[0], true, out _connectorBot.ServerType);
+                ServerType parsedServerType;
+                Side parsedOperationSide;
+                bool serverTypeOk = TryReadEnumName(ComboBoxTypeServer.Text.Split('_')[0], out parsedServerType);
+                bool operationSideOk = TryReadEnumName(ComboBoxOperationType.Text, out parsedOperationSide);
+
+                if (serverTypeOk == false
+                    || operationSideOk == false)
+                {
+                    if (ComboBoxTypeServer.IsEnabled && serverTypeOk == false)
+                    {
+                        CustomMessageBoxUi serverUi = new CustomMessageBoxUi(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
+                        serverUi.ShowDialog();
+                        return;
+                    }
+
+                    if (operationSideOk == false)
+                    {
+                        CustomMessageBoxUi sideUi = new CustomMessageBoxUi(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
+                        sideUi.ShowDialog();
+                        return;
+                    }
+
+                    // A disabled server combo is force-set by Tester. Its failure keeps the forced value.
+                    SendNewLogMessage("BotTabPoligonSecurityAddUi. Server type text is not readable. Forced value is kept.", LogMessageType.System);
+                }
+
+                if (serverTypeOk)
+                {
+                    _connectorBot.ServerType = parsedServerType;
+                }
 
                 _connectorBot.ServerFullName = _selectedServerName;
 
@@ -242,7 +271,7 @@ namespace OsEngine.OsTrader.Panels.Tab
                 _connectorBot.TimeFrame = TimeFrame.Hour1;
                 _connectorBot.SecurityName = security;
 
-                Enum.TryParse(ComboBoxOperationType.Text, out OperationSide);
+                OperationSide = parsedOperationSide;
 
                 Close();
             }
@@ -250,6 +279,17 @@ namespace OsEngine.OsTrader.Panels.Tab
             {
                 SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
+        }
+
+        // A failed parse must never apply default(enum); the caller refuses the change.
+        private static bool TryReadEnumName<TEnum>(string rawValue, out TEnum value) where TEnum : struct, Enum
+        {
+            value = default;
+            if (string.IsNullOrWhiteSpace(rawValue))
+            {
+                return false;
+            }
+            return Enum.TryParse(rawValue, true, out value);
         }
 
         void ComboBoxTypeServer_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
@@ -566,8 +606,13 @@ namespace OsEngine.OsTrader.Panels.Tab
                         return;
                     }
 
-                    Side operation = Side.None;
-                    Enum.TryParse(ComboBoxOperationType.SelectedItem.ToString(), out operation);
+                    Side operation;
+                    if (TryReadEnumName(ComboBoxOperationType.SelectedItem.ToString(), out operation) == false)
+                    {
+                        CustomMessageBoxUi operationUi = new CustomMessageBoxUi(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
+                        operationUi.ShowDialog();
+                        return;
+                    }
 
                     if (operation == Side.None)
                     {
