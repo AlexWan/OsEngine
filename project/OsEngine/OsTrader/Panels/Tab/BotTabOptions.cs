@@ -197,8 +197,16 @@ namespace OsEngine.OsTrader.Panels.Tab
                         }
                         else if (key == nameof(ServerType))
                         {
-                            Enum.TryParse(value, out ServerType serverType);
-                            ServerType = serverType;
+                            ServerType serverType;
+
+                            if (TryReadEnumName(value, out serverType))
+                            {
+                                ServerType = serverType;
+                            }
+                            else
+                            {
+                                LogMessageEvent?.Invoke("OptionsSettings: ServerType value cannot be read: " + value, LogMessageType.Error);
+                            }
                         }
                         else if (key == nameof(ServerName))
                         {
@@ -216,6 +224,28 @@ namespace OsEngine.OsTrader.Panels.Tab
             {
                 LogMessageEvent?.Invoke(e.ToString(), LogMessageType.Error);
             }
+        }
+
+        // A failed parse must never apply default(enum); the caller decides how to signal it.
+        private static bool TryReadEnumName<T>(string raw, out T value) where T : struct
+        {
+            value = default(T);
+
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return false;
+            }
+
+            object parsed;
+
+            if (Enum.TryParse(typeof(T), raw.Trim(), true, out parsed) == false
+                || parsed == null)
+            {
+                return false;
+            }
+
+            value = (T)parsed;
+            return true;
         }
 
         #endregion
