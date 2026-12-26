@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using OsEngine.Candles;
 using OsEngine.Candles.Series;
 using OsEngine.Entity;
+using OsEngine.Language;
 
 
 namespace OsEngine.Market.Connectors
@@ -44,11 +45,37 @@ namespace OsEngine.Market.Connectors
         {
             string[] values = saveStr.Split('\n');
 
+            TimeFrame parsedTimeFrame;
+            if (TryReadEnumName(values[2], out parsedTimeFrame) == false)
+            {
+                throw CreateDamagedProfileException("Eng:Settings file is damaged. Cannot read time frame_Ru:Файл настроек повреждён. Не читается таймфрейм_", "TimeFrame", values[2]);
+            }
+
+            ServerType parsedServerType;
+            string serverTypeName = values[3].Split('&')[0];
+            if (TryReadEnumName(serverTypeName, out parsedServerType) == false)
+            {
+                throw CreateDamagedProfileException("Eng:Settings file is damaged. Cannot read server type_Ru:Файл настроек повреждён. Не читается тип сервера_", "ServerType", serverTypeName);
+            }
+
+            CandleMarketDataType parsedMarketDataType;
+            string marketDataTypeName = values[5].Split('&')[0];
+            if (TryReadEnumName(marketDataTypeName, out parsedMarketDataType) == false)
+            {
+                throw CreateDamagedProfileException("Eng:Settings file is damaged. Cannot read candle market data type_Ru:Файл настроек повреждён. Не читается тип данных для свечей_", "CandleMarketDataType", marketDataTypeName);
+            }
+
+            CommissionType parsedCommissionType;
+            if (TryReadEnumName(values[6], out parsedCommissionType) == false)
+            {
+                throw CreateDamagedProfileException("Eng:Settings file is damaged. Cannot read commission type_Ru:Файл настроек повреждён. Не читается тип комиссии_", "CommissionType", values[6]);
+            }
+
             PortfolioName = values[0];
             SecuritiesClass = values[1];
-            Enum.TryParse(values[2], out TimeFrame);
+            TimeFrame = parsedTimeFrame;
 
-            Enum.TryParse(values[3].Split('&')[0], out ServerType);
+            ServerType = parsedServerType;
 
             if(values[3].Split('&').Length > 1)
             {
@@ -63,7 +90,7 @@ namespace OsEngine.Market.Connectors
 
             string[] candleMarketDataType = values[5].Split("&");
 
-            Enum.TryParse(candleMarketDataType[0], out CandleMarketDataType);
+            CandleMarketDataType = parsedMarketDataType;
 
             if(candleMarketDataType.Length > 1)
             {
@@ -71,7 +98,7 @@ namespace OsEngine.Market.Connectors
                 MarketDepthBuildMaxSpread = candleMarketDataType[2].ToDecimal();
             }
 
-            Enum.TryParse(values[6], out CommissionType);
+            CommissionType = parsedCommissionType;
             CommissionValue = values[7].ToDecimal();
             SaveTradesInCandles = Convert.ToBoolean(values[8]);
             CandleCreateMethodType = values[9];
@@ -95,6 +122,39 @@ namespace OsEngine.Market.Connectors
 
                 SecuritiesNames.Add(curSec);
             }
+        }
+
+        private static bool TryReadEnumName<T>(string raw, out T value) where T : struct
+        {
+            value = default(T);
+
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return false;
+            }
+
+            object parsed;
+
+            if (Enum.TryParse(typeof(T), raw.Trim(), true, out parsed) == false
+                || parsed == null)
+            {
+                return false;
+            }
+
+            value = (T)parsed;
+            return true;
+        }
+
+        private static Exception CreateDamagedProfileException(string locString, string enumName, string raw)
+        {
+            string value = (raw ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
+
+            if (value.Length > 50)
+            {
+                value = value.Substring(0, 50);
+            }
+
+            return new Exception(OsLocalization.ConvertToLocString(locString) + " Field=" + enumName + ", Value=" + value);
         }
 
         public MassSourcesCreator(StartProgram startProgram)
