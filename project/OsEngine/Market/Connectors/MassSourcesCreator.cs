@@ -43,7 +43,8 @@ namespace OsEngine.Market.Connectors
 
         public void LoadFromString(string saveStr)
         {
-            string[] values = saveStr.Split('\n');
+            string normalized = saveStr.Replace("\r\n", "\n").TrimEnd('\r');
+            string[] values = normalized.Split('\n');
 
             TimeFrame parsedTimeFrame;
             if (TryReadEnumName(values[2], out parsedTimeFrame) == false)
@@ -205,12 +206,20 @@ namespace OsEngine.Market.Connectors
                     return;
                 }
 
+                // Factory returns null on unknown type. Create the replacement before discarding the current one.
+                ACandlesSeriesRealization next = CandleFactory.CreateCandleSeriesRealization(newType);
+
+                if (next == null)
+                {
+                    return;
+                }
+
                 if (CandleSeriesRealization != null)
                 {
                     CandleSeriesRealization = null;
                 }
                 _candleCreateMethodType = newType;
-                CandleSeriesRealization = CandleFactory.CreateCandleSeriesRealization(newType);
+                CandleSeriesRealization = next;
                 CandleSeriesRealization.Init(_startProgram);
             }
         }
