@@ -1226,7 +1226,11 @@ namespace OsEngine.OsTrader.Panels.Tab
             try
             {
                 TimeFrame timeFrame;
-                Enum.TryParse(ComboBoxTimeFrame.Text, out timeFrame);
+                if (Enum.TryParse(ComboBoxTimeFrame.Text, out timeFrame) == false)
+                {
+                    MessageBox.Show("Creation pairs is Stop. TimeFrame is empty or invalid");
+                    return;
+                }
 
                 string serverName = ComboBoxTypeServer.Text;
 
