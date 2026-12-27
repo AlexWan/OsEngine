@@ -511,12 +511,17 @@ namespace OsEngine.Market.Connectors
                             {
                                 string tfStr = ((CandlesParameterString)candlesCur.Parameters[j]).ValueString;
 
-                                TimeFrame tf = TimeFrame.Sec1;
+                                TimeFrame tf;
 
-                                if (Enum.TryParse(tfStr, out tf))
+                                if (TryReadEnumName(tfStr, out tf) == false)
                                 {
-                                    _connectorBot.TimeFrame = tf;
+                                    string logTf = tfStr != null && tfStr.Length > 40 ? tfStr.Substring(0, 40) : tfStr;
+                                    SendNewLogMessage("ConnectorCandles. TimeFrame parameter is not readable: '" + logTf + "'. Changes are not applied.", LogMessageType.System);
+                                    MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Time frame is not selected correctly. Choose a valid time frame_Ru:Таймфрейм выбран неверно. Выберите допустимый таймфрейм_"));
+                                    return;
                                 }
+
+                                _connectorBot.TimeFrame = tf;
                             }
                         }
                         break;
