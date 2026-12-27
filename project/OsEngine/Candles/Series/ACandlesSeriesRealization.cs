@@ -33,6 +33,13 @@ namespace OsEngine.Candles.Series
 
         public void Delete()
         {
+            // A handler may be registered on ValueChange more than once; unhook every copy.
+            for (int i = 0; i < Parameters.Count; i++)
+            {
+                Parameters[i].ValueChange -= Parameter_ValueChange;
+                Parameters[i].ValueChange -= Parameter_ValueChange;
+            }
+
             OnStateChange(CandleSeriesState.Dispose);
             CandlesAll = null;
         }
