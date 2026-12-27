@@ -637,18 +637,32 @@ namespace OsEngine.Alerts
                 return;
             }
 
-            SetSettingsForomWindow();
+            if (SetSettingsForomWindow() == false)
+            {
+                return;
+            }
 
             _keeper.Delete(MyAlert);
 
             _keeper.SetNewAlert(MyAlert);
         }
 
+        // A failed parse must never apply default(enum); the caller refuses the change.
+        private static bool TryReadEnumName<TEnum>(string rawValue, out TEnum value) where TEnum : struct, Enum
+        {
+            value = default;
+            if (string.IsNullOrWhiteSpace(rawValue))
+            {
+                return false;
+            }
+            return Enum.TryParse(rawValue, true, out value);
+        }
+
         /// <summary>
         /// upload to Alert new settings from form
         /// загрузить в Алерт новые настройки, с формы
         /// </summary>
-        private void SetSettingsForomWindow()
+        private bool SetSettingsForomWindow()
         {
             try
             {
@@ -657,12 +671,31 @@ namespace OsEngine.Alerts
             catch (Exception)
             {
                 MessageBox.Show(OsLocalization.Alerts.Message3);
-                return;
+                return false;
             }
 
             if (MyAlert == null)
             {
-                return;
+                return false;
+            }
+
+            ChartAlertType parsedType;
+            SignalType parsedSignalType;
+            OrderPriceType parsedOrderPriceType;
+            AlertMusic parsedMusic;
+
+            bool typeOk = TryReadEnumName(ComboBoxType.Text, out parsedType);
+            bool signalTypeOk = TryReadEnumName(ComboBoxSignalType.Text, out parsedSignalType);
+            bool orderTypeOk = TryReadEnumName(ComboBoxOrderType.Text, out parsedOrderPriceType);
+            bool musicOk = TryReadEnumName(ComboBoxMusicType.Text, out parsedMusic);
+
+            if (typeOk == false
+                || signalTypeOk == false
+                || orderTypeOk == false
+                || musicOk == false)
+            {
+                MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
+                return false;
             }
 
             MyAlert.IsMusicOn = CheckBoxMusicAlert.IsChecked.Value;
@@ -680,9 +713,9 @@ namespace OsEngine.Alerts
 
             MyAlert.Message = TextBoxAlertMessage.Text;
 
-            Enum.TryParse(ComboBoxType.Text, true, out MyAlert.Type);
+            MyAlert.Type = parsedType;
 
-            Enum.TryParse(ComboBoxSignalType.Text, true, out MyAlert.SignalType);
+            MyAlert.SignalType = parsedSignalType;
             MyAlert.VolumeReaction = TextBoxVolumeReaction.Text.ToDecimal();
 
             MyAlert.Slippage = TextBoxSlippage.Text.ToDecimal();
@@ -695,15 +728,17 @@ namespace OsEngine.Alerts
                 MyAlert.NumberClosePosition = closePosition;
             }
 
-            Enum.TryParse(ComboBoxOrderType.Text, true, out MyAlert.OrderPriceType);
+            MyAlert.OrderPriceType = parsedOrderPriceType;
 
-            Enum.TryParse(ComboBoxMusicType.Text, out MyAlert.Music);
+            MyAlert.Music = parsedMusic;
 
             System.Windows.Media.Color labelColor = ((SolidColorBrush)ButtonColorLabel.Background).Color;
             MyAlert.ColorLabel = System.Drawing.Color.FromArgb(labelColor.A, labelColor.R, labelColor.G, labelColor.B);
 
             System.Windows.Media.Color lineColor = ((SolidColorBrush)ButtonColorLine.Background).Color;
             MyAlert.ColorLine = System.Drawing.Color.FromArgb(lineColor.A, lineColor.R, lineColor.G, lineColor.B);
+
+            return true;
         }
 
         /// <summary>
@@ -1189,7 +1224,11 @@ namespace OsEngine.Alerts
             {
                 ChartAlertType type;
 
-                Enum.TryParse(ComboBoxType.Text, out type);
+                if (TryReadEnumName(ComboBoxType.Text, out type) == false)
+                {
+                    MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
+                    return;
+                }
 
                 if (type == ChartAlertType.FibonacciChannel)
                 {

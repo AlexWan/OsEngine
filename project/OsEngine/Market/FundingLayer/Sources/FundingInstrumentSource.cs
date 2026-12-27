@@ -52,7 +52,7 @@ namespace OsEngine.Market.FundingLayer.Sources
 
                     return DeduplicateByName(raw);
                 }
-                catch (Exception error)
+                catch (Exception)
                 {
                     if (token.IsCancellationRequested)
                     {

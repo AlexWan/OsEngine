@@ -773,20 +773,11 @@ namespace OsEngine.Market.Servers.XT.XTSpot
 
             private List<WebSocketDeflate> _webSocketPublic = new List<WebSocketDeflate>();
 
-            // bug-0686: политика по эндпоинтам XT. /public эхит permessage-deflate С ФЛАГАМИ
-            // (server_no_context_takeover) — мигрирован на WebSocketDeflate (:736 и ниже).
-            // /private эхит ГОЛЫЙ "permessage-deflate" без флагов (RUN_FACTS tr432) — под
-            // current-компонент не годится: без server_no_context_takeover он fail-closed
-            // бросает (WebSocketDeflate.cs:355), а принимать context-takeover ему нечем
-            // (пословный inflate). Поэтому приват остаётся на wrapper WebSocketOsEngine:
-            // оффер Sec-WebSocket-Extensions не шлёт вовсе → 101 без ext (= поведение базы,
-            // рабочее сегодня; принуждение deflate с 2026-12-10 08:00 UTC подтверждено
-            // документацией XT только для /public).
-            // ТРИГГЕР пересмотра: 426 / guard-лог «WebSocket Private error while Disconnect»
-            // с отказом handshake на /private после 10.12 → follow-up-баг: stateful inflate
-            // (вариант A) с live-характеризацией flush-режима XT + проба A-lite (оффер с
-            // явными флагами server_no_context_takeover;client_no_context_takeover).
-            private WebSocket _webSocketPrivate;
+            // /private negotiates permessage-deflate: some XT edge nodes answer 426 to a bare handshake.
+            // The offer names both no_context_takeover flags; XT /private may echo only the bare name.
+            // A confirmation without server_no_context_takeover is fail-closed: see the Upgrade guard in WebSocketDeflate.cs.
+            // Nodes not enforcing deflate ignore the offer (RFC 6455 §11.2); the channel stays uncompressed.
+            private WebSocketDeflate _webSocketPrivate;
 
             private string _webSocketPrivateUrl = "wss://stream.xt.com/private";
 
@@ -856,9 +847,8 @@ namespace OsEngine.Market.Servers.XT.XTSpot
                         return;
                     }
 
-                    // bug-0686: wrapper, не WebSocketDeflate — см. why-коммент у поля
-                    // _webSocketPrivate (bare-эхо XT /private без no_context → fail-closed :355)
-                    _webSocketPrivate = new WebSocket(_webSocketPrivateUrl);
+                    _webSocketPrivate = new WebSocketDeflate(_webSocketPrivateUrl);
+                    _webSocketPrivate.ExtensionOffer = "permessage-deflate; server_no_context_takeover; client_no_context_takeover";
 
                     //if (_myProxy != null)
                     //{

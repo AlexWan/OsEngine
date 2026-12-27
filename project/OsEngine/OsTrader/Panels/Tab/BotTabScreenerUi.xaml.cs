@@ -498,12 +498,17 @@ namespace OsEngine.OsTrader.Panels.Tab
                             {
                                 string tfStr = ((CandlesParameterString)candlesCur.Parameters[j]).ValueString;
 
-                                TimeFrame tf = TimeFrame.Sec1;
+                                TimeFrame tf;
 
-                                if (Enum.TryParse(tfStr, out tf))
+                                if (TryReadEnumName(tfStr, out tf) == false)
                                 {
-                                    _screener.TimeFrame = tf;
+                                    string logTf = tfStr != null && tfStr.Length > 40 ? tfStr.Substring(0, 40) : tfStr;
+                                    SendNewLogMessage("BotTabScreener. TimeFrame parameter is not readable: '" + logTf + "'. Changes are not applied.", LogMessageType.System);
+                                    MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Time frame is not selected correctly. Choose a valid time frame_Ru:Таймфрейм выбран неверно. Выберите допустимый таймфрейм_"));
+                                    return;
                                 }
+
+                                _screener.TimeFrame = tf;
                             }
                         }
                         break;
@@ -1885,14 +1890,6 @@ namespace OsEngine.OsTrader.Panels.Tab
 
                 string filePath = saveFileDialog.FileName;
 
-                if (File.Exists(filePath) == false)
-                {
-                    using (FileStream stream = File.Create(filePath))
-                    {
-                        // do nothin
-                    }
-                }
-
                 MassSourcesCreator curSettings = GetCurSettings();
 
                 if (curSettings == null)
@@ -1900,6 +1897,14 @@ namespace OsEngine.OsTrader.Panels.Tab
                     CustomMessageBoxUi saveUi = new CustomMessageBoxUi(OsLocalization.ConvertToLocString("Eng:Settings are not saved. Check the server and the candle data type selection_Ru:Настройки не сохранены. Проверьте выбор сервера и типа данных_"));
                     saveUi.ShowDialog();
                     return;
+                }
+
+                if (File.Exists(filePath) == false)
+                {
+                    using (FileStream stream = File.Create(filePath))
+                    {
+                        // do nothin
+                    }
                 }
 
                 try
@@ -2051,12 +2056,21 @@ namespace OsEngine.OsTrader.Panels.Tab
                         {
                             string tfStr = ((CandlesParameterString)candlesCur.Parameters[j]).ValueString;
 
-                            TimeFrame tf = TimeFrame.Sec1;
+                            TimeFrame tf;
 
-                            if (Enum.TryParse(tfStr, out tf))
+                            if (TryReadEnumName(tfStr, out tf) == false)
                             {
-                                curCreator.TimeFrame = tf;
+                                string logTf = tfStr != null && tfStr.Length > 40 ? tfStr.Substring(0, 40) : tfStr;
+                                SendNewLogMessage("BotTabScreener. TimeFrame parameter is not readable: '" + logTf + "'. Changes are not applied.", LogMessageType.System);
+                                // A console host has no UI to own the modal; the log line keeps the refusal visible.
+                                if (System.Windows.Application.Current != null)
+                                {
+                                    MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Time frame is not selected correctly. Choose a valid time frame_Ru:Таймфрейм выбран неверно. Выберите допустимый таймфрейм_"));
+                                }
+                                return null;
                             }
+
+                            curCreator.TimeFrame = tf;
                         }
                     }
                     break;

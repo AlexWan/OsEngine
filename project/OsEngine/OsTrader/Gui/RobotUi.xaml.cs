@@ -73,13 +73,17 @@ namespace OsEngine.OsTrader.Gui
                 if (Application.Current.MainWindow is MainWindow mainWindow
                     && mainWindow.IsProgrammaticClose)
                 {
+                    try { Logging.StartupCrashGuard.LogStartup("RobotUi_Closing programmatic AbortAll begin"); } catch { }
                     ServerMaster.AbortAll();
+                    try { Logging.StartupCrashGuard.LogStartup("RobotUi_Closing programmatic AbortAll end"); } catch { }
                     _strategyKeeper.StopPaint();
                     return;
                 }
 
                 AcceptDialogUi ui = new AcceptDialogUi(OsLocalization.Trader.Label48);
+                try { Logging.StartupCrashGuard.LogStartup("RobotUi_Closing dialog begin"); } catch { }
                 ui.ShowDialog();
+                try { Logging.StartupCrashGuard.LogStartup("RobotUi_Closing dialog end accept=" + ui.UserAcceptAction); } catch { }
 
                 if (ui.UserAcceptAction == false)
                 {
@@ -87,7 +91,11 @@ namespace OsEngine.OsTrader.Gui
                     return;
                 }
 
+                // arm before AbortAll: a frozen server teardown must still end in watchdog Kill
+                MainWindow.ArmShutdownWatchdog();
+                try { Logging.StartupCrashGuard.LogStartup("RobotUi_Closing AbortAll begin"); } catch { }
                 ServerMaster.AbortAll();
+                try { Logging.StartupCrashGuard.LogStartup("RobotUi_Closing AbortAll end"); } catch { }
                 _strategyKeeper.StopPaint();
             }
             catch (Exception ex)

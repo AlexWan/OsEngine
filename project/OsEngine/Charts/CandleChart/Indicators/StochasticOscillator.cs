@@ -185,7 +185,6 @@ namespace OsEngine.Charts.CandleChart.Indicators
 
                 using (StreamWriter writer = new StreamWriter(@"Engine\" + Name + @".txt", false))
                 {
-                    TypeCalculationAverage = MovingAverageTypeCalculation.Simple;
                     writer.WriteLine(P1);
                     writer.WriteLine(P2);
                     writer.WriteLine(P3);

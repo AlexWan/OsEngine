@@ -58,6 +58,9 @@ namespace OsEngine.Entity.WebSocketOsEngine
         /// </summary>
         public bool StrictDataLiveness { get; set; }
 
+        /// <summary>Outgoing Sec-WebSocket-Extensions offer. Must be set before Connect; ignored afterwards.</summary>
+        public string ExtensionOffer = _extensionOffer;
+
         public void SetProxy(IWebProxy proxy)
         {
             _proxy = proxy;
@@ -654,7 +657,7 @@ namespace OsEngine.Entity.WebSocketOsEngine
             request.Append("Connection: Upgrade\r\n");
             request.Append($"Sec-WebSocket-Key: {secKey}\r\n");
             request.Append("Sec-WebSocket-Version: 13\r\n");
-            request.Append($"Sec-WebSocket-Extensions: {_extensionOffer}\r\n");
+            request.Append($"Sec-WebSocket-Extensions: {ExtensionOffer}\r\n");
             request.Append("\r\n");
 
             byte[] requestBytes = Encoding.UTF8.GetBytes(request.ToString());
