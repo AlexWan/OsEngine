@@ -5,6 +5,8 @@
 
 using OsEngine.Candles.Factory;
 using OsEngine.Entity;
+using OsEngine.Logging;
+using OsEngine.Market;
 using System;
 using System.Collections.Generic;
 
@@ -206,6 +208,40 @@ namespace OsEngine.Candles.Series
             {
                 ParametersChangeByUser();
             }
+        }
+
+        protected static bool TryReadEnumName<T>(string raw, out T value) where T : struct
+        {
+            value = default(T);
+
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return false;
+            }
+
+            object parsed;
+
+            if (Enum.TryParse(typeof(T), raw.Trim(), true, out parsed) == false
+                || parsed == null)
+            {
+                return false;
+            }
+
+            value = (T)parsed;
+            return true;
+        }
+
+        protected void LogUnreadableTimeFrame(string raw)
+        {
+            // One journal call on the base keeps every series site off a direct ServerMaster dependency.
+            string clipped = raw == null
+                ? ""
+                : (raw.Length > 40 ? raw.Substring(0, 40) : raw);
+
+            ServerMaster.SendNewLogMessage(
+                "Candle series TimeFrame parameter is not readable: '" + clipped +
+                "'. Time frame is not changed, previous frame is kept. Series: " + GetType().Name + ".",
+                LogMessageType.Error);
         }
 
         #endregion
