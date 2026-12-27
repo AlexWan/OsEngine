@@ -383,6 +383,8 @@ namespace OsEngine.Market.Connectors
                         worker.Start();
                     }
 
+                    MessageBox.Show(OsLocalization.ConvertToLocString("Eng:No security is selected. Select a security in the table_Ru:Бумага не выбрана. Выберите бумагу в таблице_"));
+
                     return;
                 }
 
@@ -394,10 +396,13 @@ namespace OsEngine.Market.Connectors
                 bool serverTypeOk = TryReadEnumName(ComboBoxTypeServer.Text.Split('_')[0], out parsedServerType);
                 bool marketDataOk = TryReadEnumName(ComboBoxCandleMarketDataType.Text, out parsedMarketDataType);
                 bool commissionOk = TryReadEnumName(ComboBoxCommissionType.Text, out parsedCommissionType);
+                string parsedSeriesName;
+                bool seriesTypeOk = TryReadCandleSeriesName(ComboBoxCandleCreateMethodType.Text, ComboBoxCandleCreateMethodType.Items, out parsedSeriesName);
 
                 if (serverTypeOk == false
                     || marketDataOk == false
-                    || commissionOk == false)
+                    || commissionOk == false
+                    || seriesTypeOk == false)
                 {
                     if (ComboBoxTypeServer.IsEnabled && serverTypeOk == false)
                     {
@@ -417,6 +422,12 @@ namespace OsEngine.Market.Connectors
                         return;
                     }
 
+                    if (ComboBoxCandleCreateMethodType.IsEnabled && seriesTypeOk == false)
+                    {
+                        MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Candle creation method is not selected. Choose the candle creation method_Ru:Метод создания свечей не выбран. Выберите метод создания свечей_"));
+                        return;
+                    }
+
                     if (serverTypeOk == false)
                     {
                         SendNewLogMessage("ConnectorCandles. Server type text is not readable. Forced value is kept.", LogMessageType.System);
@@ -430,6 +441,11 @@ namespace OsEngine.Market.Connectors
                     if (commissionOk == false)
                     {
                         SendNewLogMessage("ConnectorCandles. Commission type text is not readable. Previous value is kept.", LogMessageType.System);
+                    }
+
+                    if (seriesTypeOk == false)
+                    {
+                        SendNewLogMessage("ConnectorCandles. Candle creation method text is not readable. Previous value is kept.", LogMessageType.System);
                     }
                 }
 
@@ -469,7 +485,10 @@ namespace OsEngine.Market.Connectors
                     // ignore
                 }
 
-                _connectorBot.CandleCreateMethodType = ComboBoxCandleCreateMethodType.Text;
+                if (seriesTypeOk)
+                {
+                    _connectorBot.CandleCreateMethodType = parsedSeriesName;
+                }
 
                 if (_connectorBot.CandleCreateMethodType != "Simple"
                     && _connectorBot.TimeFrame != TimeFrame.Sec1)
@@ -509,12 +528,17 @@ namespace OsEngine.Market.Connectors
                             {
                                 string tfStr = ((CandlesParameterString)candlesCur.Parameters[j]).ValueString;
 
-                                TimeFrame tf = TimeFrame.Sec1;
+                                TimeFrame tf;
 
-                                if (Enum.TryParse(tfStr, out tf))
+                                if (TryReadEnumName(tfStr, out tf) == false)
                                 {
-                                    _connectorBot.TimeFrame = tf;
+                                    string logTf = tfStr != null && tfStr.Length > 40 ? tfStr.Substring(0, 40) : tfStr;
+                                    SendNewLogMessage("ConnectorCandles. TimeFrame parameter is not readable: '" + logTf + "'. Changes are not applied.", LogMessageType.System);
+                                    MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Time frame is not selected correctly. Choose a valid time frame_Ru:Таймфрейм выбран неверно. Выберите допустимый таймфрейм_"));
+                                    return;
                                 }
+
+                                _connectorBot.TimeFrame = tf;
                             }
                         }
                         break;
@@ -556,6 +580,30 @@ namespace OsEngine.Market.Connectors
             return true;
         }
 
+        private static bool TryReadCandleSeriesName(string raw, System.Collections.IEnumerable knownNames, out string canonical)
+        {
+            canonical = null;
+
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return false;
+            }
+
+            string trimmed = raw.Trim();
+
+            foreach (object name in knownNames)
+            {
+                if (name is string seriesName
+                    && string.Equals(seriesName, trimmed, StringComparison.Ordinal))
+                {
+                    canonical = seriesName;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private void CheckBoxSaveTradeArrayInCandle_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -572,9 +620,15 @@ namespace OsEngine.Market.Connectors
         {
             try
             {
+                if (ComboBoxCandleMarketDataType.SelectedValue == null)
+                {
+                    return;
+                }
+
                 CandleMarketDataType currentDataType;
 
-                if (Enum.TryParse(ComboBoxCandleMarketDataType.SelectedValue.ToString(), out currentDataType))
+                // A failed parse must never apply default(enum); the control state is kept.
+                if (TryReadEnumName(ComboBoxCandleMarketDataType.SelectedValue.ToString(), out currentDataType))
                 {
                     if (currentDataType == CandleMarketDataType.MarketDepth)
                     {
@@ -588,6 +642,10 @@ namespace OsEngine.Market.Connectors
                         CheckBoxSaveTradeArrayInCandle.IsChecked = _connectorBot.SaveTradesInCandles;
                         ButtonMarketDepthBuildMaxSpread.Visibility = Visibility.Collapsed;
                     }
+                }
+                else
+                {
+                    SendNewLogMessage("ConnectorCandles. Candle data type value is not readable. Value is kept.", LogMessageType.System);
                 }
             }
             catch (Exception error)
@@ -1096,6 +1154,9 @@ namespace OsEngine.Market.Connectors
         {
             try
             {
+                string selectionBefore = GetSelectedSecurity();
+                Dispatcher.BeginInvoke(new Action<string>(SignalSelectionLost), DispatcherPriority.Background, selectionBefore);
+
                 _gridSecurities.Rows.Clear();
 
                 List<IServer> serversAll = ServerMaster.GetServers();
@@ -1445,6 +1506,30 @@ namespace OsEngine.Market.Connectors
             }
 
             return security;
+        }
+
+        // Reload can drop an unsaved or unsupported selection. Signal it outside the reload cascade.
+        private void SignalSelectionLost(string previousSelection)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(previousSelection))
+                {
+                    return;
+                }
+
+                if (GetSelectedSecurity() == previousSelection)
+                {
+                    return;
+                }
+
+                SendNewLogMessage("ConnectorCandles. Selection was reset after reload. Select a security again.", LogMessageType.System);
+                MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Selection was reset. Select a security again._Ru:Выбор сброшен. Выберите бумагу заново_"));
+            }
+            catch (Exception error)
+            {
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
         }
 
         private void LightToSecurityGrid()
@@ -2275,6 +2360,11 @@ namespace OsEngine.Market.Connectors
         {
             try
             {
+                if (ComboBoxCandleCreateMethodType.SelectedValue == null)
+                {
+                    return;
+                }
+
                 string seriesType = ComboBoxCandleCreateMethodType.SelectedValue.ToString();
 
                 for (int i = 0; i < _series.Count; i++)

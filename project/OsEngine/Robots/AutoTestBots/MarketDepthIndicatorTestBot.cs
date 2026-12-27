@@ -1421,7 +1421,7 @@ namespace OsEngine.Robots.AutoTestBots
                     }
                 }
             }
-            catch (Exception error)
+            catch (Exception)
             {
                 ok = false;
             }
@@ -1469,7 +1469,7 @@ namespace OsEngine.Robots.AutoTestBots
                     }
                 }
             }
-            catch (Exception error)
+            catch (Exception)
             {
                 ok = false;
             }
@@ -1521,7 +1521,7 @@ namespace OsEngine.Robots.AutoTestBots
                     }
                 }
             }
-            catch (Exception error)
+            catch (Exception)
             {
                 ok = false;
             }
