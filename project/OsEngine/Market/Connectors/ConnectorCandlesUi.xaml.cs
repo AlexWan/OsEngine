@@ -396,10 +396,13 @@ namespace OsEngine.Market.Connectors
                 bool serverTypeOk = TryReadEnumName(ComboBoxTypeServer.Text.Split('_')[0], out parsedServerType);
                 bool marketDataOk = TryReadEnumName(ComboBoxCandleMarketDataType.Text, out parsedMarketDataType);
                 bool commissionOk = TryReadEnumName(ComboBoxCommissionType.Text, out parsedCommissionType);
+                string parsedSeriesName;
+                bool seriesTypeOk = TryReadCandleSeriesName(ComboBoxCandleCreateMethodType.Text, ComboBoxCandleCreateMethodType.Items, out parsedSeriesName);
 
                 if (serverTypeOk == false
                     || marketDataOk == false
-                    || commissionOk == false)
+                    || commissionOk == false
+                    || seriesTypeOk == false)
                 {
                     if (ComboBoxTypeServer.IsEnabled && serverTypeOk == false)
                     {
@@ -419,6 +422,12 @@ namespace OsEngine.Market.Connectors
                         return;
                     }
 
+                    if (ComboBoxCandleCreateMethodType.IsEnabled && seriesTypeOk == false)
+                    {
+                        MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Candle creation method is not selected. Choose the candle creation method_Ru:Метод создания свечей не выбран. Выберите метод создания свечей_"));
+                        return;
+                    }
+
                     if (serverTypeOk == false)
                     {
                         SendNewLogMessage("ConnectorCandles. Server type text is not readable. Forced value is kept.", LogMessageType.System);
@@ -432,6 +441,11 @@ namespace OsEngine.Market.Connectors
                     if (commissionOk == false)
                     {
                         SendNewLogMessage("ConnectorCandles. Commission type text is not readable. Previous value is kept.", LogMessageType.System);
+                    }
+
+                    if (seriesTypeOk == false)
+                    {
+                        SendNewLogMessage("ConnectorCandles. Candle creation method text is not readable. Previous value is kept.", LogMessageType.System);
                     }
                 }
 
@@ -471,7 +485,10 @@ namespace OsEngine.Market.Connectors
                     // ignore
                 }
 
-                _connectorBot.CandleCreateMethodType = ComboBoxCandleCreateMethodType.Text;
+                if (seriesTypeOk)
+                {
+                    _connectorBot.CandleCreateMethodType = parsedSeriesName;
+                }
 
                 if (_connectorBot.CandleCreateMethodType != "Simple"
                     && _connectorBot.TimeFrame != TimeFrame.Sec1)
@@ -561,6 +578,30 @@ namespace OsEngine.Market.Connectors
 
             value = (T)parsed;
             return true;
+        }
+
+        private static bool TryReadCandleSeriesName(string raw, System.Collections.IEnumerable knownNames, out string canonical)
+        {
+            canonical = null;
+
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return false;
+            }
+
+            string trimmed = raw.Trim();
+
+            foreach (object name in knownNames)
+            {
+                if (name is string seriesName
+                    && string.Equals(seriesName, trimmed, StringComparison.Ordinal))
+                {
+                    canonical = seriesName;
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private void CheckBoxSaveTradeArrayInCandle_Click(object sender, RoutedEventArgs e)
