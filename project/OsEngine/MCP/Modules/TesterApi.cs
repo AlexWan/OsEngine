@@ -338,6 +338,7 @@ namespace OsEngine.MCP.Modules
                         type = "object",
                         properties = new
                         {
+                            strict_specs = SpecValidation.Schema,
                             fast_forward = new { type = "boolean", description = "Enable fast forward immediately after start" }
                         },
                         required = new string[0]
@@ -855,6 +856,9 @@ namespace OsEngine.MCP.Modules
 
         private object StartTestingOnce(JsonElement parameters)
         {
+            // Validate the parameter type before readiness/subscription waits.
+            bool strictSpecs = SpecValidation.Enabled(parameters);
+
             TesterServer server = GetTesterServerRequired();
             EnsureSubscribed(server);
 
@@ -882,6 +886,12 @@ namespace OsEngine.MCP.Modules
                 }
 
                 System.Threading.Thread.Sleep(50);
+            }
+            // Validate only after the readiness gate has populated the securities.
+            if (strictSpecs)
+            {
+                List<string> errors = SpecValidation.Errors(server.Securities, server.GetMissingSpecFields());
+                if (errors.Count > 0) throw new InvalidOperationException(string.Join("; ", errors));
             }
 
             server.TestingStart();

@@ -180,7 +180,7 @@
 | `tester_get_securities` | Бумаги, загруженные в тестер |
 | `tester_execution_get_config` / `tester_execution_set_config` | Настройки исполнения ордеров (проскальзывания, тип исполнения, неторговые периоды) |
 | `tester_portfolio_get_config` / `tester_portfolio_set_config` | Стартовый портфель и расчёт портфеля |
-| `tester_start` / `tester_pause` / `tester_fast_forward` / `tester_step_forward` / `tester_stop` | Управление прогоном тестера |
+| `tester_start` / `tester_pause` / `tester_fast_forward` / `tester_step_forward` / `tester_stop` | Управление прогоном тестера. У `tester_start` опциональный параметр `strict_specs` (boolean, по умолчанию `false`): `true` — до старта проверить положительные `Lot`, `PriceStep` и `PriceStepCost` из `SecuritiesSettings.txt` для всех загруженных бумаг; при неполной спецификации вернуть ошибку списком (бумага и отсутствующие поля) без запуска; не булево значение — ошибка |
 | `tester_get_status` | Статус тестера: режим, текущее время, начало/конец, fast-forward, прогресс, флаг data_exhausted (true on any pause at data EOF) |
 | `tester_get_report` | Полный отчёт прогона: `date`, `robots` (имя + параметры + источники с бумагой/ТФ/портфелем/комиссией/сопровождением), `data_set`, `tester_settings`, `statistics_full` (в т.ч. `capital_utilization_percent`), `robot_results`, `positions`, `cash_flows` (налоги/маржа/дивиденды/фандинг) |
 | `tester_charges_get_config` / `tester_charges_set_config` | Начисления в тестере: `dividends_is_on`, `taxes_is_on`, `margin_regime` |
@@ -217,7 +217,7 @@
 | `optimizer_get_pass_count` | Предполагаемое число прогонов |
 | `optimizer_get_threads` / `optimizer_set_threads` | Число потоков оптимизации (1..256) |
 | `optimizer_bot_tab_get_config` / `optimizer_bot_tab_set_config` | Вкладки робота оптимизации (Simple: бумага+ТФ; Screener: `securities`+ТФ) |
-| `optimizer_start` / `optimizer_stop` | Запуск (ошибки готовности списком) / остановка |
+| `optimizer_start` / `optimizer_stop` | Запуск (ошибки готовности списком) / остановка. У `optimizer_start` опциональный параметр `strict_specs` (boolean, по умолчанию `false`): `true` — проверить положительные `Lot`, `PriceStep` и `PriceStepCost` из `SecuritiesSettings.txt` для всех загруженных бумаг и добавить нарушения в `errors` (`started: false`); не булево значение — ошибка |
 | `optimizer_get_status` | `is_running`, прогресс, оценка времени |
 | `optimizer_get_report` | Результаты по фазам: параметры + метрики |
 | `optimizer_save_report` / `optimizer_load_report` | Сохранение/загрузка результатов |

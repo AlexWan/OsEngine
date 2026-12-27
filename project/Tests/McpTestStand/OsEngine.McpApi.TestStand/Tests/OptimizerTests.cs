@@ -104,6 +104,8 @@ namespace OsEngine.McpApi.TestStand.Tests
                 return;
             }
 
+            TestStrictSpecsContract();
+
             try
             {
                 if (!TestDataGetConfig())
@@ -3535,6 +3537,233 @@ namespace OsEngine.McpApi.TestStand.Tests
             }
 
             return false;
+        }
+
+        private void TestStrictSpecsContract()
+        {
+            TestStrictSpecsSchema();
+            TestStrictSpecsInvalidType();
+            TestStrictSpecsAllowed();
+        }
+
+        private void TestStrictSpecsSchema()
+        {
+            const string method = "optimizer_start_strict_specs_schema";
+
+            try
+            {
+                JsonElement tools = GetToolsArray(_context.Client.ToolsList());
+                JsonElement tool = FindToolNamed(tools, "optimizer_start");
+
+                if (tool.ValueKind == JsonValueKind.Undefined)
+                {
+                    _context.RecordFail(Module, method, "optimizer_start not found in tools/list");
+                    return;
+                }
+
+                JsonElement schema = default;
+
+                if (!TryProp(tool, "inputSchema", out schema) && !TryProp(tool, "InputSchema", out schema))
+                {
+                    _context.RecordFail(Module, method, "optimizer_start has no inputSchema");
+                    return;
+                }
+
+                bool strictFound = false;
+                bool typeOk = false;
+
+                if (TryProp(schema, "properties", out JsonElement properties)
+                    && properties.ValueKind == JsonValueKind.Object
+                    && TryProp(properties, "strict_specs", out JsonElement strict))
+                {
+                    strictFound = true;
+                    typeOk = TryProp(strict, "type", out JsonElement typeElement)
+                        && typeElement.ValueKind == JsonValueKind.String
+                        && typeElement.GetString() == "boolean";
+                }
+
+                bool notRequired = true;
+
+                if (TryProp(schema, "required", out JsonElement required)
+                    && required.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (JsonElement item in required.EnumerateArray())
+                    {
+                        if (item.GetString() == "strict_specs")
+                        {
+                            notRequired = false;
+                        }
+                    }
+                }
+
+                if (strictFound && typeOk && notRequired)
+                {
+                    _context.RecordPass(Module, method, "optimizer_start schema has optional boolean strict_specs");
+                }
+                else
+                {
+                    _context.RecordFail(Module, method,
+                        $"strict_specs: found={strictFound}, typeOk={typeOk}, optional={notRequired}");
+                }
+            }
+            catch (Exception error)
+            {
+                _context.RecordFail(Module, method, error.Message);
+            }
+        }
+
+        private void TestStrictSpecsInvalidType()
+        {
+            const string method = "optimizer_start_strict_specs_invalid_type";
+
+            try
+            {
+                object request = new { strict_specs = "yes" };
+                _context.PrintRequest(Module, method, request);
+                string response = _context.Client.ToolsCall("optimizer_start", request);
+                _context.PrintResponse(response);
+
+                if (ExpectErrorTextContains(response, method, "strict_specs must be a boolean"))
+                {
+                    _context.RecordPass(Module, method, "non-boolean strict_specs rejected");
+                }
+            }
+            catch (Exception error)
+            {
+                _context.PrintResponse("");
+                _context.RecordFail(Module, method, error.Message);
+            }
+        }
+
+        private void TestStrictSpecsAllowed()
+        {
+            const string method = "optimizer_start_strict_specs_allowed";
+            const string stopMethod = "optimizer_stop";
+
+            try
+            {
+                object request = new { strict_specs = true };
+                _context.PrintRequest(Module, method, request);
+                string response = _context.Client.ToolsCall("optimizer_start", request);
+                _context.PrintResponse(response);
+
+                if (!TryParseConfig(response, method, out JsonElement config)
+                    || !config.TryGetProperty("started", out JsonElement startedElement))
+                {
+                    return;
+                }
+
+                if (startedElement.GetBoolean())
+                {
+                    _context.Client.ToolsCall(stopMethod, new { });
+                    _context.RecordPass(Module, method, "strict_specs=true accepted and start stopped");
+                    return;
+                }
+
+                if (!config.TryGetProperty("errors", out JsonElement errors)
+                    || errors.ValueKind != JsonValueKind.Array
+                    || errors.GetArrayLength() == 0)
+                {
+                    _context.RecordFail(Module, method, "strict_specs=true returned started=false without errors");
+                    return;
+                }
+
+                _context.RecordPass(Module, method, $"strict_specs=true accepted, rejected by {errors.GetArrayLength()} errors");
+            }
+            catch (Exception error)
+            {
+                _context.PrintResponse("");
+                _context.RecordFail(Module, method, error.Message);
+            }
+        }
+
+        private bool ExpectErrorTextContains(string response, string method, string expectedText)
+        {
+            try
+            {
+                using (JsonDocument document = JsonDocument.Parse(response))
+                {
+                    JsonElement result = document.RootElement;
+
+                    if (!result.TryGetProperty("IsError", out JsonElement isError) || !isError.GetBoolean())
+                    {
+                        _context.RecordFail(Module, method, "expected IsError, got success");
+                        return false;
+                    }
+
+                    string text = result.GetProperty("Content")[0].GetProperty("Text").GetString() ?? string.Empty;
+
+                    if (!text.Contains(expectedText))
+                    {
+                        _context.RecordFail(Module, method, $"error text does not contain '{expectedText}': {text}");
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+            catch (Exception error)
+            {
+                _context.RecordFail(Module, method, $"ExpectErrorTextContains failed: {error.Message}");
+                return false;
+            }
+        }
+
+        private JsonElement GetToolsArray(string toolsListResponse)
+        {
+            using (JsonDocument document = JsonDocument.Parse(toolsListResponse))
+            {
+                JsonElement tools;
+
+                if (!TryProp(document.RootElement, "Tools", out tools)
+                    && !TryProp(document.RootElement, "tools", out tools))
+                {
+                    throw new InvalidOperationException("tools/list has no Tools array");
+                }
+
+                return tools.Clone();
+            }
+        }
+
+        private static bool TryProp(JsonElement element, string name, out JsonElement value)
+        {
+            if (element.ValueKind == JsonValueKind.Object)
+            {
+                if (element.TryGetProperty(name, out value))
+                {
+                    return true;
+                }
+
+                foreach (JsonProperty property in element.EnumerateObject())
+                {
+                    if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        value = property.Value;
+                        return true;
+                    }
+                }
+            }
+
+            value = default;
+            return false;
+        }
+
+        private static JsonElement FindToolNamed(JsonElement tools, string name)
+        {
+            foreach (JsonElement tool in tools.EnumerateArray())
+            {
+                string toolName = TryProp(tool, "name", out JsonElement nameElement)
+                    && nameElement.ValueKind == JsonValueKind.String
+                    ? nameElement.GetString() ?? string.Empty
+                    : string.Empty;
+
+                if (toolName == name)
+                {
+                    return tool;
+                }
+            }
+
+            return default;
         }
 
         private bool ExpectIsError(string response, string method)

@@ -4631,6 +4631,18 @@ namespace OsEngine.Market.Servers.Tester
 
         #region Storage of additional security data: GO, Multipliers, Lots
 
+        private readonly object _missingSpecFieldsLocker = new object();
+
+        private readonly Dictionary<string, string> _missingSpecFields = new Dictionary<string, string>();
+
+        internal Dictionary<string, string> GetMissingSpecFields()
+        {
+            lock (_missingSpecFieldsLocker)
+            {
+                return new Dictionary<string, string>(_missingSpecFields);
+            }
+        }
+
         private void SetToSecuritiesDopSettings()
         {
             lock (_securitiesWithCompleteSpecSettings)
@@ -4639,6 +4651,11 @@ namespace OsEngine.Market.Servers.Tester
             }
 
             string pathToSecuritySettings = GetSecuritiesSettingsPath();
+
+            lock (_missingSpecFieldsLocker)
+            {
+                _missingSpecFields.Clear();
+            }
             List<string[]> array = LoadSecurityDopSettings(pathToSecuritySettings);
 
             for (int i = 0; array != null && i < array.Count; i++)
@@ -4661,6 +4678,15 @@ namespace OsEngine.Market.Servers.Tester
                         decimal volumeStep = 0;
 
                         int volDecimals = 0;
+
+                        List<string> missing = new List<string>();
+                        if (lot <= 0) missing.Add("Lot");
+                        if (priceStep <= 0) missing.Add("PriceStep");
+                        if (priceStepCost <= 0) missing.Add("PriceStepCost");
+                        lock (_missingSpecFieldsLocker)
+                        {
+                            _missingSpecFields[secu.Name] = string.Join(", ", missing);
+                        }
 
                         if (array[i].Length > 5)
                         {

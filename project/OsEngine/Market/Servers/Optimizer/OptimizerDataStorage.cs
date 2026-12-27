@@ -2205,8 +2205,24 @@ namespace OsEngine.Market.Servers.Optimizer
 
         #region Storage of additional security data: GO, Multipliers, Lots
 
+        private readonly object _missingSpecFieldsLocker = new object();
+
+        private readonly Dictionary<string, string> _missingSpecFields = new Dictionary<string, string>();
+
+        internal Dictionary<string, string> GetMissingSpecFields()
+        {
+            lock (_missingSpecFieldsLocker)
+            {
+                return new Dictionary<string, string>(_missingSpecFields);
+            }
+        }
+
         private void SetToSecuritiesDopSettings(string folderName)
         {
+            lock (_missingSpecFieldsLocker)
+            {
+                _missingSpecFields.Clear();
+            }
             List<string[]> array = LoadSecurityDopSettings(folderName + "\\SecuritiesSettings.txt");
 
             if (array == null)
@@ -2232,6 +2248,15 @@ namespace OsEngine.Market.Servers.Optimizer
 
                         int volDecimals = 0;
                         decimal goSell = 0;
+
+                        List<string> missing = new List<string>();
+                        if (lot <= 0) missing.Add("Lot");
+                        if (priceStep <= 0) missing.Add("PriceStep");
+                        if (priceStepCost <= 0) missing.Add("PriceStepCost");
+                        lock (_missingSpecFieldsLocker)
+                        {
+                            _missingSpecFields[secu.Name] = string.Join(", ", missing);
+                        }
 
                         if (array[i].Length > 5)
                         {
