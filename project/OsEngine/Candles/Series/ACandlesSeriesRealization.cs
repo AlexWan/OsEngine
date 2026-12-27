@@ -145,6 +145,7 @@ namespace OsEngine.Candles.Series
 
         private ICandleSeriesParameter LoadParameterValues(ICandleSeriesParameter newParameter)
         {
+            newParameter.ValueChange -= Parameter_ValueChange;
             newParameter.ValueChange += Parameter_ValueChange;
 
             return newParameter;
