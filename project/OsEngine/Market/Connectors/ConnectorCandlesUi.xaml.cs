@@ -383,6 +383,8 @@ namespace OsEngine.Market.Connectors
                         worker.Start();
                     }
 
+                    MessageBox.Show(OsLocalization.ConvertToLocString("Eng:No security is selected. Select a security in the table_Ru:Бумага не выбрана. Выберите бумагу в таблице_"));
+
                     return;
                 }
 
@@ -1096,6 +1098,9 @@ namespace OsEngine.Market.Connectors
         {
             try
             {
+                string selectionBefore = GetSelectedSecurity();
+                Dispatcher.BeginInvoke(new Action<string>(SignalSelectionLost), DispatcherPriority.Background, selectionBefore);
+
                 _gridSecurities.Rows.Clear();
 
                 List<IServer> serversAll = ServerMaster.GetServers();
@@ -1445,6 +1450,30 @@ namespace OsEngine.Market.Connectors
             }
 
             return security;
+        }
+
+        // Reload can drop an unsaved or unsupported selection. Signal it outside the reload cascade.
+        private void SignalSelectionLost(string previousSelection)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(previousSelection))
+                {
+                    return;
+                }
+
+                if (GetSelectedSecurity() == previousSelection)
+                {
+                    return;
+                }
+
+                SendNewLogMessage("ConnectorCandles. Selection was reset after reload. Select a security again.", LogMessageType.System);
+                MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Selection was reset. Select a security again._Ru:Выбор сброшен. Выберите бумагу заново_"));
+            }
+            catch (Exception error)
+            {
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
         }
 
         private void LightToSecurityGrid()
