@@ -270,6 +270,7 @@ namespace OsEngine
         private int _shutdownCompleted;
         private int _mcpShutdownFinalized;
         private bool _applicationShutdownRequested;
+        private static int _shutdownWatchdogArmed;
 
         private void MainWindow_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
@@ -290,7 +291,10 @@ namespace OsEngine
                 }
 
                 e.Cancel = true; // завершаемся сами по сторожу (немодально, с досохранением)
+                try { Logging.StartupCrashGuard.LogStartup("Closing first-entry begin"); } catch { }
+                ArmShutdownWatchdog();
                 BeginGracefulShutdown(false);
+                try { Logging.StartupCrashGuard.LogStartup("Closing first-entry end"); } catch { }
             }
             catch (Exception ex)
             {
@@ -376,29 +380,23 @@ namespace OsEngine
                 // S-01: штатный graceful завершается watchdog-Kill, ProcessExit на нём не горит — след на входе, чтобы отличать его от внешнего kill
                 try { Logging.StartupCrashGuard.LogStartup("BeginGracefulShutdown programmatic=" + programmatic); } catch { }
 
+                ArmShutdownWatchdog();
+
                 if (programmatic)
                 {
                     _isProgrammaticClose = true;
                 }
 
-                // сторож вооружается ДО UI-операций: исключение ниже не оставит скрытого «зомби» без Kill
-                Task.Run(async () =>
-                {
-                    try { await Task.Delay(12000).ConfigureAwait(false); } catch { }
-                    if (Interlocked.Exchange(ref _shutdownCompleted, 1) == 0)
-                    {
-                        // finalizer before Kill: after the kill nothing can run
-                        try { StopMcpForShutdown(1500); } catch { }
-                        try { Process.GetCurrentProcess().Kill(); } catch { }
-                    }
-                });
+                CloseStrayTopLevelWindows();
 
                 ProccesIsWorked = false;
 
                 // отключаем все коннекторы до остановки MCP: иначе gRPC-стримы (TInvest и др.)
                 // остаются живыми после завершения и «глючат» токен на сервере биржи
+                try { Logging.StartupCrashGuard.LogStartup("BeginGracefulShutdown AbortAll begin"); } catch { }
                 try { ServerMaster.AbortAll(); }
                 catch (Exception ex) { ServerMaster.SendNewLogMessage(ex.ToString(), Logging.LogMessageType.Error); }
+                try { Logging.StartupCrashGuard.LogStartup("BeginGracefulShutdown AbortAll end"); } catch { }
 
                 // MCP is finalized at the Kill sites: teardown and the await window must keep answering commands
                 GlobalGUILayout.IsClosed = true;
@@ -410,11 +408,60 @@ namespace OsEngine
                 AwaitObject awaitObj = new AwaitObject(OsLocalization.Trader.Label391, 100, 0, true);
                 AwaitUi awaitUi = new AwaitUi(awaitObj);
                 awaitUi.Show();
+                try { Logging.StartupCrashGuard.LogStartup("BeginGracefulShutdown AwaitUi shown"); } catch { }
             }
             catch (Exception ex)
             {
                 ServerMaster.SendNewLogMessage(ex.ToString(), Logging.LogMessageType.Error);
             }
+        }
+
+        /// <summary>One-shot shutdown watchdog. After the first arm a second call does nothing.</summary>
+        internal static void ArmShutdownWatchdog()
+        {
+            // the guard is the process-wide one-shot: a second arm must not queue a second Kill
+            if (Interlocked.Exchange(ref _shutdownWatchdogArmed, 1) != 0)
+            {
+                return;
+            }
+
+            Task.Run(() => ArmShutdownWatchdogLoop());
+        }
+
+        private static async Task ArmShutdownWatchdogLoop()
+        {
+            await Task.Delay(12000).ConfigureAwait(false);
+            MainWindow owner = _window;
+            if (owner == null || Interlocked.Exchange(ref owner._shutdownCompleted, 1) == 0)
+            {
+                // finalizer before Kill: after the kill nothing can run
+                try { owner?.StopMcpForShutdown(1500); } catch { }
+                try { Process.GetCurrentProcess().Kill(); } catch { }
+            }
+        }
+
+        private void CloseStrayTopLevelWindows()
+        {
+            Application app = Application.Current;
+            if (app == null)
+            {
+                return;
+            }
+
+            Window[] windows = new Window[app.Windows.Count];
+            app.Windows.CopyTo(windows, 0);
+            int closed = 0;
+            foreach (Window window in windows)
+            {
+                if (window == null || ReferenceEquals(window, this) || ReferenceEquals(window, app.MainWindow) || ReferenceEquals(window, _activeModeWindow))
+                {
+                    continue;
+                }
+                try { window.Close(); closed++; }
+                catch (Exception ex) { try { ServerMaster.SendNewLogMessage(ex.ToString(), Logging.LogMessageType.Error); } catch { } }
+            }
+
+            try { Logging.StartupCrashGuard.LogStartup("CloseStrayTopLevelWindows closed=" + closed); } catch { }
         }
 
         /// <summary>Явный выход при неудачной инициализации (OnExplicitShutdown не завершит процесс по последнему окну).</summary>

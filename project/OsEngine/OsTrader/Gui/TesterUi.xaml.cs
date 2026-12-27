@@ -123,6 +123,8 @@ namespace OsEngine.OsTrader.Gui
                     return;
                 }
 
+                // arm before station teardown: a frozen teardown must still end in watchdog Kill
+                MainWindow.ArmShutdownWatchdog();
                 _strategyKeeper.StopPaint();
             }
             catch (Exception ex)
