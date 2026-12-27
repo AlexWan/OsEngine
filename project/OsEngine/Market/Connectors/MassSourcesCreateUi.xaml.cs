@@ -487,27 +487,6 @@ namespace OsEngine.Market.Connectors
             }
         }
 
-        private static bool TryReadEnumName<T>(string raw, out T value) where T : struct
-        {
-            value = default(T);
-
-            if (string.IsNullOrWhiteSpace(raw))
-            {
-                return false;
-            }
-
-            object parsed;
-
-            if (Enum.TryParse(typeof(T), raw.Trim(), true, out parsed) == false
-                || parsed == null)
-            {
-                return false;
-            }
-
-            value = (T)parsed;
-            return true;
-        }
-
         private void ButtonMarketDepthBuildMaxSpread_Click(object sender, RoutedEventArgs e)
         {
             try
