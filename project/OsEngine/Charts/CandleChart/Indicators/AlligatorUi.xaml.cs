@@ -93,6 +93,17 @@ namespace OsEngine.Charts.CandleChart.Indicators
             this.Focus();
         }
 
+        // A failed parse must never apply default(enum); the caller refuses the change.
+        private static bool TryReadEnumName<TEnum>(string rawValue, out TEnum value) where TEnum : struct, Enum
+        {
+            value = default;
+            if (string.IsNullOrWhiteSpace(rawValue))
+            {
+                return false;
+            }
+            return Enum.TryParse(rawValue, true, out value);
+        }
+
         /// <summary>
         /// accept button
         /// кнопка принять
@@ -139,7 +150,11 @@ namespace OsEngine.Charts.CandleChart.Indicators
 
             MovingAverageTypeCalculation type;
 
-            Enum.TryParse(ComboBoxMovingType.Text, true, out type);
+            if (TryReadEnumName(ComboBoxMovingType.Text, out type) == false)
+            {
+                MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
+                return;
+            }
             _alligator.TypeCalculationAverage = type;
 
             _alligator.Save();

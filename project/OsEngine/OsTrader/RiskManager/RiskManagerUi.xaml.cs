@@ -160,6 +160,17 @@ namespace OsEngine.OsTrader.RiskManager
             
         }
 
+        // A failed parse must never apply default(enum); the caller refuses the change.
+        private static bool TryReadEnumName<TEnum>(string rawValue, out TEnum value) where TEnum : struct, Enum
+        {
+            value = default;
+            if (string.IsNullOrWhiteSpace(rawValue))
+            {
+                return false;
+            }
+            return Enum.TryParse(rawValue, true, out value);
+        }
+
         /// <summary>
         /// clicked accept
         /// нажали кнопку принять
@@ -180,7 +191,13 @@ namespace OsEngine.OsTrader.RiskManager
            _riskManager.IsActive =  CheckBoxIsOn.IsChecked.Value;
            _riskManager.MaxDrowDownToDayPersent = Convert.ToDecimal(TextBoxOpenMaxDd.Text);
 
-           Enum.TryParse(ComboBoxReaction.Text,false,out _riskManager.ReactionType);
+           RiskManagerReactionType parsedReactionType;
+           if (TryReadEnumName(ComboBoxReaction.Text, out parsedReactionType) == false)
+           {
+               MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
+               return;
+           }
+           _riskManager.ReactionType = parsedReactionType;
            _riskManager.Save();
             Close();
         }

@@ -1221,20 +1221,39 @@ namespace OsEngine.OsTrader.Panels.Tab
             return row;
         }
 
+        // A failed parse must never apply default(enum); the caller refuses the change.
+        private static bool TryReadEnumName<TEnum>(string rawValue, out TEnum value) where TEnum : struct, Enum
+        {
+            value = default;
+            if (string.IsNullOrWhiteSpace(rawValue))
+            {
+                return false;
+            }
+            return Enum.TryParse(rawValue, true, out value);
+        }
+
         private void ButtonAccept_Click(object sender, RoutedEventArgs e)
         {
             try
             {
                 TimeFrame timeFrame;
-                Enum.TryParse(ComboBoxTimeFrame.Text, out timeFrame);
 
                 string serverName = ComboBoxTypeServer.Text;
 
                 ServerType server;
-                Enum.TryParse(serverName.Split('_')[0], true, out server);
-
                 CommissionType typeCommission;
-                Enum.TryParse(ComboBoxCommissionType.Text, true, out typeCommission);
+
+                bool timeFrameOk = TryReadEnumName(ComboBoxTimeFrame.Text, out timeFrame);
+                bool serverOk = TryReadEnumName(serverName.Split('_')[0], out server);
+                bool commissionOk = TryReadEnumName(ComboBoxCommissionType.Text, out typeCommission);
+
+                if (timeFrameOk == false
+                    || serverOk == false
+                    || commissionOk == false)
+                {
+                    MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
+                    return;
+                }
 
                 decimal commissionValue = 0;
 

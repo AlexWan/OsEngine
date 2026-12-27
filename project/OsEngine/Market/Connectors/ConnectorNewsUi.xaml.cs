@@ -168,10 +168,16 @@ namespace OsEngine.Market.Connectors
 
                 _selectedServerName = ComboBoxTypeServer.SelectedItem.ToString();
 
-                Enum.TryParse(_selectedServerName.Split('_')[0], 
-                    true, out _selectedServerType);
+                ServerType parsedServerType;
 
-               
+                if (TryReadEnumName(_selectedServerName.Split('_')[0], out parsedServerType) == false)
+                {
+                    MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
+                    return;
+                }
+
+                _selectedServerType = parsedServerType;
+
             }
             catch (Exception error)
             {
@@ -193,6 +199,17 @@ namespace OsEngine.Market.Connectors
         }
 
         public event Action<string, LogMessageType> LogMessageEvent;
+
+        // A failed parse must never apply default(enum); the caller refuses the change.
+        private static bool TryReadEnumName<TEnum>(string rawValue, out TEnum value) where TEnum : struct, Enum
+        {
+            value = default;
+            if (string.IsNullOrWhiteSpace(rawValue))
+            {
+                return false;
+            }
+            return Enum.TryParse(rawValue, true, out value);
+        }
 
         #endregion
     }
