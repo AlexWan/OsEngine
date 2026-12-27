@@ -753,6 +753,8 @@ namespace OsEngine.OsTrader.Panels.Tab
                         _eventsIsOn = Convert.ToBoolean(reader.ReadLine());
 
                         string seriesName = reader.ReadLine();
+                        // The save line is read before the null check. Left unread it reaches SetFromStr as a security line and aborts the securities loop.
+                        string seriesSave = reader.ReadLine();
                         ACandlesSeriesRealization next = CandleFactory.CreateCandleSeriesRealization(seriesName);
                         if (next == null)
                         {
@@ -763,7 +765,7 @@ namespace OsEngine.OsTrader.Panels.Tab
                         {
                             CandleSeriesRealization = next;
                             CandleSeriesRealization.Init(_startProgram);
-                            CandleSeriesRealization.SetSaveString(reader.ReadLine());
+                            CandleSeriesRealization.SetSaveString(seriesSave);
                         }
                     }
                     catch (Exception error)
