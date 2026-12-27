@@ -425,9 +425,15 @@ namespace OsEngine.Market.Connectors
         {
             try
             {
+                if (ComboBoxCandleMarketDataType.SelectedValue == null)
+                {
+                    return;
+                }
+
                 CandleMarketDataType currentDataType;
 
-                if (Enum.TryParse(ComboBoxCandleMarketDataType.SelectedValue.ToString(), out currentDataType))
+                // A failed parse must never apply default(enum); the control state is kept.
+                if (TryReadEnumName(ComboBoxCandleMarketDataType.SelectedValue.ToString(), out currentDataType))
                 {
                     if (currentDataType == CandleMarketDataType.MarketDepth)
                     {
@@ -442,11 +448,36 @@ namespace OsEngine.Market.Connectors
                         ButtonMarketDepthBuildMaxSpread.Visibility = Visibility.Collapsed;
                     }
                 }
+                else
+                {
+                    SendNewLogMessage("MassSourcesCreateUi. Candle data type value is not readable. Value is kept.", LogMessageType.System);
+                }
             }
             catch (Exception error)
             {
                 SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
+        }
+
+        private static bool TryReadEnumName<T>(string raw, out T value) where T : struct
+        {
+            value = default(T);
+
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return false;
+            }
+
+            object parsed;
+
+            if (Enum.TryParse(typeof(T), raw.Trim(), true, out parsed) == false
+                || parsed == null)
+            {
+                return false;
+            }
+
+            value = (T)parsed;
+            return true;
         }
 
         private void ButtonMarketDepthBuildMaxSpread_Click(object sender, RoutedEventArgs e)
@@ -2010,6 +2041,11 @@ namespace OsEngine.Market.Connectors
         {
             try
             {
+                if (ComboBoxCandleCreateMethodType.SelectedValue == null)
+                {
+                    return;
+                }
+
                 string seriesType = ComboBoxCandleCreateMethodType.SelectedValue.ToString();
 
                 for (int i = 0; i < _series.Count; i++)
