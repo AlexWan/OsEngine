@@ -216,6 +216,7 @@ namespace OsEngine.Market.Connectors
 
                 if (CandleSeriesRealization != null)
                 {
+                    CandleSeriesRealization.Delete();
                     CandleSeriesRealization = null;
                 }
                 _candleCreateMethodType = newType;
