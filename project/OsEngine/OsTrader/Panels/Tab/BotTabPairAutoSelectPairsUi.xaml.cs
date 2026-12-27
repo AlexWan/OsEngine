@@ -1237,11 +1237,6 @@ namespace OsEngine.OsTrader.Panels.Tab
             try
             {
                 TimeFrame timeFrame;
-                if (Enum.TryParse(ComboBoxTimeFrame.Text, out timeFrame) == false)
-                {
-                    MessageBox.Show("Creation pairs is Stop. TimeFrame is empty or invalid");
-                    return;
-                }
 
                 string serverName = ComboBoxTypeServer.Text;
 
@@ -1252,8 +1247,14 @@ namespace OsEngine.OsTrader.Panels.Tab
                 bool serverOk = TryReadEnumName(serverName.Split('_')[0], out server);
                 bool commissionOk = TryReadEnumName(ComboBoxCommissionType.Text, out typeCommission);
 
-                if (timeFrameOk == false
-                    || serverOk == false
+                // The timeframe drives the candle creation method, so it gets its own refusal message.
+                if (timeFrameOk == false)
+                {
+                    MessageBox.Show("Creation pairs is Stop. TimeFrame is empty or invalid");
+                    return;
+                }
+
+                if (serverOk == false
                     || commissionOk == false)
                 {
                     MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
