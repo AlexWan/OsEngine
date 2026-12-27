@@ -1119,6 +1119,13 @@ namespace OsEngine.Entity
         {
             try
             {
+                if (ValidateEnumCells() == false)
+                {
+                    CustomMessageBoxUi enumBox = new CustomMessageBoxUi(OsLocalization.ConvertToLocString("Eng:Value cannot be read from the list. Change is not applied._Ru:Значение не читается из списка. Изменения не применены._"));
+                    enumBox.ShowDialog();
+                    return;
+                }
+
                 PositionChanged = true;
 
                 if (ActionSaveIsAccepted() == false)
@@ -1169,6 +1176,68 @@ namespace OsEngine.Entity
             }
         }
 
+        // Enum cells are validated before any mutation; default(enum) must never reach the journal.
+        private bool ValidateEnumCells()
+        {
+            Side parsedDirection;
+
+            if (TryReadEnumName(_mainPosGrid.Rows[0].Cells[5].Value?.ToString(), out parsedDirection) == false)
+            {
+                return false;
+            }
+
+            DataGridViewRowCollection[] orderGrids = new DataGridViewRowCollection[] { _openOrdersGrid.Rows, _closeOrdersGrid.Rows };
+
+            for (int g = 0; g < orderGrids.Length; g++)
+            {
+                for (int i = 0; i < orderGrids[g].Count; i++)
+                {
+                    Side parsedSide;
+                    OrderPriceType parsedTypeOrder;
+
+                    if (TryReadEnumName(orderGrids[g][i].Cells[5].Value?.ToString(), out parsedSide) == false
+                        || TryReadEnumName(orderGrids[g][i].Cells[10].Value?.ToString(), out parsedTypeOrder) == false)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            for (int i = 0; i < _tradesGrid.Rows.Count; i++)
+            {
+                Side parsedTradeSide;
+
+                if (TryReadEnumName(_tradesGrid.Rows[i].Cells[6].Value?.ToString(), out parsedTradeSide) == false)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // A failed parse must never apply default(enum); the caller decides how to signal it.
+        private static bool TryReadEnumName<T>(string raw, out T value) where T : struct
+        {
+            value = default(T);
+
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return false;
+            }
+
+            object parsed;
+
+            if (Enum.TryParse(typeof(T), raw.Trim(), true, out parsed) == false
+                || parsed == null)
+            {
+                return false;
+            }
+
+            value = (T)parsed;
+            return true;
+        }
+
         public bool PositionChanged;
 
         private void SaveOrders(List<Order> orders, DataGridViewRowCollection rows)
@@ -1185,7 +1254,12 @@ namespace OsEngine.Entity
 
                 order.PortfolioNumber = row.Cells[4].Value.ToString();
 
-                Enum.TryParse(row.Cells[5].Value.ToString(), out order.Side);
+                Side parsedSide;
+
+                if (TryReadEnumName(row.Cells[5].Value?.ToString(), out parsedSide))
+                {
+                    order.Side = parsedSide;
+                }
 
                 OrderStateType state;
 
@@ -1197,7 +1271,12 @@ namespace OsEngine.Entity
                 order.Price = row.Cells[7].Value.ToString().ToDecimal();
                 order.Volume = row.Cells[9].Value.ToString().ToDecimal();
 
-                Enum.TryParse(row.Cells[10].Value.ToString(), out order.TypeOrder);
+                OrderPriceType parsedTypeOrder;
+
+                if (TryReadEnumName(row.Cells[10].Value?.ToString(), out parsedTypeOrder))
+                {
+                    order.TypeOrder = parsedTypeOrder;
+                }
             }
         }
 
@@ -1212,7 +1291,12 @@ namespace OsEngine.Entity
                 position.SecurityName = nRow.Cells[4].Value.ToString();
             }
 
-            Enum.TryParse(nRow.Cells[5].Value.ToString(), out position.Direction);
+            Side parsedDirection;
+
+            if (TryReadEnumName(nRow.Cells[5].Value?.ToString(), out parsedDirection))
+            {
+                position.Direction = parsedDirection;
+            }
 
             PositionStateType newState;
 
@@ -1289,7 +1373,13 @@ namespace OsEngine.Entity
                 {
                     trade.Price = rows[i].Cells[4].Value.ToString().ToDecimal();
                     trade.Volume = rows[i].Cells[5].Value.ToString().ToDecimal();
-                    Enum.TryParse(rows[i].Cells[6].Value.ToString(), out trade.Side);
+
+                    Side parsedTradeSide;
+
+                    if (TryReadEnumName(rows[i].Cells[6].Value?.ToString(), out parsedTradeSide))
+                    {
+                        trade.Side = parsedTradeSide;
+                    }
                 }
             }
         }

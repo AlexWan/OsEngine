@@ -419,12 +419,23 @@ namespace OsEngine.Charts.CandleChart.Indicators
             }
         }
 
+        // Numeric setting strings pass Enum.TryParse as undefined types. Simple keeps Values populated.
+        private void NormalizeTypeCalculationAverage()
+        {
+            if (!Enum.IsDefined(typeof(MovingAverageTypeCalculation), TypeCalculationAverage))
+            {
+                TypeCalculationAverage = MovingAverageTypeCalculation.Simple;
+            }
+        }
+
         /// <summary>
         /// overload last candle
         /// прогрузить только последнюю свечку
         /// </summary>
         private void ProcessOne(List<Candle> candles)
         {
+            NormalizeTypeCalculationAverage();
+
             if (candles == null)
             {
                 return;
@@ -474,6 +485,8 @@ namespace OsEngine.Charts.CandleChart.Indicators
         /// </summary>
         private void ProcessAll(List<Candle> candles)
         {
+            NormalizeTypeCalculationAverage();
+
             if (candles == null)
             {
                 return;
@@ -523,6 +536,8 @@ namespace OsEngine.Charts.CandleChart.Indicators
         /// </summary>
         private void ProcessLast(List<Candle> candles)
         {
+            NormalizeTypeCalculationAverage();
+
             if (candles == null)
             {
                 return;
@@ -892,6 +907,8 @@ namespace OsEngine.Charts.CandleChart.Indicators
         /// </summary>
         private void ProcessOne(List<decimal> values)
         {
+            NormalizeTypeCalculationAverage();
+
             if (values == null)
             {
                 return;
@@ -932,6 +949,10 @@ namespace OsEngine.Charts.CandleChart.Indicators
             {
                 Values.Add(GetValueHull(values, values.Count - 1));
             }
+            if (TypeCalculationAverage == MovingAverageTypeCalculation.Smoofed)
+            {
+                Values.Add(GetValueSmma(values, values.Count - 1));
+            }
         }
 
         /// <summary>
@@ -940,6 +961,8 @@ namespace OsEngine.Charts.CandleChart.Indicators
         /// </summary>
         private void ProcessAll(List<decimal> values)
         {
+            NormalizeTypeCalculationAverage();
+
             if (values == null)
             {
                 return;
@@ -974,6 +997,10 @@ namespace OsEngine.Charts.CandleChart.Indicators
                 {
                     Values.Add(GetValueHull(values, i));
                 }
+                if (TypeCalculationAverage == MovingAverageTypeCalculation.Smoofed)
+                {
+                    Values.Add(GetValueSmma(values, i));
+                }
             }
         }
 
@@ -983,6 +1010,8 @@ namespace OsEngine.Charts.CandleChart.Indicators
         /// </summary>
         private void ProcessLast(List<decimal> values)
         {
+            NormalizeTypeCalculationAverage();
+
             if (values == null)
             {
                 return;
@@ -1010,6 +1039,10 @@ namespace OsEngine.Charts.CandleChart.Indicators
             if (TypeCalculationAverage == MovingAverageTypeCalculation.Hull)
             {
                 Values.Add(GetValueHull(values, values.Count - 1));
+            }
+            if (TypeCalculationAverage == MovingAverageTypeCalculation.Smoofed)
+            {
+                Values[Values.Count - 1] = GetValueSmma(values, values.Count - 1);
             }
         }
 
@@ -1393,6 +1426,39 @@ namespace OsEngine.Charts.CandleChart.Indicators
                 decimal emaLast = Values[index - 1];
 
                 decimal p = GetPoint(candles, index);
+
+                result = (emaLast * (Length - 1) + p) / Length;
+
+            }
+
+            return Math.Round(result, 10);
+        }
+
+        private decimal GetValueSmma(List<decimal> values, int index)
+        {
+            decimal result = 0;
+
+            if (index == Length)
+            {
+                // it's the first value. Calculate as simple ma
+                decimal lastMoving = 0;
+
+                for (int i = index - Length + 1; i < index + 1; i++)
+                {
+                    lastMoving += values[i];
+                }
+
+                lastMoving = lastMoving / Length;
+
+                result = lastMoving;
+            }
+            else if (index > Length)
+            {
+                // (smma[1] * (length - 1) + src) / length
+
+                decimal emaLast = Values[index - 1];
+
+                decimal p = values[index];
 
                 result = (emaLast * (Length - 1) + p) / Length;
 

@@ -72,7 +72,12 @@ namespace OsEngine.Robots.FundingSet
         private StrategyParameterInt _minHistoryCount;
         private StrategyParameterDecimal _minAverageAbsFunding;
         private StrategyParameterInt _maxSettledAgeDays;
-
+        private StrategyParameterInt _historyDownloadDays;
+        private StrategyParameterButton _downloadFundingHistory;
+        private StrategyParameterString _autoUpdate;
+        private StrategyParameterInt _autoUpdateInterval;
+        private bool _autoUpdateInitialized;
+        private DateTime _lastAutoUpdateSyncUtc = DateTime.MinValue;
         private readonly FundingSecurityResolver _resolver = new FundingSecurityResolver();
 
         public string FundingExchangeMode
@@ -105,28 +110,264 @@ namespace OsEngine.Robots.FundingSet
             _minHistoryCount = CreateParameter("Min history count", 10, 1, 500, 1, "Funding");
             _minAverageAbsFunding = CreateParameter("Min average abs funding", 0, 0, 1, 0.001m, "Funding");
             _maxSettledAgeDays = CreateParameter("Max settled age days", 30, 1, 500, 1, "Funding");
+            _historyDownloadDays = CreateParameter("History download days", 90, 1, 3650, 1, "Funding");
+            _downloadFundingHistory = CreateParameterButton("Download funding history", "Funding");
+            _downloadFundingHistory.UserClickOnButtonEvent += _downloadFundingHistory_UserClickOnButtonEvent;
+
+            _autoUpdate = CreateParameter("Auto update", "Off", new[] { "Off", "On" }, "Funding");
+            _autoUpdateInterval = CreateParameter("Auto update interval min", 60, 1, 1440, 1, "Funding");
 
             // Create indicator Sma
             _screenerTab.CreateCandleIndicator(1, "Sma", new List<string>() { _smaLength.ValueInt.ToString(), "Close" }, "Prime");
 
             ParametrsChangeByUser += FundingHistoryScreener_ParametrsChangeByUser;
+            DeleteEvent += FundingHistoryScreener_DeleteEvent;
 
             string eng = "Screener on SMA with a funding-rate filter. Trades Long and Short. Entry when the candle closes on the SMA trend side and the average settled funding rate (%) of the last N events favours that direction (negative for long, positive for short). Exit on the opposite SMA cross. Works on MOEX, Bybit and Binance.";
             string ru = "Скринер на SMA с фильтром по ставке фандинга. Торгует Long и Short. Вход, когда свеча закрывается по тренду SMA и средняя ставка фандинга (%) последних N событий благоприятствует этому направлению (отрицательная для лонга, положительная для шорта). Выход по обратному пересечению SMA. Работает на MOEX, Bybit и Binance.";
             Description = OsLocalization.ConvertToLocString($"Eng:{eng}_Ru:{ru}_");
         }
 
+        #region Funding data
+
         private void FundingHistoryScreener_ParametrsChangeByUser()
         {
             _screenerTab._indicators[0].Parameters = new List<string>() { _smaLength.ValueInt.ToString(), "Close" };
 
             _screenerTab.UpdateIndicatorsParameters();
+            _autoUpdateInitialized = true;
+            _lastAutoUpdateSyncUtc = DateTime.UtcNow;
+            ApplyAutoUpdate();
         }
+
+        private void EnsureAutoUpdate()
+        {
+            if (_autoUpdateInitialized
+                && (_fundingExchange.ValueString != "Auto"
+                    || _autoUpdate.ValueString == "Off"
+                    || _lastAutoUpdateSyncUtc.AddMinutes(1) > DateTime.UtcNow))
+            {
+                return;
+            }
+
+            _autoUpdateInitialized = true;
+            _lastAutoUpdateSyncUtc = DateTime.UtcNow;
+            ApplyAutoUpdate();
+        }
+
+        private void ApplyAutoUpdate()
+        {
+            if (StartProgram == StartProgram.IsOsOptimizer)
+            {
+                return;
+            }
+
+            try
+            {
+                bool enabled = _autoUpdate.ValueString == "On";
+                List<FundingExchange> exchanges = enabled
+                    ? GetAutoUpdateExchanges()
+                    : new List<FundingExchange>();
+                FundingAutoUpdateMaster.SetRobotConfigs(NameStrategyUniq, exchanges,
+                    enabled, _autoUpdateInterval.ValueInt);
+            }
+            catch (Exception error)
+            {
+                SendNewLogMessage("Funding robot auto-update config error: " + error, LogMessageType.Error);
+            }
+        }
+
+        private List<FundingExchange> GetAutoUpdateExchanges()
+        {
+            List<FundingExchange> exchanges = new List<FundingExchange>();
+            FundingExchange configured = ParseExchange(_fundingExchange.ValueString);
+
+            if (configured != FundingExchange.None)
+            {
+                exchanges.Add(configured);
+                return exchanges;
+            }
+
+            if (_screenerTab.Tabs == null)
+            {
+                return exchanges;
+            }
+
+            for (int i = 0; i < _screenerTab.Tabs.Count; i++)
+            {
+                BotTabSimple tab = _screenerTab.Tabs[i];
+
+                if (tab == null || tab.Security == null)
+                {
+                    continue;
+                }
+
+                string securityName = FundingSecurityResolver.NormalizeSecurityName(tab.Security.Name);
+                FundingExchange exchange = ResolveExchange(tab, securityName);
+
+                if (exchange != FundingExchange.None && exchanges.Contains(exchange) == false)
+                {
+                    exchanges.Add(exchange);
+                }
+            }
+
+            return exchanges;
+        }
+
+        private void RemoveAutoUpdate()
+        {
+            try
+            {
+                FundingAutoUpdateMaster.RemoveRobotConfig(NameStrategyUniq);
+            }
+            catch (Exception error)
+            {
+                SendNewLogMessage("Funding robot auto-update cleanup error: " + error, LogMessageType.Error);
+            }
+        }
+
+        private static FundingExchange ParseExchange(string exchangeName)
+        {
+            if (exchangeName == "MOEX")
+            {
+                return FundingExchange.Moex;
+            }
+
+            if (exchangeName == "Bybit")
+            {
+                return FundingExchange.Bybit;
+            }
+
+            if (exchangeName == "Binance")
+            {
+                return FundingExchange.Binance;
+            }
+
+            if (exchangeName == "Auto")
+            {
+                return FundingExchange.None;
+            }
+
+            throw new ArgumentException("Unknown funding exchange: " + exchangeName);
+        }
+
+        private void _downloadFundingHistory_UserClickOnButtonEvent()
+        {
+            try
+            {
+                bool started = StartHistoryDownload();
+
+                if (started)
+                {
+                    SendNewLogMessage("Funding history download started", LogMessageType.System);
+                }
+                else if (FundingUpdateMaster.IsRunning)
+                {
+                    SendNewLogMessage("Funding history download is already active", LogMessageType.System);
+                }
+                else if (_screenerTab.Tabs == null || _screenerTab.Tabs.Count == 0)
+                {
+                    SendNewLogMessage("Funding history download was not started: no securities are selected", LogMessageType.Error);
+                }
+                else
+                {
+                    SendNewLogMessage("Funding history download was not started: no supported securities were resolved. Check Funding exchange and the selected security classes.", LogMessageType.Error);
+                }
+            }
+            catch (Exception error)
+            {
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private bool StartHistoryDownload()
+        {
+            if (StartProgram == StartProgram.IsOsOptimizer)
+            {
+                return false;
+            }
+
+            try
+            {
+                if (_screenerTab.Tabs == null || _screenerTab.Tabs.Count == 0 || _historyDownloadDays.ValueInt < 1)
+                {
+                    return false;
+                }
+
+                DateTime to = DateTime.UtcNow;
+                DateTime from = to.AddDays(-_historyDownloadDays.ValueInt);
+                List<FundingUpdateRequest> requests = new List<FundingUpdateRequest>();
+                HashSet<string> processed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                for (int i = 0; i < _screenerTab.Tabs.Count; i++)
+                {
+                    BotTabSimple tab = _screenerTab.Tabs[i];
+
+                    if (tab == null || tab.Security == null)
+                    {
+                        continue;
+                    }
+
+                    string securityName = FundingSecurityResolver.NormalizeSecurityName(tab.Security.Name);
+                    FundingExchange exchange = ResolveExchange(tab, securityName);
+
+                    if (exchange == FundingExchange.None || string.IsNullOrEmpty(securityName))
+                    {
+                        continue;
+                    }
+
+                    string key = exchange + "|" + securityName;
+
+                    if (processed.Add(key) == false)
+                    {
+                        continue;
+                    }
+
+                    requests.Add(new FundingUpdateRequest
+                    {
+                        Exchange = exchange,
+                        SecurityName = securityName,
+                        SecurityClass = tab.Security.NameClass,
+                        Mode = FundingUpdateMode.Range,
+                        From = from,
+                        To = to,
+                        IncludeCurrent = StartProgram == StartProgram.IsOsTrader
+                    });
+                }
+
+                if (requests.Count == 0)
+                {
+                    return false;
+                }
+
+                return FundingUpdateMaster.Start(requests);
+            }
+            catch (Exception error)
+            {
+                SendNewLogMessage("Funding robot history download error: " + error, LogMessageType.Error);
+                return false;
+            }
+        }
+
+        #endregion
+
+        #region Cleanup
+
+        private void FundingHistoryScreener_DeleteEvent()
+        {
+            RemoveAutoUpdate();
+        }
+
+        #endregion
+
+        #region Trading logic
 
         private void _screenerTab_CandleFinishedEvent(List<Candle> candles, BotTabSimple tab)
         {
             try
             {
+                EnsureAutoUpdate();
+
                 if (_regime.ValueString == "Off")
                 {
                     return;
@@ -217,10 +458,7 @@ namespace OsEngine.Robots.FundingSet
                 return result;
             }
 
-            EnsureSetLoaded(tab);
-
-            FundingExchange exchange = _resolver.ResolveExchange(
-                tab.Security == null ? null : tab.Security.NameClass, name, _fundingExchange.ValueString);
+            FundingExchange exchange = ResolveExchange(tab, name);
 
             if (exchange == FundingExchange.None)
             {
@@ -269,6 +507,10 @@ namespace OsEngine.Robots.FundingSet
             return result;
         }
 
+        #endregion
+
+        #region Helpers
+
         private static string FundingExchangeName(FundingExchange exchange)
         {
             if (exchange == FundingExchange.Moex)
@@ -299,6 +541,14 @@ namespace OsEngine.Robots.FundingSet
             }
 
             return DateTimeOffset.MinValue;
+        }
+
+        private FundingExchange ResolveExchange(BotTabSimple tab, string securityName)
+        {
+            EnsureSetLoaded(tab);
+            ServerType serverType = tab.Connector == null ? ServerType.None : tab.Connector.ServerType;
+            return _resolver.ResolveExchange(tab.Security == null ? null : tab.Security.NameClass,
+                securityName, _fundingExchange.ValueString, serverType);
         }
 
         private void EnsureSetLoaded(BotTabSimple tab)
@@ -448,5 +698,7 @@ namespace OsEngine.Robots.FundingSet
 
             public bool ShortAllowed;
         }
+
+        #endregion
     }
 }

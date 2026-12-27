@@ -39,6 +39,9 @@ namespace OsEngine.Market.FundingLayer
 
         private static readonly FundingUpdateResult[] _lastResult = new FundingUpdateResult[3];
 
+        private static readonly Dictionary<string, RobotAutoUpdateRequest> _robotRequests =
+            new Dictionary<string, RobotAutoUpdateRequest>(StringComparer.OrdinalIgnoreCase);
+
         private static string _configuredRoot;
 
         #region Public properties
@@ -70,6 +73,36 @@ namespace OsEngine.Market.FundingLayer
             lock (_locker)
             {
                 return _intervalMinutes[index];
+            }
+        }
+
+        public static bool IsActive(FundingExchange exchange)
+        {
+            int index = IndexOf(exchange);
+
+            if (index < 0)
+            {
+                return false;
+            }
+
+            lock (_locker)
+            {
+                return IsActiveUnlocked(index);
+            }
+        }
+
+        public static int GetActiveIntervalMinutes(FundingExchange exchange)
+        {
+            int index = IndexOf(exchange);
+
+            if (index < 0)
+            {
+                return 60;
+            }
+
+            lock (_locker)
+            {
+                return GetActiveIntervalUnlocked(index);
             }
         }
 
@@ -139,6 +172,7 @@ namespace OsEngine.Market.FundingLayer
                 }
 
                 _configuredRoot = fundingRoot;
+                _robotRequests.Clear();
             }
         }
 
@@ -209,6 +243,113 @@ namespace OsEngine.Market.FundingLayer
             }
         }
 
+        public static void SetRobotConfig(string robotId, FundingExchange exchange, bool enabled, int intervalMinutes)
+        {
+            SetRobotConfigs(robotId, new List<FundingExchange> { exchange }, enabled, intervalMinutes);
+        }
+
+        /// <summary>
+        /// Synchronizes all auto-update exchanges requested by one robot. Missing exchanges are removed only for this robot.
+        /// Синхронизирует все биржи автообновления одного робота. Отсутствующие биржи удаляются только у этого робота.
+        /// </summary>
+        public static void SetRobotConfigs(string robotId, List<FundingExchange> exchanges, bool enabled, int intervalMinutes)
+        {
+            if (string.IsNullOrWhiteSpace(robotId))
+            {
+                throw new ArgumentException("Robot id is empty");
+            }
+
+            if (intervalMinutes < 1)
+            {
+                throw new ArgumentException("Interval must be at least 1 minute");
+            }
+
+            HashSet<FundingExchange> requested = new HashSet<FundingExchange>();
+
+            if (exchanges != null)
+            {
+                for (int i = 0; i < exchanges.Count; i++)
+                {
+                    if (IndexOf(exchanges[i]) < 0)
+                    {
+                        throw new ArgumentException("Unknown exchange");
+                    }
+
+                    requested.Add(exchanges[i]);
+                }
+            }
+
+            lock (_locker)
+            {
+                List<string> keysToRemove = new List<string>();
+
+                foreach (KeyValuePair<string, RobotAutoUpdateRequest> pair in _robotRequests)
+                {
+                    if (pair.Value.RobotId == robotId
+                        && (enabled == false || requested.Contains(pair.Value.Exchange) == false))
+                    {
+                        keysToRemove.Add(pair.Key);
+                    }
+                }
+
+                for (int i = 0; i < keysToRemove.Count; i++)
+                {
+                    _robotRequests.Remove(keysToRemove[i]);
+                }
+
+                if (enabled)
+                {
+                    foreach (FundingExchange exchange in requested)
+                    {
+                        _robotRequests[RobotRequestKey(robotId, exchange)] = new RobotAutoUpdateRequest
+                        {
+                            RobotId = robotId,
+                            Exchange = exchange,
+                            IntervalMinutes = intervalMinutes
+                        };
+                    }
+                }
+            }
+
+            RefreshExchange(FundingExchange.Moex);
+            RefreshExchange(FundingExchange.Bybit);
+            RefreshExchange(FundingExchange.Binance);
+        }
+
+        public static void RemoveRobotConfig(string robotId)
+        {
+            if (string.IsNullOrWhiteSpace(robotId))
+            {
+                return;
+            }
+
+            HashSet<FundingExchange> previousExchanges = new HashSet<FundingExchange>();
+
+            lock (_locker)
+            {
+                List<string> keysToRemove = new List<string>();
+
+                foreach (KeyValuePair<string, RobotAutoUpdateRequest> pair in _robotRequests)
+                {
+                    if (pair.Value.RobotId == robotId)
+                    {
+                        keysToRemove.Add(pair.Key);
+                        previousExchanges.Add(pair.Value.Exchange);
+                    }
+                }
+
+                for (int i = 0; i < keysToRemove.Count; i++)
+                {
+                    _robotRequests.Remove(keysToRemove[i]);
+                }
+            }
+
+            foreach (FundingExchange exchange in previousExchanges)
+            {
+                StopThreadIfInactive(exchange);
+            }
+        }
+
         /// <summary>
         /// Starts the background loop of one exchange if enabled and not already running.
         /// Запускает фоновый цикл одной биржи, если автообновление включено и ещё не запущено.
@@ -224,7 +365,7 @@ namespace OsEngine.Market.FundingLayer
 
             lock (_locker)
             {
-                if (_enabled[index] == false)
+                if (IsActiveUnlocked(index) == false)
                 {
                     return;
                 }
@@ -254,18 +395,12 @@ namespace OsEngine.Market.FundingLayer
                 return;
             }
 
-            Thread thread;
-
             lock (_locker)
             {
                 _enabled[index] = false;
-                thread = _threads[index];
             }
 
-            if (thread != null && thread != Thread.CurrentThread)
-            {
-                thread.Join(2000);
-            }
+            StopThreadIfInactive(exchange);
         }
 
         /// <summary>
@@ -289,6 +424,7 @@ namespace OsEngine.Market.FundingLayer
                         SecurityName = names[i],
                         SecurityClass = "",
                         Mode = FundingUpdateMode.Incremental,
+                        IncludeCurrent = true,
                         From = null,
                         To = null
                     });
@@ -306,6 +442,7 @@ namespace OsEngine.Market.FundingLayer
                         SecurityName = names[i],
                         SecurityClass = "",
                         Mode = FundingUpdateMode.Incremental,
+                        IncludeCurrent = true,
                         From = null,
                         To = null
                     });
@@ -323,6 +460,7 @@ namespace OsEngine.Market.FundingLayer
                         SecurityName = names[i],
                         SecurityClass = "",
                         Mode = FundingUpdateMode.Incremental,
+                        IncludeCurrent = true,
                         From = null,
                         To = null
                     });
@@ -368,7 +506,7 @@ namespace OsEngine.Market.FundingLayer
                     return;
                 }
 
-                while (FundingUpdateMaster.IsRunning && IsEnabled(exchange))
+                while (FundingUpdateMaster.IsRunning && IsActive(exchange))
                 {
                     Thread.Sleep(1000);
                 }
@@ -390,6 +528,84 @@ namespace OsEngine.Market.FundingLayer
         #endregion
 
         #region Private methods
+
+        private static bool IsActiveUnlocked(int index)
+        {
+            if (_enabled[index])
+            {
+                return true;
+            }
+
+            foreach (KeyValuePair<string, RobotAutoUpdateRequest> pair in _robotRequests)
+            {
+                if (IndexOf(pair.Value.Exchange) == index)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static int GetActiveIntervalUnlocked(int index)
+        {
+            int interval = _enabled[index] ? _intervalMinutes[index] : int.MaxValue;
+
+            foreach (KeyValuePair<string, RobotAutoUpdateRequest> pair in _robotRequests)
+            {
+                if (IndexOf(pair.Value.Exchange) == index
+                    && pair.Value.IntervalMinutes < interval)
+                {
+                    interval = pair.Value.IntervalMinutes;
+                }
+            }
+
+            if (interval == int.MaxValue)
+            {
+                return _intervalMinutes[index];
+            }
+
+            return interval;
+        }
+
+        private static void RefreshExchange(FundingExchange exchange)
+        {
+            if (IsActive(exchange))
+            {
+                Start(exchange);
+            }
+            else
+            {
+                StopThreadIfInactive(exchange);
+            }
+        }
+
+        private static string RobotRequestKey(string robotId, FundingExchange exchange)
+        {
+            return robotId.Length + ":" + robotId + ":" + exchange;
+        }
+
+        private static void StopThreadIfInactive(FundingExchange exchange)
+        {
+            int index = IndexOf(exchange);
+
+            if (index < 0 || IsActive(exchange))
+            {
+                return;
+            }
+
+            Thread thread;
+
+            lock (_locker)
+            {
+                thread = _threads[index];
+            }
+
+            if (thread != null && thread != Thread.CurrentThread)
+            {
+                thread.Join(2000);
+            }
+        }
 
         private static int IndexOf(FundingExchange exchange)
         {
@@ -432,11 +648,11 @@ namespace OsEngine.Market.FundingLayer
 
             try
             {
-                while (IsEnabled(exchange))
+                while (IsActive(exchange))
                 {
                     WaitInterval(exchange);
 
-                    if (IsEnabled(exchange) == false)
+                    if (IsActive(exchange) == false)
                     {
                         break;
                     }
@@ -462,10 +678,10 @@ namespace OsEngine.Market.FundingLayer
 
         private static void WaitInterval(FundingExchange exchange)
         {
-            int intervalMs = GetIntervalMinutes(exchange) * 60 * 1000;
+            int intervalMs = GetActiveIntervalMinutes(exchange) * 60 * 1000;
             int waited = 0;
 
-            while (waited < intervalMs && IsEnabled(exchange))
+            while (waited < intervalMs && IsActive(exchange))
             {
                 Thread.Sleep(1000);
                 waited += 1000;
@@ -564,6 +780,15 @@ namespace OsEngine.Market.FundingLayer
         }
 
         #endregion
+
+        private class RobotAutoUpdateRequest
+        {
+            public string RobotId;
+
+            public FundingExchange Exchange;
+
+            public int IntervalMinutes;
+        }
 
         private class AutoUpdateExchangeConfig
         {

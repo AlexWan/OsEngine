@@ -8,8 +8,12 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
+using OsEngine.Entity;
 using OsEngine.Logging;
 using OsEngine.Market;
+using OsEngine.Market.FundingLayer.Binance;
+using OsEngine.Market.FundingLayer.Bybit;
+using OsEngine.Market.FundingLayer.Moex;
 using OsEngine.MCP.Json;
 using OsEngine.MCP.Modules;
 
@@ -524,32 +528,39 @@ namespace OsEngine.Wiki
 
             try
             {
-                int limit = Math.Max(count, minCount);
+                string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Wiki", "Funding");
 
-                if (limit < 1)
+                if (string.Equals(exchange, "MOEX", StringComparison.OrdinalIgnoreCase))
                 {
-                    limit = 1;
+                    MoexFundingFile file = new MoexFundingStore(root).Load(securityName);
+                    return CalculateFundingAverage(file?.Events, e => e.EventTimeUtc, e => e.FundingRate,
+                        null, securityName, exchange, count, minCount, asOfUtc);
                 }
 
-                while (true)
+                if (string.Equals(exchange, "Bybit", StringComparison.OrdinalIgnoreCase))
                 {
-                    WikiFundingHistory history = GetFundingHistory(securityName, exchange, null, asOfUtc, limit);
-                    WikiFundingAverage result = CalculateFundingAverage(history, securityName, exchange, count, minCount);
-
-                    if (result.has_value)
-                    {
-                        return result;
-                    }
-
-                    int rawCount = history == null || history.events == null ? 0 : history.events.Count;
-
-                    if (rawCount < limit || limit >= FundingAverageMaxLimit)
-                    {
-                        return result;
-                    }
-
-                    limit = Math.Min(FundingAverageMaxLimit, limit * 2);
+                    BybitFundingFile file = new BybitFundingStore(root).Load(securityName);
+                    return CalculateFundingAverage(file?.Events, e => e.EventTimeUtc, e => e.FundingRate,
+                        null, securityName, exchange, count, minCount, asOfUtc);
                 }
+
+                if (string.Equals(exchange, "Binance", StringComparison.OrdinalIgnoreCase))
+                {
+                    BinanceFundingFile file = new BinanceFundingStore(root).Load(securityName);
+                    return CalculateFundingAverage(file?.Events, e => e.EventTimeUtc, e => e.FundingRate,
+                        e => e.RateType == "Special", securityName, exchange, count, minCount, asOfUtc);
+                }
+
+                return new WikiFundingAverage
+                {
+                    exchange = exchange ?? string.Empty,
+                    security_name = securityName ?? string.Empty,
+                    average_rate = 0,
+                    average_rate_percent = 0,
+                    count = 0,
+                    has_value = false,
+                    last_event_time_utc = string.Empty
+                };
             }
             catch (Exception error)
             {
@@ -567,8 +578,181 @@ namespace OsEngine.Wiki
             }
         }
 
-        private static WikiFundingAverage CalculateFundingAverage(WikiFundingHistory history,
-            string securityName, string exchange, int count, int minCount)
+        public static WikiFundingTimes GetFundingTimes(string securityName, string exchange, DateTime asOfUtc, StartProgram startProgram)
+        {
+            securityName = NormalizeTicker(securityName);
+
+            try
+            {
+                string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Wiki", "Funding");
+
+                if (string.Equals(exchange, "MOEX", StringComparison.OrdinalIgnoreCase))
+                {
+                    MoexFundingFile file = new MoexFundingStore(root).Load(securityName);
+
+                    if (startProgram == StartProgram.IsOsTrader)
+                    {
+                        return ToLiveTimes(file?.PreviousFundingTimeUtc, file?.NextFundingTimeUtc, file?.FundingIntervalMinutes);
+                    }
+
+                    return CalculateHistoricalTimes(file?.Events, e => e.EventTimeUtc, asOfUtc);
+                }
+
+                if (string.Equals(exchange, "Bybit", StringComparison.OrdinalIgnoreCase))
+                {
+                    BybitFundingFile file = new BybitFundingStore(root).Load(securityName);
+
+                    if (startProgram == StartProgram.IsOsTrader)
+                    {
+                        return ToLiveTimes(file?.PreviousFundingTimeUtc, file?.NextFundingTimeUtc, file?.FundingIntervalMinutes);
+                    }
+
+                    return CalculateHistoricalTimes(file?.Events, e => e.EventTimeUtc, asOfUtc);
+                }
+
+                if (string.Equals(exchange, "Binance", StringComparison.OrdinalIgnoreCase))
+                {
+                    BinanceFundingFile file = new BinanceFundingStore(root).Load(securityName);
+
+                    if (startProgram == StartProgram.IsOsTrader)
+                    {
+                        return ToLiveTimes(file?.PreviousFundingTimeUtc, file?.NextFundingTimeUtc, file?.FundingIntervalMinutes);
+                    }
+
+                    return CalculateHistoricalTimes(file?.Events, e => e.EventTimeUtc, asOfUtc);
+                }
+
+                return new WikiFundingTimes();
+            }
+            catch (Exception error)
+            {
+                ServerMaster.SendNewLogMessage($"WikiMaster.GetFundingTimes({securityName}, {exchange}) error: {error}", LogMessageType.Error);
+                return new WikiFundingTimes();
+            }
+        }
+
+        public static decimal? GetCurrentFundingRatePercent(string securityName, string exchange, StartProgram startProgram)
+        {
+            if (startProgram != StartProgram.IsOsTrader)
+            {
+                return null;
+            }
+
+            securityName = NormalizeTicker(securityName);
+
+            try
+            {
+                string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Wiki", "Funding");
+
+                if (string.Equals(exchange, "MOEX", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new MoexFundingStore(root).Load(securityName)?.CurrentFundingRatePercent;
+                }
+
+                if (string.Equals(exchange, "Bybit", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new BybitFundingStore(root).Load(securityName)?.CurrentFundingRatePercent;
+                }
+
+                if (string.Equals(exchange, "Binance", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new BinanceFundingStore(root).Load(securityName)?.CurrentFundingRatePercent;
+                }
+
+                return null;
+            }
+            catch (Exception error)
+            {
+                ServerMaster.SendNewLogMessage($"WikiMaster.GetCurrentFundingRatePercent({securityName}, {exchange}) error: {error}", LogMessageType.Error);
+                return null;
+            }
+        }
+
+        private static WikiFundingTimes ToLiveTimes(DateTimeOffset? previous, DateTimeOffset? next, int? interval)
+        {
+            return new WikiFundingTimes
+            {
+                PreviousFundingTimeUtc = previous,
+                NextFundingTimeUtc = next,
+                FundingIntervalMinutes = interval
+            };
+        }
+
+        private static WikiFundingTimes CalculateHistoricalTimes<T>(List<T> events,
+            Func<T, DateTimeOffset> getEventTimeUtc, DateTime asOfUtc)
+        {
+            WikiFundingTimes result = new WikiFundingTimes();
+
+            if (events == null || events.Count == 0)
+            {
+                return result;
+            }
+
+            DateTimeOffset asOf = new DateTimeOffset(DateTime.SpecifyKind(asOfUtc, DateTimeKind.Utc));
+
+            // Events are stored sorted by EventTimeUtc (FundingUpdateService sorts before saving).
+            // Binary search replaces copying and sorting the whole list on every call.
+            int left = 0;
+            int right = events.Count;
+
+            while (left < right)
+            {
+                int mid = left + (right - left) / 2;
+
+                if (getEventTimeUtc(events[mid]) <= asOf)
+                {
+                    left = mid + 1;
+                }
+                else
+                {
+                    right = mid;
+                }
+            }
+
+            int firstAfterAsOf = left;
+            DateTimeOffset firstTime = getEventTimeUtc(events[0]);
+            DateTimeOffset lastTime = getEventTimeUtc(events[events.Count - 1]);
+
+            if (firstAfterAsOf > 0)
+            {
+                result.PreviousFundingTimeUtc = getEventTimeUtc(events[firstAfterAsOf - 1]);
+            }
+
+            if (firstAfterAsOf < events.Count)
+            {
+                result.NextFundingTimeUtc = getEventTimeUtc(events[firstAfterAsOf]);
+            }
+
+            if (result.PreviousFundingTimeUtc != null && result.NextFundingTimeUtc != null)
+            {
+                result.FundingIntervalMinutes = PositiveMinutes(result.NextFundingTimeUtc.Value - result.PreviousFundingTimeUtc.Value);
+            }
+            else if (events.Count >= 2 && result.NextFundingTimeUtc == null)
+            {
+                result.FundingIntervalMinutes = PositiveMinutes(lastTime - getEventTimeUtc(events[events.Count - 2]));
+            }
+            else if (events.Count >= 2)
+            {
+                result.FundingIntervalMinutes = PositiveMinutes(getEventTimeUtc(events[1]) - firstTime);
+            }
+
+            return result;
+        }
+
+        private static int? PositiveMinutes(TimeSpan value)
+        {
+            if (value.TotalMinutes <= 0 || value.TotalMinutes > int.MaxValue)
+            {
+                return null;
+            }
+
+            return (int)Math.Round(value.TotalMinutes);
+        }
+
+        private static WikiFundingAverage CalculateFundingAverage<T>(List<T> events,
+            Func<T, DateTimeOffset> getEventTimeUtc, Func<T, decimal?> getFundingRate,
+            Func<T, bool> isSpecial, string securityName, string exchange,
+            int count, int minCount, DateTime? asOfUtc) where T : class
         {
             WikiFundingAverage result = new WikiFundingAverage
             {
@@ -581,39 +765,80 @@ namespace OsEngine.Wiki
                 last_event_time_utc = string.Empty
             };
 
-            if (history == null || history.events == null || history.events.Count == 0)
+            if (events == null || events.Count == 0)
             {
                 return result;
             }
 
-            List<decimal> values = new List<decimal>();
+            DateTime? asOfValueUtc = asOfUtc.HasValue
+                ? new DateTimeOffset(asOfUtc.Value).UtcDateTime
+                : (DateTime?)null;
+            int lastIndex = events.Count - 1;
+
+            if (asOfValueUtc.HasValue)
+            {
+                int left = 0;
+                int right = events.Count;
+
+                while (left < right)
+                {
+                    int mid = left + (right - left) / 2;
+
+                    if (getEventTimeUtc(events[mid]).UtcDateTime <= asOfValueUtc.Value)
+                    {
+                        left = mid + 1;
+                    }
+                    else
+                    {
+                        right = mid;
+                    }
+                }
+
+                lastIndex = left - 1;
+
+                if (lastIndex < 0)
+                {
+                    return result;
+                }
+            }
+
+            int firstIndex = Math.Max(0, lastIndex + 1 - FundingAverageMaxLimit);
+            int capacity = Math.Max(0, Math.Min(count, lastIndex - firstIndex + 1));
+            List<decimal> values = new List<decimal>(capacity);
             int validCount = 0;
             string lastEventTimeUtc = string.Empty;
 
-            for (int i = history.events.Count - 1; i >= 0; i--)
+            for (int i = lastIndex; i >= firstIndex; i--)
             {
-                WikiFundingEvent fundingEvent = history.events[i];
+                T fundingEvent = events[i];
 
-                if (fundingEvent == null || fundingEvent.funding_rate == null)
+                if (fundingEvent == null)
                 {
                     continue;
                 }
 
-                if (fundingEvent.rate_type == "Special")
+                decimal? fundingRate = getFundingRate(fundingEvent);
+
+                if (fundingRate == null)
+                {
+                    continue;
+                }
+
+                if (isSpecial != null && isSpecial(fundingEvent))
                 {
                     continue;
                 }
 
                 if (validCount == 0)
                 {
-                    lastEventTimeUtc = fundingEvent.event_time_utc;
+                    lastEventTimeUtc = getEventTimeUtc(fundingEvent).ToString("O");
                 }
 
                 validCount++;
 
                 if (values.Count < count)
                 {
-                    values.Add(fundingEvent.funding_rate.Value);
+                    values.Add(fundingRate.Value);
                 }
 
                 if (values.Count >= count && validCount >= minCount)
@@ -827,6 +1052,15 @@ namespace OsEngine.Wiki
     #endregion
 
     #region Funding models
+
+    public class WikiFundingTimes
+    {
+        public DateTimeOffset? PreviousFundingTimeUtc { get; set; }
+
+        public DateTimeOffset? NextFundingTimeUtc { get; set; }
+
+        public int? FundingIntervalMinutes { get; set; }
+    }
 
     public class WikiFundingHistory
     {

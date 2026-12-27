@@ -165,6 +165,44 @@
 
 Факт (21.12.2026): targeted Bybit-прогон после усиления config/get_records-валидации — **4/4 V1**; начисления ранее подтверждены на всех трёх биржах. Из-за гео-блокировок полный набор запускался раздельно: без VPN MOEX+Bybit PASS (Binance FAIL: архив `BinanceData` недоступен), с VPN Binance+Bybit PASS (MOEX FAIL: ISS режется). Логика начисления проверена на всех трёх биржах.
 
+Факт (24.12.2026, после performance-правок): `Funding` с `OSENGINE_FUNDING_TEST_EXCHANGE=MOEX` при VPN off — **5/5** (304,7 с), с `Bybit` — **5/5** (306,9 с); protocol violations нет. Config-проверки и smoke-роботы входят в оба запуска. `FundingAccrual` ищет окно событий бинарным поиском в UTC и кэширует `TimeZoneInfo`; суммы и записи сверены тестом с settled-базой.
+
+### 4.12. FundingSpreadCapture (Tester)
+
+На временном сете `McpFundingSpreadBybit` проверяется одиночная spot-нога с `Futures mode=Off`, `Spot mode=OnlyLong`: вход в окне funding и выход через одну после-событийную свечу. Торговая логика вызывается только из `CandleFinishedEvent`; новый вход разрешён после совпадения `TimeStart` последних завершённых свечей futures/spot. Денежный funding отключён, чтобы synthetic позиции не влияли на счётчик сделок. Модуль запускается отдельно: `--module FundingSpreadCapture`.
+
+Особенность Tester/Optimizer (записано 24.12.2026): свечной поток отдаёт свечу в её `TimeStart` и сразу считает её завершённой, а market-заявка, созданная на этой свече, исполняется на следующей (`order.TimeCreate >= lastCandle.TimeStart`). Поэтому `Exit candles after funding = 1` при фандинге в 16:00 на `Min15` означает: свеча с `TimeStart == 16:00` не должна считаться завершённой в момент 16:00 (`TimeStart < serverTimeUtc`), иначе робот отправлял закрытие ровно в момент фандинга, позиция переходила в `Closing` до `CheckFunding(16:00)` и начисление пропускалось. После исправления решение на закрытие принимается в 16:15, а исполнение в журнале — на следующей свече 16:30; в реале решение и исполнение происходят в 16:15. Поэтому `FundingMoexSourcesTester` с `Exit candles after funding = 2` удерживал позицию через `CheckFunding`, а smoke `FundingSpreadCapture` был зелёным при выключенном денежном фандинге — дефект `Exit candles after funding = 1` с включённым начислением этими тестами не покрывался.
+
+Направления входа (записано 24.12.2026): если обе активные вкладки дают одинаковое направление, открывается только фьючерсная (фандинговая) нога, спот пропускается. Например, `Futures On + Spot OnlyLong` при отрицательном спреде (futures Buy, spot Buy) покупает только фьючерс; спот участвует, если его режим даёт противоположную сторону (`Spot On` или `Spot OnlyShort` для Sell). Противоположные направления открываются обе как хедж; одиночная нога при `Off` другой вкладки сохранена. Пропуск спота по этому правилу не считается ошибкой второй ноги в `Check second leg`.
+
+Производительность (24.12.2026): выход считает свечи с конца списка с ранним выходом при достижении `Exit candles after funding` и кэширует `TimeZoneInfo`; начисления `FundingAccrual` ищут окно событий бинарным поиском в UTC. Суммы и записи не менялись.
+
+Фактический targeted-результат (24.12.2026): **1/1**, `trades=89`.
+
+### 4.13. FundingSpreadCaptureOptimizer
+
+Тот же цикл одиночной spot-ноги в Оптимизаторе. Проверяется `positions_count > 0`. Модуль запускается отдельно: `--module FundingSpreadCaptureOptimizer`.
+
+Изоляция теста: модуль ожидает один отчёт Оптимизатора (`iteration_count=1`). Если в локальном `Engine/FundingSpreadCapture_StandartOptimizerParametersOnOff.txt` включена оптимизация параметра (например `Exit candles after funding`), тест получит несколько отчётов; перед targeted-прогоном OnOff временно сбрасывается и восстанавливается после.
+
+Фактический targeted-результат (24.12.2026): **1/1**, `positions_count=89` (87,8 с).
+
+### 4.14. FundingMoexSourcesTester
+
+Два независимых кейса проверяют свечи `Finam` (`SBERF202409` → settled `SBERF`) и `TDataHistory` (`CNYRUBF`) с funding `MOEX`. Используется локальная база реальных settled-событий, ранее скачанных через `MoexDataServer`; если нужной истории нет, выполняется Range-скачивание. Для каждого источника заново создаются сеты `McpFundingMoexFinam`/`McpFundingMoexTData`; `data_set_settings_get` должен подтвердить ожидаемые `source` и `source_name`. В `FundingSpreadCapture` используется `Funding exchange=Auto`, одиночная нога `OnlyLong`, обязателен `trades > 0`. Выход через две после-событийные свечи удерживает позицию до `CheckFunding`, который Tester вызывает после обработки ордеров. После прогона каждая запись `tester_funding_get_records` сверяется с MOEX settled-событием по времени, `swap_rate`, доступной цене, направлению, объёму и сумме; количество и сумма также сверяются с `cash_flows`. Модуль запускается отдельно: `--module FundingMoexSourcesTester`.
+
+Фактический targeted-результат (24.12.2026, VPN выключен): **2/2** (225,0 с). Finam: 20 записей, `filtered_sum=-2.83435`; TDataHistory: 20 записей, `filtered_sum=-0.12843`. Protocol violations нет.
+
+### 4.15. FundingMoexSourcesOptimizer
+
+Те же Finam/TDataHistory-сеты и Auto-сопоставление проверяются в Оптимизаторе. Для каждого источника выполняются прогоны funding OFF/ON. `positions_count` включает synthetic `*_funding` позиции: их добавленное количество должно равняться числу settled-событий, а разница `total_profit` ON/OFF должна точно совпасть с ожидаемой MOEX-суммой для одиночной long-ноги объёмом 1. Модуль запускается отдельно: `--module FundingMoexSourcesOptimizer`.
+
+Как и в 4.13, при включённом `FundingSpreadCapture_StandartOptimizerParametersOnOff.txt` тест получает лишние отчёты; OnOff временно сбрасывается и восстанавливается после прогона.
+
+Фактический targeted-результат (24.12.2026): **2/2** (201,3 с). Finam: `20+20 funding`, OFF `-1.66`, ON `-4.49435`, дельта `-2.83435`; TDataHistory: `20+20 funding`, OFF `-0.070`, ON `-0.19843`, дельта `-0.12843`. Protocol violations нет.
+
+Для модулей 14 и 15 переменная `OSENGINE_FUNDING_SOURCE=Finam|TDataHistory` ограничивает запуск одним источником. Недоступность сети или отсутствие свечей фиксируется как failed, а не как пропущенная успешная проверка.
+
 ### 4.11. Parity Тестера и Оптимизатора (FundingParity)
 
 Модуль 11 последовательно перезапускает OsEngine в `-testerlight` и `-optimizer` и для каждой биржи MOEX/Bybit/Binance выполняет четыре прогона на одном подготовленном сете: Tester OFF/ON и Optimizer OFF/ON. Условия одинаковые: ноябрь 2026, Min30, `SmaTrendSample`, `Sma length=20`, фиксированный объём `Contracts=1`, стартовый депозит 1 000 000, комиссия None, нулевые проскальзывания, Touch, остальные начисления выключены. Фиксированный объём отделяет parity фандинга от различий динамического sizing по стоимости портфеля.
@@ -189,13 +227,15 @@
 
 После fast-forward на `b20a33879` полный OsTester V2 дал `FundingParity 1/3`: Bybit PASS; MOEX упал только на восстановлении источника данных до явного `tester_stop`; Binance не подготовил архив свечей. После исправления cleanup targeted MOEX V2 — **1/1** с прежними OFF/ON и суммой. Bybit V2 — **1/1** в полном прогоне. Binance V2 повторно остаётся заблокирован на загрузке данных; нового parity-результата после обновления для него нет.
 
+Повторно targeted MOEX (24.12.2026, VPN выключен): **1/1** (123,5 с), Tester OFF `-0.039`, ON `-0.0338`, delta `0.0052`, Optimizer OFF `-0.039`, ON `-0.0338`, delta `0.0052`, expected `0.0052`, records=1.
+
 ## 5. Как запускать
 
 ```bash
 dotnet run -- [--module/-m NAME] [--set TesterSBER] [--port 6500] [--api-key KEY] [--timeout 60] [--no-wait] [--transport v1|v2]
 ```
 
-- `--module/-m` — фильтр модулей (имя или номер, через запятую). Без флага — все 11 модулей разом.
+- `--module/-m` — фильтр модулей (имя или номер, через запятую). Без флага — все 15 модулей разом.
 - Для модулей 10 и 11 переменная окружения `OSENGINE_FUNDING_TEST_EXCHANGE=MOEX|Bybit|Binance` ограничивает funding E2E/parity одной биржей. В модуле 10 config-проверки и robot smoke Bybit выполняются всегда. Без переменной запускаются все три биржи. MOEX проверять без VPN, Binance — с VPN, Bybit — в любом состоянии VPN.
 - Пример отдельного parity-запуска: `OsEngine.OsTester.TestStand.exe --module FundingParity --transport v1`. Модуль 11 сам переключает режимы Tester/Optimizer и завершается с остановкой дочернего OsEngine.
 - `--set` — имя сета данных (по умолчанию `TesterSBER`).
@@ -225,7 +265,7 @@ Total: X/Y passed in <time>
 none
 ```
 
-Фактический полный V2 после обновления (21.12.2026): **50/58**, protocol violations нет. По модулям: Data 5/5, Cleanup 1/1, Simple 7/7, Screener 7/7, Settings 5/5, TickAllCandleState 11/11, MarketDepthAllCandleState 5/9, Report 1/1, Pair 2/3, Funding 5/6, FundingParity 1/3. Изолированный повтор MarketDepthAllCandleState также дал **5/9** — это воспроизводимая отдельная проблема, не случайный флаки полного прогона. Pair остаётся на известном пустом `sources`; Funding/parity Binance блокируются архивом. MOEX parity после исправления cleanup — **1/1**, Bybit parity — **1/1**.
+Фактический полный V2/V1 до последних правок (24.12.2026): **58/65** оба, protocol violations нет. Воспроизводимые не-фандинговые падения: `MarketDepthAllCandleState` 5/9 (таймаут `TesterDepth`) и `Pair` 2/3 (известный пустой `sources` в `bot_get_sources`). Binance-кейсы `Funding` и `FundingParity` при VPN off падают из-за недоступного архива `BinanceData`, при VPN on MOEX режется — логика закрыта targeted-прогонами по биржам. Полный прогон после финальных performance-правок и обновления не перезапускался; актуальные targeted-результаты — в разделах 4.10–4.15.
 
 - `Total: X/Y passed` — главный итог; при `> 0` failed стенд завершается с **ненулевым кодом выхода**.
 - `--- Protocol Violations ---` — отклонения от протокола MCP (заголовки/JSON-RPC/статус-коды), не считаются фейлом.

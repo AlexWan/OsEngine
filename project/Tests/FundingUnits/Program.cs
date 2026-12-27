@@ -9,6 +9,7 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Text;
 using OsEngine.Logging;
+using OsEngine.Market;
 using OsEngine.Market.FundingLayer;
 using OsEngine.Market.FundingLayer.Binance;
 using OsEngine.Market.FundingLayer.Bybit;
@@ -70,7 +71,16 @@ namespace OsEngine.Tests.FundingUnits
                 CaseFundingUpdateMaster();
                 CaseWikiFundingApi();
                 CaseFundingAutoUpdate();
+                CaseFundingRobotAutoUpdateRequests();
                 TestWikiMasterAverageRate();
+                TestWikiMasterTimes();
+                CaseFundingWikiMonitorTheme();
+                CaseFundingWikiMonitorPercentFormat();
+                CaseFundingWikiMonitorBufferedRows();
+                CaseFundingSpreadCaptureSkeleton();
+                CaseFundingSpreadCaptureEntryRules();
+                CaseFundingSpreadCaptureCurrentFilter();
+                CaseFundingSpreadCaptureExitRules();
             }
             catch (Exception error)
             {
@@ -118,6 +128,10 @@ namespace OsEngine.Tests.FundingUnits
             BybitFundingFile bybitFile = new BybitFundingFile();
             bybitFile.SecurityName = "ADAUSDT.P";
             bybitFile.SecurityClass = "LinearPerpetual";
+            bybitFile.PreviousFundingTimeUtc = new DateTimeOffset(2026, 7, 17, 0, 0, 0, TimeSpan.Zero);
+            bybitFile.NextFundingTimeUtc = new DateTimeOffset(2026, 7, 17, 16, 0, 0, TimeSpan.Zero);
+            bybitFile.FundingIntervalMinutes = 480;
+            bybitFile.CurrentFundingRatePercent = 0.038m;
             bybitFile.Events.Add(new BybitFundingEvent
             {
                 EventTimeUtc = new DateTimeOffset(2026, 7, 17, 8, 0, 0, TimeSpan.Zero),
@@ -131,6 +145,15 @@ namespace OsEngine.Tests.FundingUnits
             Check("R11 bybit connector", bybitLoaded.Connector == "Bybit", "connector=" + bybitLoaded.Connector);
             Check("R12 bybit fundingRate", bybitLoaded.Events[0].FundingRate == 0.0001m, "rate=" + bybitLoaded.Events[0].FundingRate);
             Check("R13 bybit markPrice null", bybitLoaded.Events[0].MarkPrice == null, "markPrice=" + (bybitLoaded.Events[0].MarkPrice?.ToString() ?? "null"));
+            Check("R13a bybit previous funding round-trip", bybitLoaded.PreviousFundingTimeUtc == bybitFile.PreviousFundingTimeUtc,
+                "previous=" + bybitLoaded.PreviousFundingTimeUtc);
+            Check("R13b bybit next funding round-trip", bybitLoaded.NextFundingTimeUtc == bybitFile.NextFundingTimeUtc,
+                "next=" + bybitLoaded.NextFundingTimeUtc);
+            Check("R13c bybit interval round-trip", bybitLoaded.FundingIntervalMinutes == 480,
+                "interval=" + bybitLoaded.FundingIntervalMinutes);
+            Check("R13d bybit current percent round-trip", bybitLoaded.CurrentFundingRatePercent == 0.038m,
+                "current=" + bybitLoaded.CurrentFundingRatePercent);
+            Check("R13e current does not add settled events", bybitLoaded.Events.Count == 1, "count=" + bybitLoaded.Events.Count);
 
             BinanceFundingStore binance = new BinanceFundingStore(_tempRoot);
             BinanceFundingFile binanceFile = new BinanceFundingFile();
@@ -410,6 +433,8 @@ namespace OsEngine.Tests.FundingUnits
                 FundingSecurityResolver.NormalizeSecurityName("BTCUSDT.P.txt"));
             Check("N3 plain name", FundingSecurityResolver.NormalizeSecurityName("USDRUBF") == "USDRUBF",
                 FundingSecurityResolver.NormalizeSecurityName("USDRUBF"));
+            Check("N4 Finam MOEX perpetual alias", FundingSecurityResolver.NormalizeSecurityName("SBERF202409.txt") == "SBERF",
+                FundingSecurityResolver.NormalizeSecurityName("SBERF202409.txt"));
 
             string setDir = Path.Combine(_tempRoot, "Set_ResolverTest");
             Directory.CreateDirectory(setDir);
@@ -453,15 +478,38 @@ namespace OsEngine.Tests.FundingUnits
                 resolver.ResolveExchange("TestClass", "UNKNOWN", "Auto") == FundingExchange.None, "None");
             Check("RS11 explicit hint wins",
                 resolver.ResolveExchange("TestClass", "BTCUSDT", "Bybit") == FundingExchange.Bybit, "Bybit");
+            Check("RS12 generic Futures class stays unknown", FundingSecurityResolver.DetectByClass("Futures") == FundingExchange.None,
+                FundingSecurityResolver.DetectByClass("Futures").ToString());
+            Check("RS13 TInvest Neo SPB futures are not MOEX", FundingSecurityResolver.DetectByClass("FuturesNeoSpb") == FundingExchange.None,
+                FundingSecurityResolver.DetectByClass("FuturesNeoSpb").ToString());
+            Check("RS14 TInvest Futures resolves through trading connector",
+                resolver.ResolveExchange("Futures", "TINVEST_FUTURE", "Auto", ServerType.TInvest) == FundingExchange.Moex, "Moex");
+            Check("RS15 Russian broker Futures connectors resolve to MOEX",
+                FundingSecurityResolver.DetectByServer(ServerType.TInvestAutoFollow, "Futures") == FundingExchange.Moex
+                && FundingSecurityResolver.DetectByServer(ServerType.Transaq, "Futures") == FundingExchange.Moex
+                && FundingSecurityResolver.DetectByServer(ServerType.QuikLua, "Futures") == FundingExchange.Moex
+                && FundingSecurityResolver.DetectByServer(ServerType.Plaza, "Futures") == FundingExchange.Moex
+                && FundingSecurityResolver.DetectByServer(ServerType.Finam, "Futures") == FundingExchange.Moex
+                && FundingSecurityResolver.DetectByServer(ServerType.FinamGrpc, "Futures") == FundingExchange.Moex
+                && FundingSecurityResolver.DetectByServer(ServerType.AstsBridge, "Futures") == FundingExchange.Moex
+                && FundingSecurityResolver.DetectByServer(ServerType.Alor, "Futures") == FundingExchange.Moex
+                && FundingSecurityResolver.DetectByServer(ServerType.MoexFixFastTwimeFutures, "Futures") == FundingExchange.Moex
+                && FundingSecurityResolver.DetectByServer(ServerType.BCS, "Futures") == FundingExchange.Moex, "Moex");
+            Check("RS16 HTX Futures is not MOEX",
+                resolver.ResolveExchange("Futures", "HTX_FUTURE", "Auto", ServerType.HTXFutures) == FundingExchange.None, "None");
+            Check("RS17 Finam MOEX futures class works without set metadata",
+                resolver.ResolveExchange("МосБиржа фьючерсы", "FINAM_FUTURE", "Auto", ServerType.Finam) == FundingExchange.Moex, "Moex");
+            Check("RS18 explicit hint overrides trading connector",
+                resolver.ResolveExchange("Futures", "TINVEST_FUTURE", "Bybit", ServerType.TInvest) == FundingExchange.Bybit, "Bybit");
 
             // cache check: editing Settings.txt on disk must not affect the loaded set until Reset()
             File.WriteAllText(Path.Combine(setDir, "Settings.txt"), baseSettings);
             resolver.EnsureSetLoaded(setDir);
-            Check("RS12 cached until Reset",
+            Check("RS19 cached until Reset",
                 resolver.ResolveExchange("TestClass", "CNYRUBF", "Auto") == FundingExchange.Moex, "Moex");
             resolver.Reset();
             resolver.EnsureSetLoaded(setDir);
-            Check("RS13 cleared after Reset",
+            Check("RS20 cleared after Reset",
                 resolver.ResolveExchange("TestClass", "CNYRUBF", "Auto") == FundingExchange.None, "None");
         }
 

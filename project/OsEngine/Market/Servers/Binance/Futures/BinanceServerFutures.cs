@@ -3953,8 +3953,10 @@ namespace OsEngine.Market.Servers.Binance.Futures
             {
                 throw new Exception(response);
             }
-            else if (response.Contains("code") && !response.StartsWith("{\"code\":200"))
+            else if (IsErrorResponse((int)restResponse.StatusCode, response))
             {
+                SendLogMessage("Binance Futures: REST " + endpoint + " HTTP " + (int)restResponse.StatusCode + ": " + RestBodyPreview(response), LogMessageType.Error);
+
                 TryRegisterIpBan(response);
 
                 var error = JsonConvert.DeserializeAnonymousType(response, new ErrorMessage());
@@ -3967,6 +3969,33 @@ namespace OsEngine.Market.Servers.Binance.Futures
             }
 
             return response;
+        }
+
+        // A WAF page is rejected before the status check; non-2xx status is the documented error signal
+        internal static bool IsErrorResponse(int statusCode, string response)
+        {
+            if (response != null && response.StartsWith("<!DOCTYPE"))
+            {
+                return true;
+            }
+
+            return statusCode < 200 || statusCode > 299;
+        }
+
+        private static string RestBodyPreview(string response)
+        {
+            if (string.IsNullOrEmpty(response))
+            {
+                return "<empty>";
+            }
+
+            string text = response.Replace('\r', ' ').Replace('\n', ' ');
+            if (text.Length > 1000)
+            {
+                text = text.Substring(0, 1000);
+            }
+
+            return text;
         }
 
         private string HandleHttpRequestException(Exception ex)

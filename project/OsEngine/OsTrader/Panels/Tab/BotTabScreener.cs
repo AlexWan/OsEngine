@@ -1068,7 +1068,16 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         public string CandleCreateMethodType
         {
-            get { return _candleCreateMethodType; }
+            get
+            {
+                // A name unset by loading is synced with the restored realization on first read.
+                if (_candleCreateMethodType == null && CandleSeriesRealization != null)
+                {
+                    _candleCreateMethodType = CandleSeriesRealization.GetType().Name;
+                }
+
+                return _candleCreateMethodType;
+            }
             set
             {
                 string newType = value;
@@ -1078,13 +1087,21 @@ namespace OsEngine.OsTrader.Panels.Tab
                     return;
                 }
 
+                // Create before destroying: a null factory result keeps the old realization and name.
+                ACandlesSeriesRealization next = CandleFactory.CreateCandleSeriesRealization(newType);
+
+                if (next == null)
+                {
+                    return;
+                }
+
                 if (CandleSeriesRealization != null)
                 {
                     CandleSeriesRealization.Delete();
-                    CandleSeriesRealization = null;
                 }
+
                 _candleCreateMethodType = newType;
-                CandleSeriesRealization = CandleFactory.CreateCandleSeriesRealization(newType);
+                CandleSeriesRealization = next;
                 CandleSeriesRealization.Init(_startProgram);
 
                 SaveSettings();
@@ -2023,8 +2040,6 @@ namespace OsEngine.OsTrader.Panels.Tab
 
             try
             {
-                _positionViewer.ClearJournalsArray();
-
                 List<Journal.Journal> journals = new List<Journal.Journal>();
 
                 for (int i = 0; i < Tabs.Count; i++)
@@ -2040,10 +2055,7 @@ namespace OsEngine.OsTrader.Panels.Tab
                     }
                 }
 
-                if (journals.Count > 0)
-                {
-                    _positionViewer.SetJournals(journals);
-                }
+                _positionViewer.ReplaceJournals(journals);
             }
             catch (Exception error)
             {

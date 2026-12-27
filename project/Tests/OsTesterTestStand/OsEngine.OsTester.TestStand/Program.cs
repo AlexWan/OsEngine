@@ -171,6 +171,18 @@ namespace OsEngine.OsTester.TestStand
             // 11. FundingParity — точное сравнение эффекта фандинга в Тестере и Оптимизаторе.
             RunModule(context, 11, "FundingParity", () => new FundingTests(context, "FundingParity").RunParityAll());
 
+            // 12. FundingSpreadCapture — вход и выход одиночной spot-ноги через N свечей.
+            RunModule(context, 12, "FundingSpreadCapture", () => new FundingTests(context, "FundingSpreadCapture").RunSpreadCaptureAll());
+
+            // 13. FundingSpreadCaptureOptimizer — тот же цикл одиночной spot-ноги в Оптимизаторе.
+            RunModule(context, 13, "FundingSpreadCaptureOptimizer", () => new FundingTests(context, "FundingSpreadCaptureOptimizer").RunSpreadCaptureOptimizerAll());
+
+            // 14. FundingMoexSourcesTester — MOEX funding через Finam и TDataHistory.
+            RunModule(context, 14, "FundingMoexSourcesTester", () => new FundingTests(context, "FundingMoexSourcesTester").RunMoexSourcesTesterAll());
+
+            // 15. FundingMoexSourcesOptimizer — MOEX funding через Finam и TDataHistory в Оптимизаторе.
+            RunModule(context, 15, "FundingMoexSourcesOptimizer", () => new FundingTests(context, "FundingMoexSourcesOptimizer").RunMoexSourcesOptimizerAll());
+
             if (_moduleFilter.Length > 0 && _matchedModules == 0)
             {
                 Console.WriteLine($"No modules matched filter '{_moduleFilter}'. Available modules:");

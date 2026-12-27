@@ -47,7 +47,7 @@
 | Тестовый стенд стаканных индикаторов | `Tests/CONTEXT_INDICATOR_MARKET_DEPTH_TESTSTAND.md` |
 | Защита / пароли / блокировка | `CONTEXT_SECURITY.md` |
 | Дивиденды в роботах | `Tests/CONTEXT_DIVIDENDS_UPDATER.md` |
-| Фандинг (Wiki/Funding, MCP, автообновление) | `CONTEXT_MCP_V2.md` · `Tests/FundingUnits/README.md` |
+| Фандинг (Wiki/Funding, MCP, автообновление, роботы FundingSet) | `CONTEXT_MCP_V2.md` · `Tests/FundingUnits/README.md` · `Tests/CONTEXT_OSTESTER_TESTSTAND.md` |
 | Синтетические облигации | `CONTEXT_SYNTHETIC_BOND.md` |
 | Ребалансировщик | `CONTEXT_REBALANCER.md` |
 | Аллокация капитала / кластеризация ботов (HRP) | `CONTEXT_CAPITAL_ALLOCATION.md` |

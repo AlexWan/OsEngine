@@ -262,7 +262,8 @@ namespace OsEngine.MCP.Modules
                         properties = new
                         {
                             strategy_name = new { type = "string", description = "Strategy class name from wiki_robots_list" },
-                            name = new { type = "string", description = "Optional unique robot name. Generated automatically if not provided" }
+                            name = new { type = "string", description = "Optional unique robot name. Alias for bot_name. Generated automatically if not provided" },
+                            bot_name = new { type = "string", description = "Optional unique robot name. Alias for name" }
                         },
                         required = new[] { "strategy_name" }
                     }
@@ -1074,6 +1075,33 @@ namespace OsEngine.MCP.Modules
                 && nameElement.ValueKind == JsonValueKind.String)
             {
                 instanceName = nameElement.GetString();
+            }
+
+            string aliasName = null;
+            if (parameters.TryGetProperty("bot_name", out JsonElement botNameElement)
+                && botNameElement.ValueKind != JsonValueKind.Null)
+            {
+                if (botNameElement.ValueKind != JsonValueKind.String)
+                {
+                    throw new ArgumentException("bot_name must be a string");
+                }
+
+                aliasName = botNameElement.GetString();
+            }
+
+            // The conflict is checked on raw strings: sanitizing first could hide differing inputs.
+            if (!string.IsNullOrWhiteSpace(instanceName)
+                && !string.IsNullOrWhiteSpace(aliasName)
+                && instanceName != aliasName)
+            {
+                throw new ArgumentException(
+                    $"Conflicting 'name' ('{instanceName}') and 'bot_name' ('{aliasName}') refer to different robot names");
+            }
+
+            if (string.IsNullOrWhiteSpace(instanceName)
+                && !string.IsNullOrWhiteSpace(aliasName))
+            {
+                instanceName = aliasName;
             }
 
             List<string> includeNames = BotFactory.GetIncludeNamesStrategy();

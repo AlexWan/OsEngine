@@ -80,7 +80,7 @@ namespace OsEngine.Market.FundingLayer
         /// Обновляет один инструмент. securityName — имя в хранилище (имя OsEngine, напр. "ADAUSDT.P" для Bybit).
         /// </summary>
         public FundingUpdateResult UpdateSecurity(FundingExchange exchange, string securityName, string securityClass,
-            FundingUpdateMode mode, DateTime? from, DateTime? to, CancellationToken token)
+            FundingUpdateMode mode, DateTime? from, DateTime? to, CancellationToken token, bool includeCurrent = false)
         {
             if (securityName.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
             {
@@ -108,15 +108,18 @@ namespace OsEngine.Market.FundingLayer
             {
                 case FundingExchange.Moex:
                     List<MoexFundingEvent> moexEvents = _moexSource.GetSettled(symbol, rangeFrom, rangeTo, token);
-                    return MergeMoex(securityName, securityClass, moexEvents, overwrite);
+                    FundingCurrentData moexCurrent = includeCurrent ? _moexSource.GetCurrent(symbol, token) : null;
+                    return MergeMoex(securityName, securityClass, moexEvents, overwrite, includeCurrent, moexCurrent);
 
                 case FundingExchange.Bybit:
                     List<BybitFundingEvent> bybitEvents = _bybitSource.GetSettled(symbol, rangeFrom, rangeTo, token);
-                    return MergeBybit(securityName, securityClass, bybitEvents, overwrite);
+                    FundingCurrentData bybitCurrent = includeCurrent ? _bybitSource.GetCurrent(symbol, token) : null;
+                    return MergeBybit(securityName, securityClass, bybitEvents, overwrite, includeCurrent, bybitCurrent);
 
                 case FundingExchange.Binance:
                     List<BinanceFundingEvent> binanceEvents = _binanceSource.GetSettled(symbol, rangeFrom, rangeTo, token);
-                    return MergeBinance(securityName, securityClass, binanceEvents, overwrite);
+                    FundingCurrentData binanceCurrent = includeCurrent ? _binanceSource.GetCurrent(symbol, token) : null;
+                    return MergeBinance(securityName, securityClass, binanceEvents, overwrite, includeCurrent, binanceCurrent);
             }
 
             return new FundingUpdateResult { Success = false };
@@ -273,7 +276,7 @@ namespace OsEngine.Market.FundingLayer
         #region Merge
 
         private FundingUpdateResult MergeMoex(string securityName, string securityClass,
-            List<MoexFundingEvent> fetched, bool overwrite)
+            List<MoexFundingEvent> fetched, bool overwrite, bool includeCurrent, FundingCurrentData current)
         {
             FundingUpdateResult result = new FundingUpdateResult();
 
@@ -286,6 +289,11 @@ namespace OsEngine.Market.FundingLayer
                 if (file == null)
                 {
                     result.NoData.Add(securityName); // данных нет — пустой файл не создаём
+                }
+                else if (includeCurrent)
+                {
+                    ApplyMoexCurrent(file, current);
+                    _moexStore.Save(file);
                 }
 
                 return result;
@@ -333,13 +341,19 @@ namespace OsEngine.Market.FundingLayer
                 file.Events = merged;
             }
 
+            if (includeCurrent)
+            {
+                ApplyMoexCurrent(file, current);
+            }
+
             _moexStore.Save(file);
 
             result.Success = true;
             return result;
         }
 
-        private FundingUpdateResult MergeBybit(string securityName, string securityClass, List<BybitFundingEvent> fetched, bool overwrite)
+        private FundingUpdateResult MergeBybit(string securityName, string securityClass, List<BybitFundingEvent> fetched,
+            bool overwrite, bool includeCurrent, FundingCurrentData current)
         {
             FundingUpdateResult result = new FundingUpdateResult();
 
@@ -352,6 +366,11 @@ namespace OsEngine.Market.FundingLayer
                 if (file == null)
                 {
                     result.NoData.Add(securityName); // данных нет — пустой файл не создаём
+                }
+                else if (includeCurrent)
+                {
+                    ApplyBybitCurrent(file, current);
+                    _bybitStore.Save(file);
                 }
 
                 return result;
@@ -399,13 +418,19 @@ namespace OsEngine.Market.FundingLayer
                 file.Events = merged;
             }
 
+            if (includeCurrent)
+            {
+                ApplyBybitCurrent(file, current);
+            }
+
             _bybitStore.Save(file);
 
             result.Success = true;
             return result;
         }
 
-        private FundingUpdateResult MergeBinance(string securityName, string securityClass, List<BinanceFundingEvent> fetched, bool overwrite)
+        private FundingUpdateResult MergeBinance(string securityName, string securityClass, List<BinanceFundingEvent> fetched,
+            bool overwrite, bool includeCurrent, FundingCurrentData current)
         {
             FundingUpdateResult result = new FundingUpdateResult();
 
@@ -418,6 +443,11 @@ namespace OsEngine.Market.FundingLayer
                 if (file == null)
                 {
                     result.NoData.Add(securityName); // данных нет — пустой файл не создаём
+                }
+                else if (includeCurrent)
+                {
+                    ApplyBinanceCurrent(file, current);
+                    _binanceStore.Save(file);
                 }
 
                 return result;
@@ -465,10 +495,122 @@ namespace OsEngine.Market.FundingLayer
                 file.Events = merged;
             }
 
+            if (includeCurrent)
+            {
+                ApplyBinanceCurrent(file, current);
+            }
+
             _binanceStore.Save(file);
 
             result.Success = true;
             return result;
+        }
+
+        private void ApplyMoexCurrent(MoexFundingFile file, FundingCurrentData current)
+        {
+            List<DateTimeOffset> times = new List<DateTimeOffset>();
+
+            for (int i = 0; i < file.Events.Count; i++)
+            {
+                times.Add(file.Events[i].EventTimeUtc);
+            }
+
+            DateTimeOffset? previous;
+            int? interval;
+            GetPreviousAndInterval(times, out previous, out interval);
+            file.PreviousFundingTimeUtc = previous;
+
+            if (current == null)
+            {
+                return;
+            }
+
+            file.NextFundingTimeUtc = current.NextFundingTimeUtc;
+            file.CurrentFundingRatePercent = current.CurrentFundingRatePercent;
+            file.FundingIntervalMinutes = current.FundingIntervalMinutes ?? interval;
+        }
+
+        private void ApplyBybitCurrent(BybitFundingFile file, FundingCurrentData current)
+        {
+            List<DateTimeOffset> times = new List<DateTimeOffset>();
+
+            for (int i = 0; i < file.Events.Count; i++)
+            {
+                times.Add(file.Events[i].EventTimeUtc);
+            }
+
+            DateTimeOffset? previous;
+            int? interval;
+            GetPreviousAndInterval(times, out previous, out interval);
+            file.PreviousFundingTimeUtc = previous;
+
+            if (current == null)
+            {
+                return;
+            }
+
+            file.NextFundingTimeUtc = current.NextFundingTimeUtc;
+            file.CurrentFundingRatePercent = current.CurrentFundingRatePercent;
+            file.FundingIntervalMinutes = current.FundingIntervalMinutes ?? interval;
+        }
+
+        private void ApplyBinanceCurrent(BinanceFundingFile file, FundingCurrentData current)
+        {
+            List<DateTimeOffset> times = new List<DateTimeOffset>();
+
+            for (int i = 0; i < file.Events.Count; i++)
+            {
+                times.Add(file.Events[i].EventTimeUtc);
+            }
+
+            DateTimeOffset? previous;
+            int? interval;
+            GetPreviousAndInterval(times, out previous, out interval);
+            file.PreviousFundingTimeUtc = previous;
+
+            if (current == null)
+            {
+                return;
+            }
+
+            file.NextFundingTimeUtc = current.NextFundingTimeUtc;
+            file.CurrentFundingRatePercent = current.CurrentFundingRatePercent;
+            file.FundingIntervalMinutes = current.FundingIntervalMinutes ?? interval;
+        }
+
+        private static void GetPreviousAndInterval(List<DateTimeOffset> times,
+            out DateTimeOffset? previous, out int? interval)
+        {
+            DateTimeOffset latest = DateTimeOffset.MinValue;
+            DateTimeOffset prior = DateTimeOffset.MinValue;
+
+            for (int i = 0; i < times.Count; i++)
+            {
+                DateTimeOffset time = times[i];
+
+                if (time > latest)
+                {
+                    prior = latest;
+                    latest = time;
+                }
+                else if (time < latest && time > prior)
+                {
+                    prior = time;
+                }
+            }
+
+            previous = latest == DateTimeOffset.MinValue ? null : latest;
+            interval = null;
+
+            if (latest != DateTimeOffset.MinValue && prior != DateTimeOffset.MinValue)
+            {
+                double minutes = (latest - prior).TotalMinutes;
+
+                if (minutes > 0 && minutes <= int.MaxValue)
+                {
+                    interval = (int)Math.Round(minutes);
+                }
+            }
         }
 
         #endregion

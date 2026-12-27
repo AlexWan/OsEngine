@@ -112,6 +112,78 @@ namespace OsEngine.Market.FundingLayer.Sources
             return result;
         }
 
+        public FundingCurrentData GetCurrent(string symbol, CancellationToken token)
+        {
+            const string currentUrl = "https://api.bybit.com/v5/market/tickers";
+            string url = currentUrl + "?category=linear&symbol=" + symbol;
+            string json = _transport.Get(url, token);
+            JObject root = JObject.Parse(json);
+
+            if (root["retCode"] == null || (int)root["retCode"] != 0)
+            {
+                return null;
+            }
+
+            JObject resultObj = root["result"] as JObject;
+            JArray list = resultObj == null ? null : resultObj["list"] as JArray;
+
+            if (list == null || list.Count == 0)
+            {
+                return null;
+            }
+
+            JObject item = list[0] as JObject;
+
+            if (item == null)
+            {
+                return null;
+            }
+
+            FundingCurrentData data = new FundingCurrentData();
+            decimal? rate = ParseNullableDecimal(item["fundingRate"] == null ? null : item["fundingRate"].ToString());
+
+            if (rate != null)
+            {
+                data.CurrentFundingRatePercent = rate.Value * 100m;
+            }
+
+            long nextFundingTime;
+
+            if (long.TryParse(item["nextFundingTime"] == null ? null : item["nextFundingTime"].ToString(),
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out nextFundingTime)
+                && nextFundingTime > 0)
+            {
+                data.NextFundingTimeUtc = DateTimeOffset.FromUnixTimeMilliseconds(nextFundingTime);
+            }
+
+            decimal? intervalHours = ParseNullableDecimal(item["fundingIntervalHour"] == null
+                ? null : item["fundingIntervalHour"].ToString());
+
+            if (intervalHours != null && intervalHours.Value > 0)
+            {
+                data.FundingIntervalMinutes = (int)(intervalHours.Value * 60m);
+            }
+
+            return data;
+        }
+
+        private static decimal? ParseNullableDecimal(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return null;
+            }
+
+            decimal value;
+
+            if (decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out value) == false)
+            {
+                return null;
+            }
+
+            return value;
+        }
+
         private static long ToUnixMs(DateTime date)
         {
             return new DateTimeOffset(DateTime.SpecifyKind(date, DateTimeKind.Utc)).ToUnixTimeMilliseconds();

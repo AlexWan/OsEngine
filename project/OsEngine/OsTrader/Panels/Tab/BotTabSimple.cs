@@ -6606,6 +6606,17 @@ namespace OsEngine.OsTrader.Panels.Tab
             }
         }
 
+        // A close beyond the remaining open volume ends no position and deepens a negative one on every repeat.
+        private static decimal LimitCloseVolume(decimal requested, decimal openVolume)
+        {
+            if (requested <= 0 || openVolume <= 0)
+            {
+                return 0;
+            }
+
+            return Math.Min(requested, openVolume);
+        }
+
         /// <summary>
         /// Partially close a position
         /// </summary>
@@ -6671,6 +6682,25 @@ namespace OsEngine.OsTrader.Panels.Tab
                     return;
                 }
 
+                if (volume <= 0)
+                {
+                    SetNewLogMessage($"Close rejected. Invalid request volume {volume}", LogMessageType.System);
+                    return;
+                }
+
+                decimal closeVolume = LimitCloseVolume(volume, position.OpenVolume);
+
+                if (closeVolume == 0)
+                {
+                    SetNewLogMessage($"Close rejected. Requested volume {volume}. Open volume {position.OpenVolume}", LogMessageType.System);
+                    return;
+                }
+
+                if (closeVolume != volume)
+                {
+                    SetNewLogMessage($"Close volume limited to open volume. Requested {volume}. Sent {closeVolume}", LogMessageType.System);
+                }
+
                 Order closeOrder = _dealCreator.CreateCloseOrderForDeal(
                     Security, position, price,
                     priceType, lifeTime, StartProgram,
@@ -6687,7 +6717,7 @@ namespace OsEngine.OsTrader.Panels.Tab
                     return;
                 }
 
-                closeOrder.Volume = volume;
+                closeOrder.Volume = closeVolume;
                 closeOrder.IsStopOrProfit = isStopOrProfit;
 
                 position.AddNewCloseOrder(closeOrder);
@@ -8569,16 +8599,21 @@ namespace OsEngine.OsTrader.Panels.Tab
 
                     if (tester.TypeTesterData == TesterDataType.Candle)
                     {
-                        if (candles != null && candles.Count > 1)
+                        if (candles != null && candles.Count > 0)
                         {
-                            if (trade.Time == candles[^1].TimeStart)
+                            int candleIndex = candles.Count - 1;
+
+                            while (candleIndex > 0 && candles[candleIndex].TimeStart > trade.Time)
                             {
-                                trade.NumberCandleInTester = candles.Count - 1;
+                                candleIndex--;
                             }
-                            else
+
+                            if (candles[candleIndex].TimeStart > trade.Time)
                             {
-                                trade.NumberCandleInTester = candles.Count;
+                                candleIndex = 0;
                             }
+
+                            trade.NumberCandleInTester = candleIndex;
                         }
                     }
                     else

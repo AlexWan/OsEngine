@@ -109,6 +109,48 @@ namespace OsEngine.Market.FundingLayer.Sources
             return result;
         }
 
+        public FundingCurrentData GetCurrent(string symbol, CancellationToken token)
+        {
+            string url = "https://fapi.binance.com/fapi/v1/premiumIndex?symbol=" + symbol;
+            string json = _transport.Get(url, token);
+            JToken root = JToken.Parse(json);
+            JObject item = root as JObject;
+
+            if (item == null)
+            {
+                JArray array = root as JArray;
+
+                if (array != null && array.Count > 0)
+                {
+                    item = array[0] as JObject;
+                }
+            }
+
+            if (item == null)
+            {
+                return null;
+            }
+
+            FundingCurrentData data = new FundingCurrentData();
+            decimal? rate = ParseNullableDecimal(item["lastFundingRate"] == null ? null : item["lastFundingRate"].ToString());
+
+            if (rate != null)
+            {
+                data.CurrentFundingRatePercent = rate.Value * 100m;
+            }
+
+            long nextFundingTime;
+
+            if (long.TryParse(item["nextFundingTime"] == null ? null : item["nextFundingTime"].ToString(),
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out nextFundingTime)
+                && nextFundingTime > 0)
+            {
+                data.NextFundingTimeUtc = DateTimeOffset.FromUnixTimeMilliseconds(nextFundingTime);
+            }
+
+            return data;
+        }
+
         private static decimal? ParseNullableDecimal(string text)
         {
             if (string.IsNullOrEmpty(text))

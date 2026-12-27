@@ -1290,6 +1290,27 @@ namespace OsEngine.Market.Servers.BCS
                     if (securities != null && securities.Count > 0)
                         UpdateSecuritiesFromServer(securities);
                 }
+
+                // OPTIONS requires a full active futures contract ticker in baseAssetTicker;
+                // the base list is fixed and the cap bounds the call count inside the directory deadline
+                if (!SecuritiesDirectoryHalted)
+                {
+                    List<string> futuresTickers = GetFuturesTickersForOptions();
+
+                    for (int i = 0; i < futuresTickers.Count; i++)
+                    {
+                        if (SecuritiesDirectoryHalted)
+                        {
+                            break;
+                        }
+
+                        _directoryStartedCalls++;
+                        List<BcsSecurity> securities = GetSecuritiesByType("OPTIONS", futuresTickers[i]);
+
+                        if (securities != null && securities.Count > 0)
+                            UpdateSecuritiesFromServer(securities);
+                    }
+                }
             }
 
             if (_useOther && !SecuritiesDirectoryHalted)
@@ -1333,6 +1354,130 @@ namespace OsEngine.Market.Servers.BCS
 
                 Task.Run(() => TryLoadMarginAndLimitsFromMoex());
             }
+        }
+
+        private static readonly string[] FuturesBasesForOptions = new string[] { "Si", "RTS", "BR" };
+
+        private const int FuturesOptionsCapPerBase = 6;
+
+        private List<string> GetFuturesTickersForOptions()
+        {
+            List<BcsSecurity> futures;
+
+            if (_useFutures)
+            {
+                // futures already sit in the directory: a second FUTURES fetch would only duplicate the load
+                futures = new List<BcsSecurity>();
+
+                for (int i = 0; i < _securities.Count; i++)
+                {
+                    Security security = _securities[i];
+
+                    if (security.SecurityType == SecurityType.Futures)
+                    {
+                        futures.Add(new BcsSecurity { ticker = security.Name, maturityDate = security.Expiration.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) });
+                    }
+                }
+
+                SendLogMessage($"FUTURES reuse for options: {futures.Count} tickers from directory, requests=0", LogMessageType.System);
+            }
+            else
+            {
+                _directoryStartedCalls++;
+                futures = GetSecuritiesByType("FUTURES");
+            }
+
+            List<string> tickers = SelectFuturesTickersForOptions(futures, DateTime.Today, FuturesBasesForOptions, FuturesOptionsCapPerBase);
+
+            if (tickers.Count == 0)
+            {
+                SendLogMessage("Futures options skipped: no active futures among Si/RTS/BR bases", LogMessageType.System);
+            }
+
+            return tickers;
+        }
+
+        private List<string> SelectFuturesTickersForOptions(List<BcsSecurity> bcsSecurities, DateTime today, string[] bases, int capPerBase)
+        {
+            List<string> result = new List<string>();
+
+            if (bcsSecurities == null || bcsSecurities.Count == 0 || bases == null || bases.Length == 0 || capPerBase <= 0)
+            {
+                return result;
+            }
+
+            List<string> candidateTickers = new List<string>();
+            List<DateTime> candidateMaturities = new List<DateTime>();
+            List<int> candidateBases = new List<int>();
+            HashSet<string> seenTickers = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int i = 0; i < bcsSecurities.Count; i++)
+            {
+                BcsSecurity item = bcsSecurities[i];
+
+                if (item == null || string.IsNullOrWhiteSpace(item.ticker) || !seenTickers.Add(item.ticker))
+                {
+                    continue;
+                }
+
+                int matchedBase = -1;
+
+                for (int b = 0; b < bases.Length; b++)
+                {
+                    if (item.ticker.StartsWith(bases[b], StringComparison.OrdinalIgnoreCase))
+                    {
+                        matchedBase = b;
+                        break;
+                    }
+                }
+
+                if (matchedBase < 0)
+                {
+                    continue;
+                }
+
+                DateTime maturity = ParseBcsDate(item.maturityDate);
+
+                if (maturity < today)
+                {
+                    continue;
+                }
+
+                candidateTickers.Add(item.ticker);
+                candidateMaturities.Add(maturity);
+                candidateBases.Add(matchedBase);
+            }
+
+            List<int> order = new List<int>();
+
+            for (int i = 0; i < candidateTickers.Count; i++)
+            {
+                order.Add(i);
+            }
+
+            order.Sort((x, y) =>
+            {
+                int byMaturity = candidateMaturities[x].CompareTo(candidateMaturities[y]);
+                return byMaturity != 0 ? byMaturity : x.CompareTo(y);
+            });
+
+            int[] takenPerBase = new int[bases.Length];
+
+            for (int i = 0; i < order.Count; i++)
+            {
+                int candidate = order[i];
+                int baseIndex = candidateBases[candidate];
+
+                if (takenPerBase[baseIndex] >= capPerBase)
+                {
+                    continue;
+                }
+
+                takenPerBase[baseIndex]++;
+                result.Add(candidateTickers[candidate]);
+            }
+
+            return result;
         }
 
         private List<BcsSecurity> GetSecuritiesByType(string secType, string baseAsset = null)

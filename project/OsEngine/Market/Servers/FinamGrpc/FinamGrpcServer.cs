@@ -580,6 +580,11 @@ namespace OsEngine.Market.Servers.FinamGrpc
             // Previous-session open-error attribution must not survive reconnect.
             _quoteOpenErrors.Clear();
 
+            lock (_streamLocker)
+            {
+                _latestTradesWatchdog.Clear();
+            }
+
             lock (_reconciliationLocker)
             {
                 _reconciliationQueue.Clear();
@@ -3366,10 +3371,15 @@ namespace OsEngine.Market.Servers.FinamGrpc
         /// ошибки нет, перезапуск не запрашивается — и поток сделок остаётся мёртвым часами.
         /// Поэтому сами следим за давностью последнего сообщения и переподписываемся.
         /// </summary>
+        // Episode bookkeeping for idle LatestTrades restarts: seeded at first idle pass, budget per episode, stand-down until delivery.
+        // Key: StreamId(LatestTrades, symbol). Access under _streamLocker; cleared on reconnect.
+        private readonly Dictionary<string, FinamLatestTradesWatchdogState> _latestTradesWatchdog = new Dictionary<string, FinamLatestTradesWatchdogState>(StringComparer.Ordinal);
+
         private void RestartIdleStreams()
         {
             DateTime now = DateTime.UtcNow;
             List<FinamStreamLease> idle = new List<FinamStreamLease>();
+            List<KeyValuePair<string, FinamStreamLease>> tradesPending = new List<KeyValuePair<string, FinamStreamLease>>();
 
             lock (_streamLocker)
             {
@@ -3403,14 +3413,74 @@ namespace OsEngine.Market.Servers.FinamGrpc
                             continue;
                         }
 
-                        if (MarketDataActiveRecently(now) == false)
-                        {
-                            continue;
-                        }
+                        // Per-symbol proof must not block the REST arbiter under the stream lock, so the decision leaves the lock below.
+                        tradesPending.Add(pair);
+                        continue;
                     }
 
                     idle.Add(lease);
                 }
+            }
+
+            bool arbiterFiredThisTick = false;
+            DateTime arbiterNow = MoscowNow();
+
+            foreach (KeyValuePair<string, FinamStreamLease> pair in tradesPending)
+            {
+                FinamStreamLease lease = pair.Value;
+                FinamLatestTradesWatchdogState state = GetOrSeedLatestTradesWatchdog(pair.Key, lease);
+
+                if (state.Lease != lease)
+                {
+                    // A fresh lease carries the constructor seed, which is not a reader delivery.
+                    state.Lease = lease;
+                    state.LastSeenMessageUtc = lease.LastMessageUtc;
+                }
+                else if (lease.LastMessageUtc > state.LastSeenMessageUtc)
+                {
+                    // Only reader delivery closes an episode.
+                    state.LastSeenMessageUtc = lease.LastMessageUtc;
+                    state.EpisodeLoggedSkip = false;
+                    state.GuardRestarts = 0;
+                    state.RestartGivenUp = false;
+                }
+
+                if (state.RestartGivenUp)
+                {
+                    continue;
+                }
+
+                int silenceSeconds = (int)(now - lease.LastMessageUtc).TotalSeconds;
+
+                if (state.GuardRestarts >= LatestTradesRestartBudget)
+                {
+                    state.RestartGivenUp = true;
+                    SendLogMessage("Finam: сторож LatestTrades " + lease.Key + " исчерпал лимит, ждём данных или реконнекта", LogMessageType.Error);
+                    continue;
+                }
+
+                if (arbiterFiredThisTick)
+                {
+                    // One blocking arbiter per supervisor tick keeps private restarts and JWT renewal unblocked.
+                    LogLatestTradesSkip(state, lease, silenceSeconds, "arbiter deferred, one probe per tick");
+                    continue;
+                }
+
+                if (arbiterNow - state.LastArbiterUtc < LatestTradesArbiterThrottle)
+                {
+                    LogLatestTradesSkip(state, lease, silenceSeconds, "throttle");
+                    continue;
+                }
+
+                bool marketAlive = LatestTradesArbiterProvesMarket(lease.Key, arbiterNow, state, lease, silenceSeconds);
+                arbiterFiredThisTick = true;
+
+                if (marketAlive == false)
+                {
+                    continue;
+                }
+
+                idle.Add(lease);
             }
 
             for (int i = 0; i < idle.Count; i++)
@@ -3422,6 +3492,152 @@ namespace OsEngine.Market.Servers.FinamGrpc
                     LogMessageType.System);
 
                 RequestStreamRestart(lease);
+            }
+        }
+
+        private static readonly TimeSpan LatestTradesArbiterThrottle = TimeSpan.FromMinutes(10);
+
+        // Restart budget per symbol per episode: four arbiter-proven idle restarts, then stand-down until delivery or reconnect.
+        private const int LatestTradesRestartBudget = 4;
+
+        private sealed class FinamLatestTradesWatchdogState
+        {
+            public FinamStreamLease Lease;
+            public DateTime LastSeenMessageUtc;
+            public DateTime LastArbiterUtc;
+            public int GuardRestarts;
+            public bool EpisodeLoggedSkip;
+            public bool RestartGivenUp;
+        }
+
+        // Episode policy plus unary arbiter for one idle LatestTrades candidate, outside the stream lock.
+        // True admits the upstream resubscribe path; false records a bounded skip.
+        private bool LatestTradesArbiterProvesMarket(string symbol, DateTime arbiterNow, FinamLatestTradesWatchdogState state, FinamStreamLease lease, int silenceSeconds)
+        {
+            state.LastArbiterUtc = arbiterNow;
+
+            DateTime headUtc;
+            int tradeCount;
+            string orderDetail;
+
+            try
+            {
+                ProbeLatestTradesSnapshot(symbol, out headUtc, out tradeCount, out orderDetail);
+            }
+            catch (Exception error)
+            {
+                LogLatestTradesSkip(state, lease, silenceSeconds, "arbiter error " + error.GetType().Name);
+                return false;
+            }
+
+            // Raw snapshot shape is logged on every arbiter fire (throttled): the response order is undocumented.
+            SendLogMessage("Finam: сторож LatestTrades " + symbol + " arbiter: trades=" + tradeCount + (tradeCount == 0 ? "" : " " + orderDetail), LogMessageType.System);
+
+            if (tradeCount == 0)
+            {
+                LogLatestTradesSkip(state, lease, silenceSeconds, "market quiet, LatestTrades REST snapshot is empty");
+                return false;
+            }
+
+            if (headUtc <= lease.LastMessageUtc.AddSeconds(5))
+            {
+                LogLatestTradesSkip(state, lease, silenceSeconds, "market quiet, head not newer");
+                return false;
+            }
+
+            state.GuardRestarts++;
+
+            return true;
+        }
+
+        private void LogLatestTradesSkip(FinamLatestTradesWatchdogState state, FinamStreamLease lease, int silenceSeconds, string reason)
+        {
+            if (state.EpisodeLoggedSkip)
+            {
+                return;
+            }
+
+            state.EpisodeLoggedSkip = true;
+            SendLogMessage("Finam: LatestTrades молчит " + silenceSeconds + " c для " + lease.Key + ", рестарт пропущен: " + reason, LogMessageType.System);
+        }
+
+        // Gate wait and RPC share one absolute deadline, so the combined arbiter budget stays 10 s.
+        private void ProbeLatestTradesSnapshot(string symbol, out DateTime headUtc, out int tradeCount, out string orderDetail)
+        {
+            DateTime budgetEndUtc = DateTime.UtcNow.AddSeconds(10);
+
+            WaitRateGate("LatestTrades", 10);
+
+            LatestTradesResponse response = _marketDataClient.LatestTrades(
+                new LatestTradesRequest { Symbol = symbol },
+                CreateMetadata(),
+                budgetEndUtc);
+
+            headUtc = DateTime.MinValue;
+            tradeCount = response.Trades.Count;
+            orderDetail = "";
+
+            if (tradeCount == 0)
+            {
+                return;
+            }
+
+            DateTime firstUtc = DateTime.MinValue;
+            DateTime lastUtc = DateTime.MinValue;
+            bool ascending = true;
+            DateTime previousUtc = DateTime.MinValue;
+
+            for (int i = 0; i < response.Trades.Count; i++)
+            {
+                if (response.Trades[i].Timestamp == null)
+                {
+                    throw new InvalidOperationException("LatestTrades REST trade without timestamp");
+                }
+
+                DateTime ts = response.Trades[i].Timestamp.ToDateTime();
+
+                if (i == 0)
+                {
+                    firstUtc = ts;
+                }
+
+                if (i > 0 && ts < previousUtc)
+                {
+                    ascending = false;
+                }
+
+                if (ts > headUtc)
+                {
+                    headUtc = ts;
+                }
+
+                previousUtc = ts;
+                lastUtc = ts;
+            }
+
+            orderDetail = "first=" + firstUtc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "Z"
+                + " last=" + lastUtc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "Z"
+                + " ascending=" + (ascending ? "true" : "false")
+                + " head=" + headUtc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "Z";
+        }
+
+        private FinamLatestTradesWatchdogState GetOrSeedLatestTradesWatchdog(string streamId, FinamStreamLease lease)
+        {
+            lock (_streamLocker)
+            {
+                FinamLatestTradesWatchdogState state;
+
+                if (_latestTradesWatchdog.TryGetValue(streamId, out state) == false)
+                {
+                    state = new FinamLatestTradesWatchdogState
+                    {
+                        Lease = lease,
+                        LastSeenMessageUtc = lease.LastMessageUtc
+                    };
+                    _latestTradesWatchdog[streamId] = state;
+                }
+
+                return state;
             }
         }
 
@@ -3811,6 +4027,16 @@ namespace OsEngine.Market.Servers.FinamGrpc
             if (lease == null)
             {
                 return;
+            }
+            lock (_streamLocker)
+            {
+                FinamLatestTradesWatchdogState watchdogState;
+
+                if (_latestTradesWatchdog.TryGetValue(StreamId(lease.Kind, lease.Key), out watchdogState))
+                {
+                    // A cleaned lease must not be pinned by watchdog episode state.
+                    watchdogState.Lease = null;
+                }
             }
 
             try
@@ -7142,8 +7368,18 @@ namespace OsEngine.Market.Servers.FinamGrpc
             return TimeZoneInfo.ConvertTimeToUtc(unspecified, _moscowTimeZone);
         }
 
+        // Test seam for deterministic session-window pins. Null keeps production time bit-for-bit.
+        internal static Func<DateTime> MoscowNowForTests;
+
         private DateTime MoscowNow()
         {
+            Func<DateTime> seam = MoscowNowForTests;
+
+            if (seam != null)
+            {
+                return seam();
+            }
+
             return TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, _moscowTimeZone);
         }
 

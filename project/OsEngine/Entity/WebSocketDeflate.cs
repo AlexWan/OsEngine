@@ -51,10 +51,15 @@ namespace OsEngine.Entity.WebSocketOsEngine
         public bool EmitOnPing = false;
 
         /// <summary>
-        /// True: completed content messages alone refresh the data-liveness stamp; keep-alive echo does not.
-        /// Default false keeps the legacy stamp-on-any-frame rule. Set true on XT public links only.
+        /// True: completed non-echo messages alone move the data stamp; keep-alive echo does not.
+        /// False (default): the data stamp also moves on completed keep-alive echo.
+        /// The watchdog dead timeout counts every inbound frame in both modes.
+        /// Set true on XT public links only (XTSpot public, XTFutures public).
         /// </summary>
         public bool StrictDataLiveness { get; set; }
+
+        /// <summary>Outgoing Sec-WebSocket-Extensions offer. Must be set before Connect; ignored afterwards.</summary>
+        public string ExtensionOffer = _extensionOffer;
 
         public void SetProxy(IWebProxy proxy)
         {
@@ -90,8 +95,7 @@ namespace OsEngine.Entity.WebSocketOsEngine
 
         private const int _keepAliveIntervalMs = 30000;
 
-        // Strict mode: the dead timeout counts content messages only; keep-alive echo does not extend liveness.
-        // Default mode keeps the legacy stamp-on-any-frame rule for event-only channels.
+        // Dead timeout measures idle time since the last inbound frame of any kind.
         private const int _keepAliveDeadMs = 90000;
 
         private const int _keepAliveStepMs = 10000;
@@ -149,7 +153,9 @@ namespace OsEngine.Entity.WebSocketOsEngine
                     _stream = transport;
                 }
 
-                Interlocked.Exchange(ref _lastIncomingTicks, DateTime.UtcNow.Ticks);
+                // Seed both stamps: an unstamped fresh socket would trip the watchdog on its first step.
+                Interlocked.Exchange(ref _lastTransportTicks, DateTime.UtcNow.Ticks);
+                Interlocked.Exchange(ref _lastDataTicks, DateTime.UtcNow.Ticks);
                 ReadyState = WebSocketState.Open;
 
                 if (OnOpen != null)
@@ -651,7 +657,7 @@ namespace OsEngine.Entity.WebSocketOsEngine
             request.Append("Connection: Upgrade\r\n");
             request.Append($"Sec-WebSocket-Key: {secKey}\r\n");
             request.Append("Sec-WebSocket-Version: 13\r\n");
-            request.Append($"Sec-WebSocket-Extensions: {_extensionOffer}\r\n");
+            request.Append($"Sec-WebSocket-Extensions: {ExtensionOffer}\r\n");
             request.Append("\r\n");
 
             byte[] requestBytes = Encoding.UTF8.GetBytes(request.ToString());
@@ -865,11 +871,8 @@ namespace OsEngine.Entity.WebSocketOsEngine
                         return;
                     }
 
-                    // Default mode: any inbound frame proves liveness. Strict mode stamps completed content only.
-                    if (StrictDataLiveness == false)
-                    {
-                        Interlocked.Exchange(ref _lastIncomingTicks, DateTime.UtcNow.Ticks);
-                    }
+                    // Transport liveness is stamped per frame before dispatch; protocol ping and pong count as inbound.
+                    Interlocked.Exchange(ref _lastTransportTicks, DateTime.UtcNow.Ticks);
 
                     if (frame.Opcode == _opcodePing)
                     {
@@ -888,12 +891,6 @@ namespace OsEngine.Entity.WebSocketOsEngine
                         if (token.IsCancellationRequested)
                         {
                             return;
-                        }
-
-                        // Strict mode counts the server-initiated close as inbound proof of a living peer.
-                        if (StrictDataLiveness)
-                        {
-                            Interlocked.Exchange(ref _lastIncomingTicks, DateTime.UtcNow.Ticks);
                         }
 
                         int code = frame.Payload.Length >= 2 ? (frame.Payload[0] << 8) | frame.Payload[1] : 0;
@@ -968,10 +965,11 @@ namespace OsEngine.Entity.WebSocketOsEngine
 
                     int deliveredOpcode = messageOpcode;
 
-                    // Strict mode: completed content refreshes liveness; fragments never stamp on their own.
-                    if (StrictDataLiveness && IsKeepAliveEcho(inflated, deliveredOpcode == _opcodeText) == false)
+                    // Strict mode: completed content messages alone refresh data liveness; fragments never stamp.
+                    // Data stamp is mode-dependent: default also refreshes it on keep-alive echo, strict does not.
+                    if (StrictDataLiveness == false || IsKeepAliveEcho(inflated, deliveredOpcode == _opcodeText) == false)
                     {
-                        Interlocked.Exchange(ref _lastIncomingTicks, DateTime.UtcNow.Ticks);
+                        Interlocked.Exchange(ref _lastDataTicks, DateTime.UtcNow.Ticks);
                     }
 
                     message.Dispose();
@@ -1266,11 +1264,11 @@ namespace OsEngine.Entity.WebSocketOsEngine
                         return;
                     }
 
-                    long idleMs = (DateTime.UtcNow.Ticks - Interlocked.Read(ref _lastIncomingTicks)) / TimeSpan.TicksPerMillisecond;
+                    long idleMs = (DateTime.UtcNow.Ticks - Interlocked.Read(ref _lastTransportTicks)) / TimeSpan.TicksPerMillisecond;
 
                     if (idleMs > _keepAliveDeadMs)
                     {
-                        throw new WebSocketException($"XT WebSocket: no data from server for {idleMs / 1000} seconds");
+                        throw new WebSocketException($"XT WebSocket: no inbound frame from server for {idleMs / 1000} seconds");
                     }
 
                     if (idleMs > _keepAliveIntervalMs)
@@ -1577,7 +1575,9 @@ namespace OsEngine.Entity.WebSocketOsEngine
 
         private bool _incomingCompressed;
 
-        private long _lastIncomingTicks;
+        private long _lastTransportTicks;
+
+        private long _lastDataTicks;
 
         #endregion
     }

@@ -53,6 +53,14 @@ namespace OsEngine.Market.FundingLayer.Binance
 
         public string Currency { get; set; } = "USDT";
 
+        public DateTimeOffset? PreviousFundingTimeUtc { get; set; }
+
+        public DateTimeOffset? NextFundingTimeUtc { get; set; }
+
+        public int? FundingIntervalMinutes { get; set; }
+
+        public decimal? CurrentFundingRatePercent { get; set; }
+
         public List<BinanceFundingEvent> Events { get; set; } = new List<BinanceFundingEvent>();
     }
 }

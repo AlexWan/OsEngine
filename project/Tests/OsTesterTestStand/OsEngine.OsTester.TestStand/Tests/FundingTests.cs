@@ -22,6 +22,7 @@ namespace OsEngine.OsTester.TestStand.Tests
         {
             public string Exchange = string.Empty;       // "MOEX", "Bybit", "Binance" (для wiki_funding_* и tester_funding_get_records)
             public string Security = string.Empty;       // имя бумаги в хранилище OsEngine
+            public string FundingSecurity = string.Empty; // имя settled-базы; пусто = Security
             public string SecurityClass = string.Empty;  // класс бумаги (для различения spot/futures у BinanceData), "" если не нужен
             public string ServerType = string.Empty;     // коннектор свечей в OsData
             public string SetName = string.Empty;        // имя сета OsData
@@ -53,10 +54,17 @@ namespace OsEngine.OsTester.TestStand.Tests
 
         public void RunAll()
         {
+            WaitForTesterReady(60);
             TestFundingConfigRoundTrip();
             TestFundingConfigInvalidTimeZone();
             TestFundingAccrual();
             TestFundingRobotSmoke();
+            TestFundingSpreadCaptureSmoke();
+        }
+
+        public void RunSpreadCaptureAll()
+        {
+            TestFundingSpreadCaptureSmoke();
         }
 
         #region Config
@@ -464,6 +472,188 @@ namespace OsEngine.OsTester.TestStand.Tests
             }
         }
 
+        private void TestFundingSpreadCaptureSmoke()
+        {
+            ExchangeCase exchangeCase = new ExchangeCase
+            {
+                Exchange = "Bybit",
+                Security = "BTCUSDT.P",
+                SecurityClass = "",
+                ServerType = "BybitData",
+                SetName = "McpFundingSpreadBybit",
+                TimeZoneId = "UTC"
+            };
+            RunSpreadCaptureCase(exchangeCase, "funding_spread_capture_smoke", false);
+        }
+
+        public void RunMoexSourcesTesterAll()
+        {
+            string sourceFilter = Environment.GetEnvironmentVariable("OSENGINE_FUNDING_SOURCE") ?? string.Empty;
+            ExchangeCase[] cases =
+            {
+                new ExchangeCase { Exchange = "MOEX", Security = "SBERF202409", FundingSecurity = "SBERF", SecurityClass = "", ServerType = "Finam", SetName = "McpFundingMoexFinam", TimeZoneId = "Russian Standard Time" },
+                new ExchangeCase { Exchange = "MOEX", Security = "CNYRUBF", SecurityClass = "", ServerType = "TDataHistory", SetName = "McpFundingMoexTData", TimeZoneId = "Russian Standard Time" }
+            };
+
+            for (int i = 0; i < cases.Length; i++)
+            {
+                if (string.IsNullOrWhiteSpace(sourceFilter) == false
+                    && string.Equals(cases[i].ServerType, sourceFilter, StringComparison.OrdinalIgnoreCase) == false)
+                {
+                    continue;
+                }
+
+                RunSpreadCaptureCase(cases[i], "funding_moex_" + cases[i].ServerType.ToLowerInvariant() + "_tester", true);
+            }
+        }
+
+        private void RunSpreadCaptureCase(ExchangeCase exchangeCase, string method, bool verifyAccrual)
+        {
+            List<SettledFundingEvent> settledEvents = new List<SettledFundingEvent>();
+
+            if (verifyAccrual)
+            {
+                if (!EnsureCachedOrDownloadedFunding(exchangeCase, out settledEvents, out string historyError))
+                {
+                    RecordFail(method, historyError);
+                    return;
+                }
+            }
+            else if (!DownloadFunding(exchangeCase.Exchange, exchangeCase.Security))
+            {
+                RecordFail(method, "не удалось скачать фандинг " + exchangeCase.Security);
+                return;
+            }
+
+            if (!DownloadCandles(exchangeCase))
+            {
+                RecordFail(method, "не удалось скачать свечи " + exchangeCase.Security);
+                return;
+            }
+
+            _context.DataSetName = exchangeCase.SetName;
+
+            if (!SelectDataSet())
+            {
+                RecordFail(method, "не удалось выбрать сет " + exchangeCase.SetName);
+                return;
+            }
+
+            JsonElement originalConfig = default;
+
+            try
+            {
+                if (!TryCaptureFundingConfig(out originalConfig))
+                {
+                    RecordFail(method, "не удалось сохранить funding-конфиг перед spread capture smoke");
+                    return;
+                }
+
+                if (verifyAccrual)
+                {
+                    SetFundingCaseConfig(exchangeCase, true);
+                }
+                else
+                {
+                    SetFundingDisabledForRobotSmoke();
+                }
+
+                _bot = CreateOne("FundingSpreadCapture", "funding_spread_capture_smoke");
+
+                if (string.IsNullOrEmpty(_bot))
+                {
+                    RecordFail(method, "робот FundingSpreadCapture не создан");
+                    return;
+                }
+
+                if (!SetBotParamsStrict(_bot, new Dictionary<string, object>
+                {
+                    ["Regime"] = "On",
+                    ["Volume type"] = "Contracts",
+                    ["Volume"] = 1m,
+                    ["Futures price coefficient"] = 1m,
+                    ["Hedge ratio"] = 1m,
+                    ["Max hedge deviation percent"] = 100m,
+                    ["Futures mode"] = "Off",
+                    ["Spot mode"] = "OnlyLong",
+                    ["Min abs spread percent"] = 0m,
+                    ["Entry window seconds"] = 3600,
+                    ["Min seconds before funding"] = 0,
+                    ["Exit candles after funding"] = verifyAccrual ? 2 : 1,
+                    ["Max holding minutes"] = 10080,
+                    ["Close on data loss"] = false,
+                    ["Close on shutdown"] = false,
+                    ["Check second leg"] = "Off",
+                    ["Use current funding filter"] = "Off",
+                    ["Funding exchange"] = "Auto"
+                }, method))
+                {
+                    return;
+                }
+
+                List<string> tabs = GetSimpleTabNames(_bot);
+
+                if (tabs.Count != 2)
+                {
+                    RecordFail(method, "ожидалось две Simple-вкладки, получено: " + tabs.Count);
+                    return;
+                }
+
+                string security = GetFirstSecurityName();
+
+                if (string.IsNullOrEmpty(security))
+                {
+                    RecordFail(method, "нет бумаги в сете");
+                    return;
+                }
+
+                for (int i = 0; i < tabs.Count; i++)
+                {
+                    if (!ConfigureSimple(_bot, tabs[i], security))
+                    {
+                        RecordFail(method, "не удалось настроить вкладку " + tabs[i]);
+                        return;
+                    }
+                }
+
+                WaitForReconnect();
+                TestMetrics metrics = RunAndGetMetrics();
+
+                if (metrics == null)
+                {
+                    RecordFail(method, "прогон не завершился или отчёт не прочитан");
+                    return;
+                }
+
+                if (metrics.Trades <= 0)
+                {
+                    RecordFail(method, "робот не совершил ни одной сделки");
+                    return;
+                }
+
+                if (verifyAccrual)
+                {
+                    VerifyAccrual(exchangeCase, settledEvents, method);
+                    return;
+                }
+
+                RecordPass(method, "одиночная spot-нога открылась и закрылась через после-событийную свечу; trades=" + metrics.Trades);
+            }
+            catch (Exception error)
+            {
+                RecordFail(method, "spread capture smoke exception: " + error.Message);
+            }
+            finally
+            {
+                DeleteAllRobots();
+
+                if (originalConfig.ValueKind == JsonValueKind.Object)
+                {
+                    RestoreFundingConfig(originalConfig, method);
+                }
+            }
+        }
+
         private void SetFundingCaseConfig(ExchangeCase exchangeCase, bool enabled)
         {
             string response = ToolsCall("tester_funding_set_config", new
@@ -651,7 +841,7 @@ namespace OsEngine.OsTester.TestStand.Tests
                 return $"начислено Binance Special-событие: {eventTimeText}";
             }
 
-            if (GetString(record, "security_name") != exchangeCase.Security)
+            if (GetString(record, "security_name") != GetFundingSecurity(exchangeCase))
             {
                 return $"security_name не совпадает: {GetString(record, "security_name")}";
             }
@@ -727,6 +917,13 @@ namespace OsEngine.OsTester.TestStand.Tests
 
         #region Data preparation
 
+        private static string GetFundingSecurity(ExchangeCase exchangeCase)
+        {
+            return string.IsNullOrWhiteSpace(exchangeCase.FundingSecurity)
+                ? exchangeCase.Security
+                : exchangeCase.FundingSecurity;
+        }
+
         private bool TryGetSettledFundingEvents(ExchangeCase exchangeCase,
             out List<SettledFundingEvent> settledEvents, out string error)
         {
@@ -737,7 +934,7 @@ namespace OsEngine.OsTester.TestStand.Tests
             {
                 string response = QuietCall("wiki_funding_get_history", new
                 {
-                    security_name = exchangeCase.Security,
+                    security_name = GetFundingSecurity(exchangeCase),
                     exchange = exchangeCase.Exchange,
                     date_from = FundFromUtc.ToString("o"),
                     date_to = FundToUtc.ToString("o"),
@@ -793,6 +990,23 @@ namespace OsEngine.OsTester.TestStand.Tests
                 error = "ошибка чтения settled-истории: " + exception.Message;
                 return false;
             }
+        }
+
+        private bool EnsureCachedOrDownloadedFunding(ExchangeCase exchangeCase,
+            out List<SettledFundingEvent> settledEvents, out string error)
+        {
+            if (TryGetSettledFundingEvents(exchangeCase, out settledEvents, out error))
+            {
+                return true;
+            }
+
+            if (!DownloadFunding(exchangeCase.Exchange, GetFundingSecurity(exchangeCase)))
+            {
+                error = "локальная settled-история отсутствует, а скачать funding не удалось: " + error;
+                return false;
+            }
+
+            return TryGetSettledFundingEvents(exchangeCase, out settledEvents, out error);
         }
 
         private bool DownloadFunding(string exchange, string securityName)
@@ -929,7 +1143,20 @@ namespace OsEngine.OsTester.TestStand.Tests
 
             ToolsCall("data_set_off", new { name = exchangeCase.SetName });
 
-            return loaded;
+            return loaded && HasExpectedFundingSetSource(exchangeCase);
+        }
+
+        private bool HasExpectedFundingSetSource(ExchangeCase exchangeCase)
+        {
+            string response = ToolsCall("data_set_settings_get", new { name = exchangeCase.SetName });
+
+            if (!TryParseJson(response, out JsonElement settings))
+            {
+                return false;
+            }
+
+            return GetString(settings, "source") == exchangeCase.ServerType
+                && GetString(settings, "source_name") == exchangeCase.ServerType;
         }
 
         private bool WaitForServerSecurities(string source)
@@ -1046,6 +1273,29 @@ namespace OsEngine.OsTester.TestStand.Tests
                 && GetString(expected, "moex_time_zone") == GetString(actual, "moex_time_zone")
                 && GetString(expected, "bybit_time_zone") == GetString(actual, "bybit_time_zone")
                 && GetString(expected, "binance_time_zone") == GetString(actual, "binance_time_zone");
+        }
+
+        private List<string> GetSimpleTabNames(string botId)
+        {
+            List<string> result = new List<string>();
+            string response = QuietCall("bot_get_sources", new { bot_id = botId });
+
+            if (!TryParseJson(response, out JsonElement root)
+                || !root.TryGetProperty("sources", out JsonElement list)
+                || list.ValueKind != JsonValueKind.Array)
+            {
+                return result;
+            }
+
+            foreach (JsonElement source in list.EnumerateArray())
+            {
+                if (GetString(source, "type") == "Simple")
+                {
+                    result.Add(GetString(source, "name"));
+                }
+            }
+
+            return result;
         }
 
         private string CreateOne(string strategyName, string desiredName)

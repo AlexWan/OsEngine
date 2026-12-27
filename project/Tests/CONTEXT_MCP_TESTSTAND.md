@@ -94,10 +94,10 @@ dotnet run -- [--port 6500] [--api-key ...] [--timeout 60] [--no-wait] [--transp
 
 ## 7. Что на выходе
 
-Фактические полные результаты (21.12.2026): **V2 — 254/258**, **V1 — 268/272**, protocol violations нет. Общий знаменатель уменьшается, если модуль завершается раньше из-за ошибки, поэтому эти числа не являются целевым полным числом проверок.
-
-- V2: `DATA 1/2` на открытии OsData (targeted-повтор **19/19**), `OPTIMIZER 21/24` после MOEX timeout и каскада. Targeted Optimizer: MOEX **22/22**, Bybit **23/23**, Binance **21/22** из-за недоступного архива. `CONFIG_TAB_PAIR 23/23`, `WIKI_FUNDING 10/10`.
-- V1: `SERVER_INSTANCE 7/8` из-за отсутствующих реальных ключей, `OPTIMIZER 24/25` и `CONFIG_TAB_PAIR 21/23` из-за BinanceData. `DATA 19/19`, `TESTER 48/48`, `WIKI_FUNDING 10/10`.
+Фактические результаты:
+- Полные прогоны до последних правок (24.12.2026): **V2 — 275/281**, **V1 — 252/261**, protocol violations нет; падения закрыты targeted-повторами: `Data` V1 **19/19**, `Optimizer` V2/V1 (с `OSENGINE_FUNDING_TEST_EXCHANGE=Binance` при VPN on) **22/22**, `ConfigTabPair` V2 **23/23**, `ServerInstance` V1 **8/8** (локальный `test-secrets.json`), `WikiFunding` V1/V2 **10/10**.
+- Targeted 24.12.2026 после performance-правок: `WikiFunding` V2 **10/10** (6,3 с) и V1 **10/10** (6,5 с) при VPN off; `Optimizer` V2 **22/22** (107,8 с) и V1 **22/22** (130,9 с) с `OSENGINE_FUNDING_TEST_EXCHANGE=Binance` при VPN on. Без фильтра `Optimizer` на VPN on падает на MOEX funding timeout (ISS режется), на VPN off — на загрузке Binance-архива.
+- Полные прогоны после финальных performance-правок и обновления не перезапускались.
 
 Во время прогона — построчно:
 

@@ -141,7 +141,7 @@
 | `data_get_set_status` | Агрегированный статус загрузки сета (`regime`, `status`, `percent_load`, `finished`, `incomplete_loaders`). `finished` — завершена ли загрузка всего сета; `incomplete_loaders` — лоадеры с недогруженными интервалами (`security`, `timeframe`, `status`, `pieces`) |
 | `data_get_security_status` | Статус загрузки бумаги/таймфрейма (`time_start`, `time_end`, `objects_count`, `percent_load`, `pieces`, `status`). `pieces` — прогресс по интервалам (`total`, `loaded`, `missing`, `first_missing`). `timeframe` принимает `"MarketDepthHistory"` |
 | `bot_get_list` | Список загруженных роботов |
-| `bot_create` | Создать нового робота |
+| `bot_create` | Создать нового робота. `name` принимает алиас `bot_name`; при различии `name` и `bot_name` — ошибка |
 | `bot_delete` | Удалить робота |
 | `bot_get_params` | Параметры созданного робота |
 | `bot_set_params` | Установить параметры робота |

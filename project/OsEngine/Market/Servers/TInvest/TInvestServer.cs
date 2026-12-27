@@ -3604,7 +3604,8 @@ namespace OsEngine.Market.Servers.TInvest
                 }
 
                 AbandonDataStreamWrite(streamWrapper, null);
-                SendLogMessage($"Error (re)connecting market data stream {streamWrapper.Name}: {ex.Message}", LogMessageType.Error);
+                SendLogMessage($"Error (re)connecting market data stream {streamWrapper.Name}: {ex.Message}",
+                    IsMdStreamLimitError(ex) ? LogMessageType.System : LogMessageType.Error);
                 SendLogMessage("Reconnect data stream failed: " + streamWrapper.Name + ". " + ex.ToString(), LogMessageType.System);
                 streamWrapper.ArmResubDeadline(DateTime.UtcNow);
                 return false;
@@ -3668,6 +3669,14 @@ namespace OsEngine.Market.Servers.TInvest
                 mutate(updated);
                 _marketDataStreams = updated;
             }
+        }
+
+        private static bool IsMdStreamLimitError(Exception ex)
+        {
+            Exception root = ex is AggregateException agg ? agg.GetBaseException() : ex;
+            return root is RpcException rpc
+                && rpc.StatusCode == StatusCode.ResourceExhausted
+                && string.Equals(rpc.Status.Detail?.Trim(), "80001", StringComparison.Ordinal);
         }
 
         private static readonly TimeSpan _streamWaitTimeout = TimeSpan.FromSeconds(5);
@@ -4285,7 +4294,9 @@ namespace OsEngine.Market.Servers.TInvest
                             // откатываем необжитую обёртку: пустой стрим сервер всё равно завершит (ошибка 80004),
                             // а зомби в списке заставит watchdog воскрешать его бесконечно
                             MutateMarketDataStreams(streams => streams.Remove(streamWrapperCommon));
-                            SendLogMessage("Failed to create market data stream for " + security.Name, LogMessageType.System);
+                            TryAddToPollSubscribed(security);
+                            SendLogMessage("Failed to create market data stream for " + security.Name
+                                + ". Security switched to polling fallback.", LogMessageType.System);
                             return;
                         }
 
@@ -4332,7 +4343,9 @@ namespace OsEngine.Market.Servers.TInvest
                             // откатываем необжитую обёртку: пустой стрим сервер всё равно завершит (ошибка 80004),
                             // а зомби в списке заставит watchdog воскрешать его бесконечно
                             MutateMarketDataStreams(streams => streams.Remove(streamWrapperMarketDepth));
-                            SendLogMessage("Failed to create market data stream for " + security.Name, LogMessageType.System);
+                            TryAddToPollSubscribed(security);
+                            SendLogMessage("Failed to create market data stream for " + security.Name
+                                + ". Security switched to polling fallback.", LogMessageType.System);
                             return;
                         }
 
@@ -4502,7 +4515,11 @@ namespace OsEngine.Market.Servers.TInvest
 
                 if (!duplicateRace)
                 {
-                    SendLogMessage($"Failed to subscribe {security.Name}: {ex.Message}", LogMessageType.Error);
+                    Exception root = ex is AggregateException agg ? agg.GetBaseException() : ex;
+                    bool exhausted = root is RpcException rpc && rpc.StatusCode == StatusCode.ResourceExhausted;
+
+                    SendLogMessage($"Failed to subscribe {security.Name}: {ex.Message}",
+                        IsMdStreamLimitError(ex) ? LogMessageType.System : LogMessageType.Error);
 
                     // REWORK P1-5(b): обходим КОПИЮ списка, снятую под _marketDataStreamLocker —
                     // Add обёрток идёт вне лока, живой список из catch мог дать Collection modified
@@ -4514,9 +4531,6 @@ namespace OsEngine.Market.Servers.TInvest
                             ? new List<MarketDataStreamWrapper>()
                             : new List<MarketDataStreamWrapper>(_marketDataStreams);
                     }
-
-                    Exception root = ex is AggregateException agg ? agg.GetBaseException() : ex;
-                    bool exhausted = root is RpcException rpc && rpc.StatusCode == StatusCode.ResourceExhausted;
 
                     if (exhausted)
                     {
@@ -4591,10 +4605,9 @@ namespace OsEngine.Market.Servers.TInvest
                     return;
                 }
 
-                SendLogMessage("Subscribe failed after retries. Security: " + security.Name
-                    + ". " + ex.ToString(), LogMessageType.Error);
-
                 TryAddToPollSubscribed(security);
+                SendLogMessage("Subscribe failed after retries. Security switched to polling fallback: " + security.Name
+                    + ". " + ex.ToString(), IsMdStreamLimitError(ex) ? LogMessageType.System : LogMessageType.Error);
             }
 
         }
@@ -4855,7 +4868,7 @@ namespace OsEngine.Market.Servers.TInvest
                     streamWrapper.StreamBlockedUntilUtc = DateTime.UtcNow.AddSeconds(120);
                     streamWrapper.StreamBlockCount++;
                     streamWrapper.LastReconnectError = rpcExMd;
-                    bool isStreamLimit = string.Equals(rpcExMd.Status.Detail?.Trim(), "80001", StringComparison.Ordinal);
+                    bool isStreamLimit = IsMdStreamLimitError(rpcExMd);
                     SendLogMessage($"Broker refused stream {streamWrapper.Name} (ResourceExhausted, subs="
                         + streamWrapper.Subscriptions.Count + "). Stream blocked for 120s, respawn suppressed. Detail: "
                         + rpcExMd.Status.Detail, isStreamLimit ? LogMessageType.System : LogMessageType.Error);
@@ -5339,9 +5352,10 @@ namespace OsEngine.Market.Servers.TInvest
         // повторная подписка при отказе или потере подписки (максимум 3 попытки на бумагу)
         private void RetryFailedSubscription(string instrumentUid, string what)
         {
+            Security security = null;
             try
             {
-                Security security = GetSecurityByIdFast(instrumentUid);
+                security = GetSecurityByIdFast(instrumentUid);
 
                 if (security == null)
                 {
@@ -5352,7 +5366,9 @@ namespace OsEngine.Market.Servers.TInvest
 
                 if (count > 3)
                 {
-                    SendLogMessage("Subscribe retry limit reached for " + security.Name + " " + what, LogMessageType.Error);
+                    MoveFailedSubscriptionToPolling(security);
+                    SendLogMessage("Subscribe retry limit reached for " + security.Name + " " + what
+                        + ". Security switched to polling fallback.", LogMessageType.System);
                     return;
                 }
 
@@ -5378,8 +5394,30 @@ namespace OsEngine.Market.Servers.TInvest
             }
             catch (Exception ex)
             {
+                if (security != null)
+                {
+                    MoveFailedSubscriptionToPolling(security);
+                }
                 SendLogMessage("Error retrying subscription: " + ex.ToString(), LogMessageType.Error);
             }
+        }
+
+        private void MoveFailedSubscriptionToPolling(Security security)
+        {
+            lock (_marketDataStreamLocker)
+            {
+                _securityStreamMap.TryRemove(security.NameId, out _);
+
+                if (_marketDataStreams != null)
+                {
+                    for (int i = 0; i < _marketDataStreams.Count; i++)
+                    {
+                        RemoveSubscriptionUnsafe(_marketDataStreams[i], security.NameId);
+                    }
+                }
+            }
+
+            TryAddToPollSubscribed(security);
         }
 
         private void EvaluateReconcileWindow(MarketDataStreamWrapper streamWrapper, DateTime nowUtc)

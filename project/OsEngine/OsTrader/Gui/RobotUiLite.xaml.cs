@@ -112,6 +112,12 @@ namespace OsEngine.OsTrader.Gui
                     return;
                 }
 
+                // arm before station teardown: a frozen teardown must still end in watchdog Kill
+                // the later unblock handler cancels close while blocked, so this arm must not run
+                if (BlockMaster.IsBlocked != true)
+                {
+                    MainWindow.ArmShutdownWatchdog();
+                }
                 _painterServer.Dispose();
                 _painterServer = null;
                 _painter = null;

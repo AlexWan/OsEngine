@@ -384,17 +384,70 @@ namespace OsEngine.OsTrader.Panels.Tab
                     _screener.EmulatorIsOn = CheckBoxIsEmulator.IsChecked.Value;
                 }
 
-                Enum.TryParse(ComboBoxTypeServer.Text.Split('_')[0], true, out _screener.ServerType);
+                ServerType parsedServerType;
+                CandleMarketDataType parsedMarketDataType;
+                CommissionType parsedCommissionType;
+                bool serverTypeOk = TryReadEnumName(ComboBoxTypeServer.Text.Split('_')[0], out parsedServerType);
+                bool marketDataOk = TryReadEnumName(ComboBoxCandleMarketDataType.Text, out parsedMarketDataType);
+                bool commissionOk = TryReadEnumName(ComboBoxCommissionType.Text, out parsedCommissionType);
+
+                if (serverTypeOk == false
+                    || marketDataOk == false
+                    || commissionOk == false)
+                {
+                    if (ComboBoxTypeServer.IsEnabled && serverTypeOk == false)
+                    {
+                        CustomMessageBoxUi serverUi = new CustomMessageBoxUi(OsLocalization.ConvertToLocString("Eng:Server is not selected. Choose a server_Ru:Сервер не выбран. Выберите сервер_"));
+                        serverUi.ShowDialog();
+                        return;
+                    }
+
+                    if (ComboBoxCandleMarketDataType.IsEnabled && marketDataOk == false)
+                    {
+                        CustomMessageBoxUi dataUi = new CustomMessageBoxUi(OsLocalization.ConvertToLocString("Eng:Candle data type is not selected. Choose the candle data type_Ru:Тип данных для свечей не выбран. Выберите тип данных_"));
+                        dataUi.ShowDialog();
+                        return;
+                    }
+
+                    if (ComboBoxCommissionType.IsEnabled && commissionOk == false)
+                    {
+                        CustomMessageBoxUi commissionUi = new CustomMessageBoxUi(OsLocalization.ConvertToLocString("Eng:Commission type is not selected. Choose a commission type_Ru:Тип комиссии не выбран. Выберите тип комиссии_"));
+                        commissionUi.ShowDialog();
+                        return;
+                    }
+
+                    if (serverTypeOk == false)
+                    {
+                        SendNewLogMessage("BotTabScreener. Server type text is not readable. Forced value is kept.", LogMessageType.System);
+                    }
+
+                    if (marketDataOk == false)
+                    {
+                        SendNewLogMessage("BotTabScreener. Candle data type text is not readable. Previous value is kept.", LogMessageType.System);
+                    }
+
+                    if (commissionOk == false)
+                    {
+                        SendNewLogMessage("BotTabScreener. Commission type text is not readable. Previous value is kept.", LogMessageType.System);
+                    }
+                }
+
+                if (serverTypeOk)
+                {
+                    _screener.ServerType = parsedServerType;
+                }
 
                 _screener.ServerName = _selectedServerName;
 
-                CandleMarketDataType createType;
-                Enum.TryParse(ComboBoxCandleMarketDataType.Text, true, out createType);
-                _screener.CandleMarketDataType = createType;
+                if (marketDataOk)
+                {
+                    _screener.CandleMarketDataType = parsedMarketDataType;
+                }
 
-                CommissionType typeCommission;
-                Enum.TryParse(ComboBoxCommissionType.Text, true, out typeCommission);
-                _screener.CommissionType = typeCommission;
+                if (commissionOk)
+                {
+                    _screener.CommissionType = parsedCommissionType;
+                }
 
                 if (ComboBoxClass.SelectedItem != null)
                 {
@@ -445,12 +498,17 @@ namespace OsEngine.OsTrader.Panels.Tab
                             {
                                 string tfStr = ((CandlesParameterString)candlesCur.Parameters[j]).ValueString;
 
-                                TimeFrame tf = TimeFrame.Sec1;
+                                TimeFrame tf;
 
-                                if (Enum.TryParse(tfStr, out tf))
+                                if (TryReadEnumName(tfStr, out tf) == false)
                                 {
-                                    _screener.TimeFrame = tf;
+                                    string logTf = tfStr != null && tfStr.Length > 40 ? tfStr.Substring(0, 40) : tfStr;
+                                    SendNewLogMessage("BotTabScreener. TimeFrame parameter is not readable: '" + logTf + "'. Changes are not applied.", LogMessageType.System);
+                                    MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Time frame is not selected correctly. Choose a valid time frame_Ru:Таймфрейм выбран неверно. Выберите допустимый таймфрейм_"));
+                                    return;
                                 }
+
+                                _screener.TimeFrame = tf;
                             }
                         }
                         break;
@@ -649,8 +707,17 @@ namespace OsEngine.OsTrader.Panels.Tab
         {
             try
             {
+                if (ComboBoxCommissionType.SelectedValue == null)
+                {
+                    return;
+                }
+
                 CommissionType typeCommission;
-                Enum.TryParse(ComboBoxCommissionType.SelectedValue.ToString(), true, out typeCommission);
+                if (TryReadEnumName(ComboBoxCommissionType.SelectedValue.ToString(), out typeCommission) == false)
+                {
+                    _screener.SendNewLogMessage("BotTabScreener. Commission type value is not readable. Value is kept.", LogMessageType.System);
+                    return;
+                }
 
                 if (typeCommission == CommissionType.None)
                 {
@@ -1814,6 +1881,15 @@ namespace OsEngine.OsTrader.Panels.Tab
 
                 string filePath = saveFileDialog.FileName;
 
+                MassSourcesCreator curSettings = GetCurSettings();
+
+                if (curSettings == null)
+                {
+                    CustomMessageBoxUi saveUi = new CustomMessageBoxUi(OsLocalization.ConvertToLocString("Eng:Settings are not saved. Check the server and the candle data type selection_Ru:Настройки не сохранены. Проверьте выбор сервера и типа данных_"));
+                    saveUi.ShowDialog();
+                    return;
+                }
+
                 if (File.Exists(filePath) == false)
                 {
                     using (FileStream stream = File.Create(filePath))
@@ -1821,8 +1897,6 @@ namespace OsEngine.OsTrader.Panels.Tab
                         // do nothin
                     }
                 }
-
-                MassSourcesCreator curSettings = GetCurSettings();
 
                 try
                 {
@@ -1888,6 +1962,28 @@ namespace OsEngine.OsTrader.Panels.Tab
             }
         }
 
+        // A failed parse must never apply default(enum); the caller refuses the save instead.
+        private static bool TryReadEnumName<T>(string raw, out T value) where T : struct
+        {
+            value = default(T);
+
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return false;
+            }
+
+            object parsed;
+
+            if (Enum.TryParse(typeof(T), raw.Trim(), true, out parsed) == false
+                || parsed == null)
+            {
+                return false;
+            }
+
+            value = (T)parsed;
+            return true;
+        }
+
         private MassSourcesCreator GetCurSettings()
         {
             MassSourcesCreator curCreator = new MassSourcesCreator(StartProgram.IsTester);
@@ -1898,14 +1994,25 @@ namespace OsEngine.OsTrader.Panels.Tab
                 curCreator.EmulatorIsOn = CheckBoxIsEmulator.IsChecked.Value;
             }
 
-            Enum.TryParse(ComboBoxTypeServer.Text, true, out curCreator.ServerType);
+            ServerType curServerType;
+            if (TryReadEnumName(ComboBoxTypeServer.Text.Split('_')[0], out curServerType) == false)
+            {
+                return null;
+            }
+            curCreator.ServerType = curServerType;
 
             CandleMarketDataType createType;
-            Enum.TryParse(ComboBoxCandleMarketDataType.Text, true, out createType);
+            if (TryReadEnumName(ComboBoxCandleMarketDataType.Text, out createType) == false)
+            {
+                return null;
+            }
             curCreator.CandleMarketDataType = createType;
 
             CommissionType typeCommission;
-            Enum.TryParse(ComboBoxCommissionType.Text, true, out typeCommission);
+            if (TryReadEnumName(ComboBoxCommissionType.Text, out typeCommission) == false)
+            {
+                return null;
+            }
             curCreator.CommissionType = typeCommission;
 
             if (ComboBoxClass.SelectedItem != null)
@@ -1940,12 +2047,21 @@ namespace OsEngine.OsTrader.Panels.Tab
                         {
                             string tfStr = ((CandlesParameterString)candlesCur.Parameters[j]).ValueString;
 
-                            TimeFrame tf = TimeFrame.Sec1;
+                            TimeFrame tf;
 
-                            if (Enum.TryParse(tfStr, out tf))
+                            if (TryReadEnumName(tfStr, out tf) == false)
                             {
-                                curCreator.TimeFrame = tf;
+                                string logTf = tfStr != null && tfStr.Length > 40 ? tfStr.Substring(0, 40) : tfStr;
+                                SendNewLogMessage("BotTabScreener. TimeFrame parameter is not readable: '" + logTf + "'. Changes are not applied.", LogMessageType.System);
+                                // A console host has no UI to own the modal; the log line keeps the refusal visible.
+                                if (System.Windows.Application.Current != null)
+                                {
+                                    MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Time frame is not selected correctly. Choose a valid time frame_Ru:Таймфрейм выбран неверно. Выберите допустимый таймфрейм_"));
+                                }
+                                return null;
                             }
+
+                            curCreator.TimeFrame = tf;
                         }
                     }
                     break;

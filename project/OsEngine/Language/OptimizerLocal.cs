@@ -191,6 +191,22 @@ namespace OsEngine.Language
             "Eng:Increment type_" +
             "Ru:Тип приращения_");
 
+        public string Message46 => OsLocalization.ConvertToLocString(
+            "Eng:Single test cannot start. Optimization is running._" +
+            "Ru:Одиночный тест не запущен. Сейчас выполняется оптимизация._");
+
+        public string Message47 => OsLocalization.ConvertToLocString(
+            "Eng:Single test is already running. Wait until it completes._" +
+            "Ru:Одиночный тест уже выполняется. Дождитесь его завершения._");
+
+        public string Message48 => OsLocalization.ConvertToLocString(
+            "Eng:Test skipped. Robot data sources have no data for this phase._" +
+            "Ru:Тест пропущен. Источники данных робота не содержат данных за эту фазу._");
+
+        public string Message49 => OsLocalization.ConvertToLocString(
+            "Eng:Test failed. The robot in the optimizer differs from the report robot._" +
+            "Ru:Тест не выполнен. Робот в оптимизаторе отличается от робота отчёта._");
+
         public string Label1 => OsLocalization.ConvertToLocString(
             "Eng:Index securities_" +
             "Ru:Бумаги для индекса_");

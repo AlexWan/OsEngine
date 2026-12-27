@@ -290,7 +290,7 @@ data: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"notic
 2. Спросить: робот, сет, диапазон, бумага, таймфрейм.
 3. `osengine_tester_data_set_config` `{"source_type":"Set","set_name":"OptimizerToTestStend","type_tester_data":"Candle","date_from":"2024-01-01T00:00:00","date_to":"2024-03-31T00:00:00","delete_trades_from_memory":true}`.
 4. Проверить, что бумаги загрузились: `osengine_tester_get_securities` (имена с `.txt`).
-5. `osengine_bot_create` `{"strategy_name":"TwoTimeFramesBot"}` → вернёт `{"name":"TwoTimeFramesBot","number":N}`. Дальше используй **это точное имя** (или `number`) как `bot_id` — без суффикса `_1`.
+5. `osengine_bot_create` `{"strategy_name":"TwoTimeFramesBot"}` → вернёт `{"name":"TwoTimeFramesBot","number":N}`. Дальше используй **это точное имя** (или `number`) как `bot_id` — без суффикса `_1`. Имя задаётся параметром `name`; `bot_name` принимается как его алиас.
 6. `osengine_bot_get_sources` `{"bot_id":"TwoTimeFramesBot"}` → имя вкладки (вкладок может быть несколько — настраивать все).
 7. Настроить **каждую** вкладку: `osengine_bot_set_config_tab_simple` `{"bot_id":"...","tab_name":"...","server_type":"Tester","server_full_name":"Tester","portfolio_name":"GodMode","emulator_is_on":true,"security_name":"SBER.txt","time_frame":"Min30"}`.
 8. Включить робота (в тестере безопасно — заявки виртуальные): `osengine_bot_set_params` `{"bot_id":"...","parameters":{"Regime":"On"}}`.
