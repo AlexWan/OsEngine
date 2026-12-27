@@ -419,12 +419,23 @@ namespace OsEngine.Charts.CandleChart.Indicators
             }
         }
 
+        // Numeric setting strings pass Enum.TryParse as undefined types. Simple keeps Values populated.
+        private void NormalizeTypeCalculationAverage()
+        {
+            if (!Enum.IsDefined(typeof(MovingAverageTypeCalculation), TypeCalculationAverage))
+            {
+                TypeCalculationAverage = MovingAverageTypeCalculation.Simple;
+            }
+        }
+
         /// <summary>
         /// overload last candle
         /// прогрузить только последнюю свечку
         /// </summary>
         private void ProcessOne(List<Candle> candles)
         {
+            NormalizeTypeCalculationAverage();
+
             if (candles == null)
             {
                 return;
@@ -474,6 +485,8 @@ namespace OsEngine.Charts.CandleChart.Indicators
         /// </summary>
         private void ProcessAll(List<Candle> candles)
         {
+            NormalizeTypeCalculationAverage();
+
             if (candles == null)
             {
                 return;
@@ -523,6 +536,8 @@ namespace OsEngine.Charts.CandleChart.Indicators
         /// </summary>
         private void ProcessLast(List<Candle> candles)
         {
+            NormalizeTypeCalculationAverage();
+
             if (candles == null)
             {
                 return;
@@ -892,6 +907,8 @@ namespace OsEngine.Charts.CandleChart.Indicators
         /// </summary>
         private void ProcessOne(List<decimal> values)
         {
+            NormalizeTypeCalculationAverage();
+
             if (values == null)
             {
                 return;
@@ -940,6 +957,8 @@ namespace OsEngine.Charts.CandleChart.Indicators
         /// </summary>
         private void ProcessAll(List<decimal> values)
         {
+            NormalizeTypeCalculationAverage();
+
             if (values == null)
             {
                 return;
@@ -983,6 +1002,8 @@ namespace OsEngine.Charts.CandleChart.Indicators
         /// </summary>
         private void ProcessLast(List<decimal> values)
         {
+            NormalizeTypeCalculationAverage();
+
             if (values == null)
             {
                 return;
