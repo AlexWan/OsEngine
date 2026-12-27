@@ -1356,7 +1356,7 @@ namespace OsEngine.Market.Servers.BCS
             }
         }
 
-        private static readonly string[] FuturesBasesForOptions = new string[] { "Si", "RTS", "BR" };
+        private static readonly string[] FuturesBasesForOptions = new string[] { "Si", "RTS", "BR", "NG" };
 
         private const int FuturesOptionsCapPerBase = 6;
 
@@ -1391,7 +1391,7 @@ namespace OsEngine.Market.Servers.BCS
 
             if (tickers.Count == 0)
             {
-                SendLogMessage("Futures options skipped: no active futures among Si/RTS/BR bases", LogMessageType.System);
+                SendLogMessage("Futures options skipped: no active futures among Si/RTS/BR/NG bases", LogMessageType.System);
             }
 
             return tickers;
