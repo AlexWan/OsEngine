@@ -14,6 +14,8 @@ using OsEngine.Language;
 using System.Windows.Forms;
 using OsEngine.Market.Connectors;
 using OsEngine.Market;
+using System.Windows.Threading;
+using MessageBox = System.Windows.MessageBox;
 
 namespace OsEngine.OsTrader.Panels.Tab
 {
@@ -224,6 +226,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
                 if (string.IsNullOrEmpty(security))
                 {
+                    MessageBox.Show(OsLocalization.ConvertToLocString("Eng:No security is selected. Select a security in the table_Ru:Бумага не выбрана. Выберите бумагу в таблице_"));
                     return;
                 }
 
@@ -569,6 +572,9 @@ namespace OsEngine.OsTrader.Panels.Tab
         {
             try
             {
+                string selectionBefore = GetSelectedSecurity();
+                Dispatcher.BeginInvoke(new Action<string>(SignalSelectionLost), DispatcherPriority.Background, selectionBefore);
+
                 _gridSecurities.Rows.Clear();
 
                 List<IServer> serversAll = ServerMaster.GetServers();
@@ -883,6 +889,35 @@ namespace OsEngine.OsTrader.Panels.Tab
             }
 
             return security;
+        }
+
+        // Reload can drop an unsaved or unsupported selection. Signal it outside the reload cascade.
+        private void SignalSelectionLost(string previousSelection)
+        {
+            try
+            {
+                if (_gridSecurities == null)
+                {
+                    return;
+                }
+
+                if (string.IsNullOrEmpty(previousSelection))
+                {
+                    return;
+                }
+
+                if (GetSelectedSecurity() == previousSelection)
+                {
+                    return;
+                }
+
+                SendNewLogMessage("PoligonSecurityAdd. Selection was reset after reload. Select a security again.", LogMessageType.System);
+                MessageBox.Show(OsLocalization.ConvertToLocString("Eng:Selection was reset. Select a security again._Ru:Выбор сброшен. Выберите бумагу заново_"));
+            }
+            catch (Exception error)
+            {
+                SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
         }
 
         #endregion
