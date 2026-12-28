@@ -595,7 +595,7 @@ tasklist //FI "IMAGENAME eq OsEngine.exe"
    ./mcp_call.sh bot_set_params '{"bot_id":"AlgoStart1LinearRegression_1","parameters":{"Regime":"On","Volatility cluster to trade":0}}'
    ```
 
-10. Запустить тест (опционально `strict_specs:true` — проверить положительные `Lot`/`PriceStep`/`PriceStepCost`; при неполной спецификации вернётся ошибка списком):
+10. Запустить тест (опционально `strict_specs:true` — проверить положительные `Lot`/`PriceStep`/`PriceStepCost`; при неполной спецификации вернётся ошибка списком; при отказе запуска или таймауте 30 с ожидания блокировки активных заявок возвращается ошибка):
     ```bash
     ./mcp_call.sh tester_start '{"fast_forward":true}'
     ```
