@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Headless regression matrix for the Alor order-move response parser TryGetMovedOrderNumber.
+       Kept out of OsEngine.sln on purpose: standalone run, same canon as OsEngine.MfdParseUnits.
+       EngineBin selects the engine bin under test; default is the repo bin\Debug.
+       Override with -p:EngineBin=&lt;path&gt; to point the reference at another build. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>OsEngine.Alor.MovePriceUnits</AssemblyName>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <EngineBin>$(MSBuildThisFileDirectory)..\..\OsEngine\bin\Debug</EngineBin>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="OsEngine"><HintPath>$(EngineBin)\OsEngine.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>
