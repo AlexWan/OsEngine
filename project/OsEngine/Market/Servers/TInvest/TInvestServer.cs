@@ -397,16 +397,11 @@ namespace OsEngine.Market.Servers.TInvest
                                 ordersFails = _ordersStreamReconnectFails;
                             }
 
-                            // Below the third recorded death keep the connector alive; the cooldown paces the attempts
-                            if (ordersFails < 3)
-                            {
-                                Thread.Sleep(2000);
-                                _isReconnectByOrdersData = false;
-                                continue;
-                            }
-
                             SendLogMessage("Orders stream reconnect failed. Recorded stream deaths: " + ordersFails
-                                + ". Full reconnect", LogMessageType.System);
+                                + ". Connector stays online; the operations stream will retry with backoff.", LogMessageType.System);
+                            Thread.Sleep(2000);
+                            _isReconnectByOrdersData = false;
+                            continue;
                         }
                         else if (lostStreamName == "Portfolio data stream")
                         {
@@ -452,7 +447,6 @@ namespace OsEngine.Market.Servers.TInvest
                                 }
 
                                 bool mdHoldWasActive = IsMdResubHoldActive();
-                                bool fix472Escalate = false;
                                 if (streamToReconnect.StreamBlockCount >= 3)
                                 {
                                     ArmMdResubHold();
@@ -462,11 +456,12 @@ namespace OsEngine.Market.Servers.TInvest
                                         continue;
                                     }
 
-                                    fix472Escalate = true;
                                     SendLogMessage("Stream " + streamToReconnect.Name
-                                        + " blocked 3 times (token stream budget). Forced disconnect. Last error: "
+                                        + " blocked 3 times (token stream budget). Market data remains in polling mode. Last error: "
                                         + (streamToReconnect.LastReconnectError == null
                                             ? "(none)" : streamToReconnect.LastReconnectError.Message), LogMessageType.System);
+                                    Thread.Sleep(2000);
+                                    continue;
                                 }
                                 else if (mdHoldWasActive)
                                 {
@@ -502,7 +497,7 @@ namespace OsEngine.Market.Servers.TInvest
                                     continue;
                                 }
 
-                                if (!fix472Escalate && TryReconnectDataStream(streamToReconnect) == true)
+                                if (TryReconnectDataStream(streamToReconnect) == true)
                                 {
                                     streamToReconnect.LastMessageTime = DateTime.UtcNow;
                                     SendLogMessage(OsLocalization.Market.Label295 + $"\n{streamToReconnect.Name}. ConnectionCheckThread()", LogMessageType.System);
@@ -510,13 +505,29 @@ namespace OsEngine.Market.Servers.TInvest
                                     continue;
                                 }
 
-                                if (!fix472Escalate && HasFreshResourceExhausted())
+                                if (HasFreshResourceExhausted())
                                 {
                                     ArmMdResubHold();
                                     Thread.Sleep(2000);
                                     continue;
                                 }
+
+                                SweepDeadMarketDataWrappers();
+                                Thread.Sleep(2000);
+                                continue;
                             }
+
+                            Thread.Sleep(2000);
+                            continue;
+                        }
+
+                        if (lostStreamName == "Portfolio data stream"
+                            || lostStreamName == "Positions data stream")
+                        {
+                            _isReconnectByPingPortfoliosData = false;
+                            SendLogMessage(lostStreamName + " reconnect failed. Connector stays online; the service stream will retry.", LogMessageType.System);
+                            Thread.Sleep(2000);
+                            continue;
                         }
 
                         _isReconnectByOrdersData = false;
@@ -2769,8 +2780,9 @@ namespace OsEngine.Market.Servers.TInvest
                 {
                     if (sl.Streams[j].Contains("MarketDataStreamService"))
                     {
-                        // запас в один стрим - на переподключение
-                        maxStreams = Math.Max(2, sl.Limit - 1);
+                        // Лимит тарифа уже общий для всех stream-соединений группы.
+                        // Дополнительный скрытый резерв здесь только уменьшает доступный пул.
+                        maxStreams = sl.Limit;
 
                         mdLimit = sl.Limit;
                         mdOpen = sl.Open;
@@ -2916,6 +2928,51 @@ namespace OsEngine.Market.Servers.TInvest
             });
         }
 
+        private void SwitchAllMarketDataToPolling(string reason)
+        {
+            List<string> instrumentIds = new List<string>();
+
+            lock (_marketDataStreamLocker)
+            {
+                // Hold и teardown — одна атомарная операция: новый SubscribeLoop
+                // не должен проскочить между очисткой стримов и запретом переподписки.
+                ArmMdResubHold();
+
+                if (_securityStreamMap != null)
+                {
+                    instrumentIds.AddRange(_securityStreamMap.Keys);
+                }
+
+                List<MarketDataStreamWrapper> streams = _marketDataStreams;
+                if (streams != null)
+                {
+                    for (int i = 0; i < streams.Count; i++)
+                    {
+                        CloseDataStreamClient(streams[i], TimeSpan.FromSeconds(1));
+                    }
+                }
+
+                if (_securityStreamMap != null)
+                {
+                    _securityStreamMap.Clear();
+                }
+
+                _marketDataStreams = new List<MarketDataStreamWrapper>();
+                _useStreamForMarketData = false;
+            }
+
+            for (int i = 0; i < instrumentIds.Count; i++)
+            {
+                if (_securitiesDictionary.TryGetValue(instrumentIds[i], out Security security))
+                {
+                    TryAddToPollSubscribed(security);
+                }
+            }
+
+            SendLogMessage("All market data subscriptions switched to polling. Operations and order streams are untouched. Reason: "
+                + reason + ". Instruments: " + instrumentIds.Count, LogMessageType.System);
+        }
+
         private int GetFreeMdStreamSlots()
         {
             if (IsMdResubHoldActive())
@@ -2935,7 +2992,18 @@ namespace OsEngine.Market.Servers.TInvest
             }
 
             List<MarketDataStreamWrapper> streamsForCount = _marketDataStreams;
-            int localCount = streamsForCount == null ? 0 : streamsForCount.Count;
+            int localCount = 0;
+            if (streamsForCount != null)
+            {
+                for (int i = 0; i < streamsForCount.Count; i++)
+                {
+                    MarketDataStreamWrapper wrapper = streamsForCount[i];
+                    if (wrapper.IsConnected && wrapper.StreamClient != null)
+                    {
+                        localCount++;
+                    }
+                }
+            }
 
             // U-03: снимок читается целиком под тем же локом — согласованная пара (тариф, кэп)
             int limitMd;
@@ -2948,42 +3016,21 @@ namespace OsEngine.Market.Servers.TInvest
                 localFree = Math.Max(0, _maxMarketDataStreams - localCount);
             }
 
+            // Неизвестная квота не должна превращаться в разрешение создать стрим.
+            // Обычный polling продолжает работать до следующего успешного GetUserTariff.
             if (limitMd <= 0)
-                return localFree;
-
-            int serverFree = Math.Max(0, limitMd - 1 - Math.Max(openMd, localCount + 3));
-
-            // Open>Limit is a contradictory snapshot: allow capped revival while no wrapper is R5-blocked
-            if (openMd > limitMd && localFree > 0)
             {
-                bool anyR5Blocked = false;
-
-                if (streamsForCount != null)
-                {
-                    foreach (MarketDataStreamWrapper wrapper in streamsForCount)
-                    {
-                        if (DateTime.UtcNow < wrapper.StreamBlockedUntilUtc)
-                        {
-                            anyR5Blocked = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (anyR5Blocked == false)
-                {
-                    serverFree = Math.Max(serverFree, Math.Min(2, localFree));
-                }
-
-                // Stale Open makes this branch recur; throttle the decision line out of subscription noise
                 if (DateTime.UtcNow - _bonusDecisionLogUtc > TimeSpan.FromSeconds(60))
                 {
                     _bonusDecisionLogUtc = DateTime.UtcNow;
-                    SendLogMessage("MD bonus decision: Open=" + openMd + " Limit=" + limitMd
-                        + " result=" + (anyR5Blocked ? "suppressed_by_R5" : "granted"), LogMessageType.System);
+                    SendLogMessage("MD stream quota is unavailable. New streams are blocked; polling remains active.", LogMessageType.System);
                 }
+                return 0;
             }
 
+            // Open — серверный счётчик, localCount — только живые локальные вызовы.
+            // Никаких бонусов при Open > Limit и скрытого запаса "+3": это и создавало каскад 80001.
+            int serverFree = Math.Max(0, limitMd - Math.Max(openMd, localCount));
             return Math.Min(serverFree, localFree);
         }
 
@@ -3474,6 +3521,15 @@ namespace OsEngine.Market.Servers.TInvest
                 {
                     CloseDataStreamClient(streamWrapper, _streamWaitTimeout);
 
+                    // CloseAsync/Dispose освобождает серверный слот не мгновенно. Проверяем квоту
+                    // уже после закрытия старого вызова и под тем же single-flight локом.
+                    _tariffMdStreamTime = DateTime.MinValue;
+                    if (GetFreeMdStreamSlots() <= 0)
+                    {
+                        SwitchAllMarketDataToPolling("no free stream slot after closing " + streamWrapper.Name);
+                        return false;
+                    }
+
                     streamWrapper.StreamClient = _marketDataStreamClient.MarketDataStream(headers: _gRpcMetadata,
                         cancellationToken: _cancellationTokenSource.Token);
 
@@ -3601,6 +3657,11 @@ namespace OsEngine.Market.Servers.TInvest
                 {
                     NoteResourceExhausted();
                     streamWrapper.LastReconnectError = rpc;
+
+                    if (IsMdStreamLimitError(ex))
+                    {
+                        SwitchAllMarketDataToPolling("80001 while restoring " + streamWrapper.Name);
+                    }
                 }
 
                 AbandonDataStreamWrite(streamWrapper, null);
@@ -4193,6 +4254,42 @@ namespace OsEngine.Market.Servers.TInvest
             }
         }
 
+        // Брокер ограничивает общее число подписок внутри одного стрима.
+        // Info сюда не входит; trades, order books, candles и last price суммируются.
+        private static int GetSubscriptionLoad(MarketDataStreamWrapper wrapper)
+        {
+            int count = 0;
+
+            for (int i = 0; i < wrapper.Subscriptions.Count; i++)
+            {
+                MarketDataRequest request = wrapper.Subscriptions[i];
+
+                if (request.SubscribeTradesRequest != null)
+                {
+                    count += request.SubscribeTradesRequest.Instruments.Count;
+                }
+                if (request.SubscribeOrderBookRequest != null)
+                {
+                    count += request.SubscribeOrderBookRequest.Instruments.Count;
+                }
+                if (request.SubscribeLastPriceRequest != null)
+                {
+                    count += request.SubscribeLastPriceRequest.Instruments.Count;
+                }
+                if (request.SubscribeCandlesRequest != null)
+                {
+                    count += request.SubscribeCandlesRequest.Instruments.Count;
+                }
+            }
+
+            return count;
+        }
+
+        private static bool HasSubscriptionCapacity(MarketDataStreamWrapper wrapper)
+        {
+            return GetSubscriptionLoad(wrapper) < 99;
+        }
+
         // Reuse a disconnected wrapper with live subscriptions: no new stream, no new budget slot
         private MarketDataStreamWrapper TryReuseDisconnectedWrapper(string streamSuffix)
         {
@@ -4211,7 +4308,7 @@ namespace OsEngine.Market.Servers.TInvest
             {
                 if (wrapper.IsConnected == false
                     && wrapper.Subscriptions.Count > 0
-                    && wrapper.Subscriptions.Count < 99
+                    && HasSubscriptionCapacity(wrapper)
                     && wrapper.Name.EndsWith(streamSuffix)
                     && DateTime.UtcNow >= wrapper.StreamBlockedUntilUtc)
                 {
@@ -4267,7 +4364,7 @@ namespace OsEngine.Market.Servers.TInvest
                 List<MarketDataStreamWrapper> mdStreamsSnapshot = _marketDataStreams;
 
                 MarketDataStreamWrapper streamWrapperCommon =
-                             mdStreamsSnapshot.FirstOrDefault(s => s.Subscriptions.Count < 99 // 99 topics per stream. 
+                             mdStreamsSnapshot.FirstOrDefault(s => HasSubscriptionCapacity(s)
                              && s.IsConnected == true
                              && s.Name.EndsWith("Common"));
 
@@ -4316,7 +4413,7 @@ namespace OsEngine.Market.Servers.TInvest
                 mdStreamsSnapshot = _marketDataStreams;
 
                 MarketDataStreamWrapper streamWrapperMarketDepth =
-                  mdStreamsSnapshot.FirstOrDefault(s => s.Subscriptions.Count < 99 // 99 topics per stream. 
+                  mdStreamsSnapshot.FirstOrDefault(s => HasSubscriptionCapacity(s)
                   && s.IsConnected == true
                   && s.Name.EndsWith("MarketDepth"));
 
@@ -4535,7 +4632,7 @@ namespace OsEngine.Market.Servers.TInvest
                     if (exhausted)
                     {
                         NoteResourceExhausted();
-                        ArmMdResubHold();
+                        SwitchAllMarketDataToPolling("ResourceExhausted while subscribing " + security.Name);
                     }
 
                     foreach (var ackWrapper in ackWrappers)
@@ -4794,6 +4891,14 @@ namespace OsEngine.Market.Servers.TInvest
 
         private Dictionary<string, OpenInterest> _openInterestData = new Dictionary<string, OpenInterest>(); // save open interest data to use later in trade updates
 
+        private static readonly int[] _streamReconnectBackoffSeconds = { 30, 60, 120, 240, 300 };
+
+        private static int GetStreamReconnectBackoffSeconds(int previousFailures)
+        {
+            int index = Math.Max(0, Math.Min(previousFailures, _streamReconnectBackoffSeconds.Length - 1));
+            return _streamReconnectBackoffSeconds[index];
+        }
+
         private async Task ReadStream(MarketDataStreamWrapper streamWrapper)
         {
             // запоминаем клиент, которого читает именно этот таск.
@@ -4838,6 +4943,7 @@ namespace OsEngine.Market.Servers.TInvest
             }
             catch (Exception ex)
             {
+                bool switchQuotaToPolling = false;
                 bool isCancelled =
                     ex is OperationCanceledException
                     || ex is ObjectDisposedException // старый читатель после реконнекта - штатно, не шумим
@@ -4865,17 +4971,29 @@ namespace OsEngine.Market.Servers.TInvest
                     && streamWrapper.Subscriptions.Count > 0)
                 {
                     NoteResourceExhausted();
-                    streamWrapper.StreamBlockedUntilUtc = DateTime.UtcNow.AddSeconds(120);
+                    int reconnectDelaySeconds = GetStreamReconnectBackoffSeconds(streamWrapper.StreamBlockCount);
+                    streamWrapper.StreamBlockedUntilUtc = DateTime.UtcNow.AddSeconds(reconnectDelaySeconds);
                     streamWrapper.StreamBlockCount++;
                     streamWrapper.LastReconnectError = rpcExMd;
                     bool isStreamLimit = IsMdStreamLimitError(rpcExMd);
+                    switchQuotaToPolling = isStreamLimit;
                     SendLogMessage($"Broker refused stream {streamWrapper.Name} (ResourceExhausted, subs="
-                        + streamWrapper.Subscriptions.Count + "). Stream blocked for 120s, respawn suppressed. Detail: "
+                        + streamWrapper.Subscriptions.Count + $"). Stream blocked for {reconnectDelaySeconds}s, respawn suppressed. Detail: "
                         + rpcExMd.Status.Detail, isStreamLimit ? LogMessageType.System : LogMessageType.Error);
                 }
 
                 SendLogMessage($"TInvest stream {streamWrapper.Name} exception: " + ex.Message, LogMessageType.System);
                 streamWrapper.IsConnected = false;
+
+                if (switchQuotaToPolling)
+                {
+                    // Нельзя ждать завершение ReadingTask из самого ReadingTask.
+                    // MD-only teardown выполняется отдельно после выхода читателя.
+                    ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        SwitchAllMarketDataToPolling("80001 from market data reader " + streamWrapper.Name);
+                    });
+                }
             }
         }
 
@@ -5935,15 +6053,9 @@ namespace OsEngine.Market.Servers.TInvest
                         }
                     }
 
-                    // need to reconnect everything
-                    if (ServerStatus != ServerConnectStatus.Disconnect)
-                    {
-                        SendLogMessage(OsLocalization.Market.Label294 + "\nPortfolio\n" + message, LogMessageType.System);
-                        SendMessageOnReconnectInErrorLog();
-                        ServerStatus = ServerConnectStatus.Disconnect;
-                        DisconnectEvent?.Invoke();
-                    }
-                    Thread.Sleep(5000);
+                    SendLogMessage("Portfolio stream error. Connector stays online; the stream will retry independently. " + message,
+                        LogMessageType.System);
+                    Thread.Sleep(10000);
                 }
             }
         }
@@ -5965,6 +6077,20 @@ namespace OsEngine.Market.Servers.TInvest
             {
                 return false;
             }
+        }
+
+        private static bool RemoveExplicitlyClosedPosition(Portfolio portfolio, Security security, long balance, long blocked)
+        {
+            if (balance != 0 || blocked != 0)
+            {
+                return false;
+            }
+
+            if (portfolio.PositionOnBoard != null)
+            {
+                portfolio.PositionOnBoard.RemoveAll(p => p.SecurityNameCode == security.Name);
+            }
+            return true;
         }
 
         private async void PositionsMessageReader()
@@ -6027,6 +6153,9 @@ namespace OsEngine.Market.Servers.TInvest
                                 continue;
                             }
 
+                            // PositionsStream присылает изменения, а не полный снимок счёта.
+                            // Отсутствие инструмента в сообщении ничего не означает: удаляем позицию
+                            // только когда сам брокер явно прислал нулевые balance и blocked.
                             for (int i = 0; i < posData.Securities.Count; i++)
                             {
                                 PositionsSecurities pos = posData.Securities[i];
@@ -6034,6 +6163,11 @@ namespace OsEngine.Market.Servers.TInvest
                                 Security posSecurity = GetSecurityByUidOrApi(pos.InstrumentUid);
 
                                 if (posSecurity == null)
+                                {
+                                    continue;
+                                }
+
+                                if (RemoveExplicitlyClosedPosition(portf, posSecurity, pos.Balance, pos.Blocked))
                                 {
                                     continue;
                                 }
@@ -6066,6 +6200,11 @@ namespace OsEngine.Market.Servers.TInvest
                                     continue;
                                 }
 
+                                if (RemoveExplicitlyClosedPosition(portf, posSecurity, pos.Balance, pos.Blocked))
+                                {
+                                    continue;
+                                }
+
                                 PositionOnBoard newPos = new PositionOnBoard();
 
                                 newPos.PortfolioName = portf.Number;
@@ -6085,6 +6224,11 @@ namespace OsEngine.Market.Servers.TInvest
                                 Security posSecurity = GetSecurityByUidOrApi(pos.InstrumentUid);
 
                                 if (posSecurity == null)
+                                {
+                                    continue;
+                                }
+
+                                if (RemoveExplicitlyClosedPosition(portf, posSecurity, pos.Balance, pos.Blocked))
                                 {
                                     continue;
                                 }
@@ -6152,15 +6296,9 @@ namespace OsEngine.Market.Servers.TInvest
                         }
                     }
 
-                    // need to reconnect everything
-                    if (ServerStatus != ServerConnectStatus.Disconnect)
-                    {
-                        SendLogMessage(OsLocalization.Market.Label294 + "\nPositions\n" + message, LogMessageType.System);
-                        SendMessageOnReconnectInErrorLog();
-                        ServerStatus = ServerConnectStatus.Disconnect;
-                        DisconnectEvent?.Invoke();
-                    }
-                    Thread.Sleep(5000);
+                    SendLogMessage("Positions stream error. Connector stays online; the stream will retry independently. " + message,
+                        LogMessageType.System);
+                    Thread.Sleep(10000);
                 }
             }
         }
@@ -6490,15 +6628,9 @@ namespace OsEngine.Market.Servers.TInvest
                         continue;
                     }
 
-                    // need to reconnect everything
-                    if (ServerStatus != ServerConnectStatus.Disconnect)
-                    {
-                        SendLogMessage(OsLocalization.Market.Label294 + "\nOrders\n" + message, LogMessageType.System);
-                        SendMessageOnReconnectInErrorLog();
-                        ServerStatus = ServerConnectStatus.Disconnect;
-                        DisconnectEvent?.Invoke();
-                    }
-                    Thread.Sleep(5000);
+                    SendLogMessage("Orders stream error. Connector stays online; the stream will retry independently. " + message,
+                        LogMessageType.System);
+                    Thread.Sleep(10000);
                 }
             }
         }
