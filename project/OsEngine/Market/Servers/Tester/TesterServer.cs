@@ -973,14 +973,21 @@ namespace OsEngine.Market.Servers.Tester
 
         #region Management
 
+        private const int OrdersActiveLockTimeoutMs = 30000;
+
         public void TestingStart()
+        {
+            TryStartTesting();
+        }
+
+        internal bool TryStartTesting()
         {
             try
             {
                 if (_lastStartSecurityTime.AddSeconds(5) > DateTime.Now)
                 {
                     SendLogMessage(OsLocalization.Market.Message97, LogMessageType.Error);
-                    return;
+                    return false;
                 }
 
                 // The period is checked before the pause write: a period refusal must leave a running session untouched
@@ -992,15 +999,25 @@ namespace OsEngine.Market.Servers.Tester
                 if (TimeStart == DateTime.MinValue)
                 {
                     SendLogMessage(OsLocalization.Market.Message47, LogMessageType.System);
-                    return;
+                    return false;
                 }
 
                 // the end earlier than the start is not a period: it would stop the test on the first tick by the timer message
                 if (TimeEnd <= TimeStart)
                 {
                     SendLogMessage(OsLocalization.Market.Label376, LogMessageType.System);
-                    return;
+                    return false;
                 }
+
+                // Fail before mutating TesterRegime, candles, portfolio or NumberGen if the active-orders lock is stuck.
+                // A single stopwatch enforces the 30s total budget across the pre-check and final clear.
+                System.Diagnostics.Stopwatch lockWaitWatch = System.Diagnostics.Stopwatch.StartNew();
+                if (!TryWaitOrdersLockForStart(OrdersActiveLockTimeoutMs))
+                {
+                    SendLogMessage("Tester start timed out waiting for active orders", LogMessageType.Error);
+                    return false;
+                }
+                lockWaitWatch.Stop();
 
                 bool resumeFromPause = TesterRegime != TesterRegime.NotActive;
 
@@ -1098,7 +1115,7 @@ namespace OsEngine.Market.Servers.Tester
                 if (_candleManager.ActiveSeriesCount == 0)
                 {
                     SendLogMessage(OsLocalization.Market.Message38, LogMessageType.Error);
-                    return;
+                    return false;
                 }
 
                 // The start notice is emitted once the run is committed and nothing above refused it
@@ -1140,9 +1157,12 @@ namespace OsEngine.Market.Servers.Tester
                 _ordersEmitDepth++;
                 try
                 {
-                    lock (_ordersActiveLocker)
+                    int remainingLockWaitMs = Math.Max(0, OrdersActiveLockTimeoutMs - (int)lockWaitWatch.ElapsedMilliseconds);
+                    if (!TryClearOrdersForStart(remainingLockWaitMs))
                     {
-                        OrdersActive.Clear();
+                        TesterRegime = TesterRegime.NotActive;
+                        SendLogMessage("Tester start timed out waiting for active orders", LogMessageType.Error);
+                        return false;
                     }
                 }
                 finally
@@ -1181,10 +1201,52 @@ namespace OsEngine.Market.Servers.Tester
                 }
 
                 TesterRegime = TesterRegime.Play;
+                return true;
             }
             catch (Exception ex)
             {
                 SendLogMessage(ex.ToString(), LogMessageType.Error);
+                return false;
+            }
+        }
+
+        internal bool TryWaitOrdersLockForStart(int timeoutMs)
+        {
+            bool lockTaken = false;
+            try
+            {
+                Monitor.TryEnter(_ordersActiveLocker, timeoutMs, ref lockTaken);
+                return lockTaken;
+            }
+            finally
+            {
+                if (lockTaken)
+                {
+                    Monitor.Exit(_ordersActiveLocker);
+                }
+            }
+        }
+
+        internal bool TryClearOrdersForStart(int timeoutMs)
+        {
+            bool lockTaken = false;
+            try
+            {
+                Monitor.TryEnter(_ordersActiveLocker, timeoutMs, ref lockTaken);
+                if (!lockTaken)
+                {
+                    return false;
+                }
+
+                OrdersActive.Clear();
+                return true;
+            }
+            finally
+            {
+                if (lockTaken)
+                {
+                    Monitor.Exit(_ordersActiveLocker);
+                }
             }
         }
 

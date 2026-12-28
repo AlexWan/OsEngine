@@ -273,7 +273,7 @@ data: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"notic
 8. `osengine_bot_get_config_tab_screener` `{"bot_id":"...","tab_name":"..."}` → проверить `tabs_count` = число бумаг, `securities`, `time_frame`. Сразу после настройки `tabs_count` может быть `0` — внутренние вкладки создаются лениво, перепроверь через 3–5 c.
 9. Включить робота. Для `AlgoStart1LinearRegression` с малым числом бумаг отключить волатильностный кластер, иначе фильтр не допустит ни одной сделки:
    `osengine_bot_set_params` `{"bot_id":"...","parameters":{"Regime":"On","Volatility cluster to trade":0}}`.
-10. `osengine_tester_start` `{"fast_forward":true}` (опционально `{"fast_forward":true,"strict_specs":true}` — до старта проверить положительные `Lot`/`PriceStep`/`PriceStepCost`; при неполной спецификации вернётся ошибка списком).
+10. `osengine_tester_start` `{"fast_forward":true}` (опционально `{"fast_forward":true,"strict_specs":true}` — до старта проверить положительные `Lot`/`PriceStep`/`PriceStepCost`; при неполной спецификации вернётся ошибка списком). При отказе запуска (период, подписки или таймаут 30 с ожидания блокировки активных заявок) возвращается ошибка.
 11. Ждать окончания: `osengine_tester_get_status` до `regime: Pause` и `time_now == time_end`.
 12. `osengine_bot_journal_get_statistics` `{"bot_name":"...","side":"All"}` → `deals_count > 0` = скринер торговал. На коротком периоде `deals_count: 0` — это норма (стратегии нужен прогрев + длинный диапазон), а не ошибка.
 13. `osengine_tester_stop`, `osengine_bot_delete` `{"bot_id":"..."}`.

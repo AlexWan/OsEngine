@@ -912,7 +912,10 @@ namespace OsEngine.MCP.Modules
                 if (errors.Count > 0) throw new InvalidOperationException(string.Join("; ", errors));
             }
 
-            server.TestingStart();
+            if (!server.TryStartTesting())
+            {
+                throw new InvalidOperationException("Tester start failed. Check the test period, subscriptions and tester log before retrying.");
+            }
 
             if (enableFastForward && server.TesterRegime == TesterRegime.Play)
             {

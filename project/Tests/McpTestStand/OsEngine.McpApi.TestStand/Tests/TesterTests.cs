@@ -37,6 +37,7 @@ namespace OsEngine.McpApi.TestStand.Tests
 
             TestStrictSpecsSchema();
             TestOpenMode();
+            TestStartRefusalReturnsError();
             TestDataConfiguration();
             TestExecutionConfiguration();
             TestPortfolioConfiguration();
@@ -1743,6 +1744,30 @@ namespace OsEngine.McpApi.TestStand.Tests
             {
                 _context.PrintResponse("");
                 _context.RecordFail(Module, createMethod, error.Message);
+            }
+        }
+
+        private void TestStartRefusalReturnsError()
+        {
+            const string method = "tester_start_refusal_returns_error";
+
+            try
+            {
+                string response = _context.Client.ToolsCall("tester_start", new { });
+                bool isError = !string.IsNullOrEmpty(response)
+                    && (response.Contains("\"isError\":true", StringComparison.OrdinalIgnoreCase)
+                        || response.Contains("\"error\"", StringComparison.OrdinalIgnoreCase));
+                if (!isError)
+                {
+                    _context.RecordFail(Module, method, "expected error response on unconfigured tester");
+                    return;
+                }
+
+                _context.RecordPass(Module, method, "tester_start returns error on refused start");
+            }
+            catch (Exception error)
+            {
+                _context.RecordFail(Module, method, error.ToString());
             }
         }
 
