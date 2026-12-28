@@ -136,7 +136,12 @@ namespace OsEngine.Market.Servers.Bitfinex
 
                 _securities?.Clear();
                 _portfolios?.Clear();
-                _subscribedSecurities?.Clear();
+
+                lock (_lockerCheckActivateionSockets)
+                {
+                    _subscribedSecurities?.Clear();
+                    _socketsGeneration++;
+                }
 
                 lock (_portfolioValueBeginsLock)
                 {
@@ -1152,6 +1157,9 @@ namespace OsEngine.Market.Servers.Bitfinex
 
         private readonly object _lockerCheckActivateionSockets = new object();
 
+        // Bumped when socket lists are torn down; rotation rechecks it before re-adding
+        private int _socketsGeneration;
+
         private List<WebSocket> _webSocketPublicMarketDepths = new List<WebSocket>();
 
         private List<WebSocket> _webSocketPublicTrades = new List<WebSocket>();
@@ -1163,6 +1171,44 @@ namespace OsEngine.Market.Servers.Bitfinex
         private ConcurrentQueue<string> FIFOListWebSocketPublicTradesMessage = new ConcurrentQueue<string>();
 
         private ConcurrentQueue<string> FIFOListWebSocketPrivateMessage = new ConcurrentQueue<string>();
+
+        // Copy under the locker so callers use sockets outside it; null entries are skipped
+        private WebSocket[] GetMarketDepthsSnapshot()
+        {
+            lock (_lockerCheckActivateionSockets)
+            {
+                List<WebSocket> sockets = new List<WebSocket>();
+
+                for (int i = 0; i < _webSocketPublicMarketDepths.Count; i++)
+                {
+                    if (_webSocketPublicMarketDepths[i] != null)
+                    {
+                        sockets.Add(_webSocketPublicMarketDepths[i]);
+                    }
+                }
+
+                return sockets.ToArray();
+            }
+        }
+
+        // Copy under the locker so callers use sockets outside it; null entries are skipped
+        private WebSocket[] GetTradesSnapshot()
+        {
+            lock (_lockerCheckActivateionSockets)
+            {
+                List<WebSocket> sockets = new List<WebSocket>();
+
+                for (int i = 0; i < _webSocketPublicTrades.Count; i++)
+                {
+                    if (_webSocketPublicTrades[i] != null)
+                    {
+                        sockets.Add(_webSocketPublicTrades[i]);
+                    }
+                }
+
+                return sockets.ToArray();
+            }
+        }
 
         private void CreatePublicWebSocketMarketDepthsConnect()
         {
@@ -1181,7 +1227,10 @@ namespace OsEngine.Market.Servers.Bitfinex
                     return;
                 }
 
-                _webSocketPublicMarketDepths.Add(webSocketNew);
+                lock (_lockerCheckActivateionSockets)
+                {
+                    _webSocketPublicMarketDepths.Add(webSocketNew);
+                }
             }
             catch (Exception ex)
             {
@@ -1231,7 +1280,10 @@ namespace OsEngine.Market.Servers.Bitfinex
                     return;
                 }
 
-                _webSocketPublicTrades.Add(webSocketNew);
+                lock (_lockerCheckActivateionSockets)
+                {
+                    _webSocketPublicTrades.Add(webSocketNew);
+                }
             }
             catch (Exception ex)
             {
@@ -1264,6 +1316,47 @@ namespace OsEngine.Market.Servers.Bitfinex
             }
         }
 
+        // Detach first so a discarded rotation socket cannot raise OnClose into a live session
+        private void CloseUnrotatedMarketDepths(WebSocket webSocketPublicMarketDepths)
+        {
+            try
+            {
+                webSocketPublicMarketDepths.OnOpen -= WebSocketPublicMarketDepthsNew_OnOpen;
+                webSocketPublicMarketDepths.OnClose -= WebSocketPublicMarketDepthsNew_OnClose;
+                webSocketPublicMarketDepths.OnMessage -= WebSocketPublicMarketDepthsNew_OnMessage;
+                webSocketPublicMarketDepths.OnError -= WebSocketPublicMarketDepthsNew_OnError;
+
+                if (webSocketPublicMarketDepths.ReadyState == WebSocketState.Open)
+                {
+                    webSocketPublicMarketDepths.CloseAsync();
+                }
+            }
+            catch (Exception error)
+            {
+                SendLogMessage(error.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void CloseUnrotatedTrades(WebSocket webSocketPublicTrades)
+        {
+            try
+            {
+                webSocketPublicTrades.OnOpen -= WebSocketPublicTradesNew_OnOpen;
+                webSocketPublicTrades.OnClose -= WebSocketPublicTradesNew_OnClose;
+                webSocketPublicTrades.OnMessage -= WebSocketPublicTradesNew_OnMessage;
+                webSocketPublicTrades.OnError -= WebSocketPublicTradesNew_OnError;
+
+                if (webSocketPublicTrades.ReadyState == WebSocketState.Open)
+                {
+                    webSocketPublicTrades.CloseAsync();
+                }
+            }
+            catch (Exception error)
+            {
+                SendLogMessage(error.ToString(), LogMessageType.Error);
+            }
+        }
+
         private void CreatePrivateWebSocketConnect()
         {
             try
@@ -1273,18 +1366,23 @@ namespace OsEngine.Market.Servers.Bitfinex
                     return;
                 }
 
-                _webSocketPrivate = new WebSocket(_webSocketPrivateUrl);
-                /*_webSocketPrivate.SslConfiguration.EnabledSslProtocols
+                WebSocket webSocketPrivate = new WebSocket(_webSocketPrivateUrl);
+                /*webSocketPrivate.SslConfiguration.EnabledSslProtocols
                 = System.Security.Authentication.SslProtocols.None
                 | System.Security.Authentication.SslProtocols.Tls12
                 | System.Security.Authentication.SslProtocols.Tls13;*/
-                _webSocketPrivate.EmitOnPing = true;
-                _webSocketPrivate.OnOpen += WebSocketPrivate_Opened;
-                _webSocketPrivate.OnClose += WebSocketPrivate_Closed;
-                _webSocketPrivate.OnMessage += WebSocketPrivate_MessageReceived;
-                _webSocketPrivate.OnError += WebSocketPrivate_Error;
+                webSocketPrivate.EmitOnPing = true;
+                webSocketPrivate.OnOpen += WebSocketPrivate_Opened;
+                webSocketPrivate.OnClose += WebSocketPrivate_Closed;
+                webSocketPrivate.OnMessage += WebSocketPrivate_MessageReceived;
+                webSocketPrivate.OnError += WebSocketPrivate_Error;
 
-                _webSocketPrivate.ConnectAsync();
+                lock (_lockerCheckActivateionSockets)
+                {
+                    _webSocketPrivate = webSocketPrivate;
+                }
+
+                webSocketPrivate.ConnectAsync();
             }
             catch (Exception exception)
             {
@@ -1294,90 +1392,114 @@ namespace OsEngine.Market.Servers.Bitfinex
 
         private void DeleteWebSocketConnection()
         {
-            if (_webSocketPublicMarketDepths != null)
+            List<WebSocket> marketDepthsSnapshot = new List<WebSocket>();
+            List<WebSocket> tradesSnapshot = new List<WebSocket>();
+            WebSocket webSocketPrivate = null;
+            int marketDepthsNulls = 0;
+            int tradesNulls = 0;
+
+            lock (_lockerCheckActivateionSockets)
             {
-                try
+                for (int i = 0; i < _webSocketPublicMarketDepths.Count; i++)
                 {
-                    for (int i = 0; i < _webSocketPublicMarketDepths.Count; i++)
+                    if (_webSocketPublicMarketDepths[i] != null)
                     {
-                        WebSocket webSocketPublicMarketDepthsNew = _webSocketPublicMarketDepths[i];
-
-                        if (webSocketPublicMarketDepthsNew == null)
-                        {
-                            SendLogMessage("teardown MarketDepths skipped null socket at index " + i, LogMessageType.System);
-                            continue;
-                        }
-
-                        webSocketPublicMarketDepthsNew.OnOpen -= WebSocketPublicMarketDepthsNew_OnOpen;
-                        webSocketPublicMarketDepthsNew.OnClose -= WebSocketPublicMarketDepthsNew_OnClose;
-                        webSocketPublicMarketDepthsNew.OnMessage -= WebSocketPublicMarketDepthsNew_OnMessage;
-                        webSocketPublicMarketDepthsNew.OnError -= WebSocketPublicMarketDepthsNew_OnError;
-
-                        if (webSocketPublicMarketDepthsNew.ReadyState == WebSocketState.Open)
-                        {
-                            webSocketPublicMarketDepthsNew.CloseAsync();
-                        }
-                        webSocketPublicMarketDepthsNew = null;
+                        marketDepthsSnapshot.Add(_webSocketPublicMarketDepths[i]);
+                    }
+                    else
+                    {
+                        marketDepthsNulls++;
                     }
                 }
-                catch (Exception error)
+
+                for (int i = 0; i < _webSocketPublicTrades.Count; i++)
                 {
-                    SendLogMessage(error.ToString(), LogMessageType.Error);
+                    if (_webSocketPublicTrades[i] != null)
+                    {
+                        tradesSnapshot.Add(_webSocketPublicTrades[i]);
+                    }
+                    else
+                    {
+                        tradesNulls++;
+                    }
                 }
 
                 _webSocketPublicMarketDepths.Clear();
+                _webSocketPublicTrades.Clear();
+                webSocketPrivate = _webSocketPrivate;
+                _webSocketPrivate = null;
+                _socketsGeneration++;
             }
 
-            if (_webSocketPublicTrades != null)
+            if (marketDepthsNulls > 0)
             {
-                try
+                SendLogMessage("teardown MarketDepths skipped " + marketDepthsNulls + " null sockets", LogMessageType.System);
+            }
+
+            if (tradesNulls > 0)
+            {
+                SendLogMessage("teardown Trades skipped " + tradesNulls + " null sockets", LogMessageType.System);
+            }
+
+            // Detach and close run outside the locker: socket callbacks there must not deadlock on it
+            try
+            {
+                for (int i = 0; i < marketDepthsSnapshot.Count; i++)
                 {
-                    for (int i = 0; i < _webSocketPublicTrades.Count; i++)
+                    WebSocket webSocketPublicMarketDepthsNew = marketDepthsSnapshot[i];
+
+                    webSocketPublicMarketDepthsNew.OnOpen -= WebSocketPublicMarketDepthsNew_OnOpen;
+                    webSocketPublicMarketDepthsNew.OnClose -= WebSocketPublicMarketDepthsNew_OnClose;
+                    webSocketPublicMarketDepthsNew.OnMessage -= WebSocketPublicMarketDepthsNew_OnMessage;
+                    webSocketPublicMarketDepthsNew.OnError -= WebSocketPublicMarketDepthsNew_OnError;
+
+                    if (webSocketPublicMarketDepthsNew.ReadyState == WebSocketState.Open)
                     {
-                        WebSocket webSocketPublicTradesNew = _webSocketPublicTrades[i];
-
-                        if (webSocketPublicTradesNew == null)
-                        {
-                            SendLogMessage("teardown Trades skipped null socket at index " + i, LogMessageType.System);
-                            continue;
-                        }
-
-                        webSocketPublicTradesNew.OnOpen -= WebSocketPublicTradesNew_OnOpen;
-                        webSocketPublicTradesNew.OnClose -= WebSocketPublicTradesNew_OnClose;
-                        webSocketPublicTradesNew.OnMessage -= WebSocketPublicTradesNew_OnMessage;
-                        webSocketPublicTradesNew.OnError -= WebSocketPublicTradesNew_OnError;
-
-                        if (webSocketPublicTradesNew.ReadyState == WebSocketState.Open)
-                        {
-                            webSocketPublicTradesNew.CloseAsync();
-                        }
-                        webSocketPublicTradesNew = null;
+                        webSocketPublicMarketDepthsNew.CloseAsync();
                     }
                 }
-                catch (Exception error)
-                {
-                    SendLogMessage(error.ToString(), LogMessageType.Error);
-                }
-
-                _webSocketPublicTrades.Clear();
+            }
+            catch (Exception error)
+            {
+                SendLogMessage(error.ToString(), LogMessageType.Error);
             }
 
-            if (_webSocketPrivate != null)
+            try
+            {
+                for (int i = 0; i < tradesSnapshot.Count; i++)
+                {
+                    WebSocket webSocketPublicTradesNew = tradesSnapshot[i];
+
+                    webSocketPublicTradesNew.OnOpen -= WebSocketPublicTradesNew_OnOpen;
+                    webSocketPublicTradesNew.OnClose -= WebSocketPublicTradesNew_OnClose;
+                    webSocketPublicTradesNew.OnMessage -= WebSocketPublicTradesNew_OnMessage;
+                    webSocketPublicTradesNew.OnError -= WebSocketPublicTradesNew_OnError;
+
+                    if (webSocketPublicTradesNew.ReadyState == WebSocketState.Open)
+                    {
+                        webSocketPublicTradesNew.CloseAsync();
+                    }
+                }
+            }
+            catch (Exception error)
+            {
+                SendLogMessage(error.ToString(), LogMessageType.Error);
+            }
+
+            if (webSocketPrivate != null)
             {
                 try
                 {
-                    _webSocketPrivate.OnOpen -= WebSocketPrivate_Opened;
-                    _webSocketPrivate.OnClose -= WebSocketPrivate_Closed;
-                    _webSocketPrivate.OnMessage -= WebSocketPrivate_MessageReceived;
-                    _webSocketPrivate.OnError -= WebSocketPrivate_Error;
-                    _webSocketPrivate.CloseAsync();
+                    webSocketPrivate.OnOpen -= WebSocketPrivate_Opened;
+                    webSocketPrivate.OnClose -= WebSocketPrivate_Closed;
+                    webSocketPrivate.OnMessage -= WebSocketPrivate_MessageReceived;
+                    webSocketPrivate.OnError -= WebSocketPrivate_Error;
+                    webSocketPrivate.CloseAsync();
                 }
                 catch (Exception error)
                 {
                     SendLogMessage(error.ToString(), LogMessageType.Error);
                 }
-
-                _webSocketPrivate = null;
             }
         }
 
@@ -1756,59 +1878,79 @@ namespace OsEngine.Market.Servers.Bitfinex
 
         private void CheckActivationSockets()
         {
+            bool disconnectRequired = false;
+            bool connectFlipped = false;
+            bool socketsActivated = false;
+            Exception handlerError = null;
+
+            // Verdict only under the locker; events, Disconnect and logging run outside it
             lock (_lockerCheckActivateionSockets)
             {
                 try
                 {
-                    if (_webSocketPrivate == null
-                       || _webSocketPrivate?.ReadyState != WebSocketState.Open)
+                    disconnectRequired = _webSocketPrivate == null
+                        || _webSocketPrivate?.ReadyState != WebSocketState.Open;
+
+                    if (!disconnectRequired && _webSocketPublicMarketDepths.Count == 0)
                     {
-                        Disconnect();
-                        return;
+                        disconnectRequired = true;
                     }
 
-                    if (_webSocketPublicMarketDepths.Count == 0)
+                    if (!disconnectRequired
+                        && (_webSocketPublicMarketDepths[0] == null
+                        || _webSocketPublicMarketDepths[0]?.ReadyState != WebSocketState.Open))
                     {
-                        Disconnect();
-                        return;
+                        disconnectRequired = true;
                     }
 
-                    WebSocket webSocketPublicMarketDepths = _webSocketPublicMarketDepths[0];
-
-                    if (webSocketPublicMarketDepths == null
-                        || webSocketPublicMarketDepths?.ReadyState != WebSocketState.Open)
+                    if (!disconnectRequired && _webSocketPublicTrades.Count == 0)
                     {
-                        Disconnect();
-                        return;
+                        disconnectRequired = true;
                     }
 
-                    if (_webSocketPublicTrades.Count == 0)
+                    if (!disconnectRequired
+                        && (_webSocketPublicTrades[0] == null
+                        || _webSocketPublicTrades[0]?.ReadyState != WebSocketState.Open))
                     {
-                        Disconnect();
-                        return;
+                        disconnectRequired = true;
                     }
 
-                    WebSocket webSocketPublicTrades = _webSocketPublicTrades[0];
-
-                    if (webSocketPublicTrades == null
-                        || webSocketPublicTrades?.ReadyState != WebSocketState.Open)
+                    if (!disconnectRequired)
                     {
-                        Disconnect();
-                        return;
-                    }
+                        if (ServerStatus != ServerConnectStatus.Connect)
+                        {
+                            ServerStatus = ServerConnectStatus.Connect;
+                            connectFlipped = true;
+                        }
 
-                    if (ServerStatus != ServerConnectStatus.Connect)
-                    {
-                        ServerStatus = ServerConnectStatus.Connect;
-                        ConnectEvent?.Invoke();
+                        socketsActivated = true;
                     }
-
-                    SendLogMessage("All sockets activated.", LogMessageType.System);
                 }
                 catch (Exception exception)
                 {
-                    SendLogMessage(exception.ToString(), LogMessageType.Error);
+                    handlerError = exception;
                 }
+            }
+
+            if (handlerError != null)
+            {
+                SendLogMessage(handlerError.ToString(), LogMessageType.Error);
+                return;
+            }
+
+            if (disconnectRequired)
+            {
+                Disconnect();
+            }
+
+            if (connectFlipped)
+            {
+                ConnectEvent?.Invoke();
+            }
+
+            if (socketsActivated)
+            {
+                SendLogMessage("All sockets activated.", LogMessageType.System);
             }
         }
 
@@ -1829,13 +1971,15 @@ namespace OsEngine.Market.Servers.Bitfinex
                         continue;
                     }
 
-                    for (int i = 0; i < _webSocketPublicMarketDepths.Count; i++)
+                    WebSocket[] marketDepthsSnapshot = GetMarketDepthsSnapshot();
+                    WebSocket[] tradesSnapshot = GetTradesSnapshot();
+
+                    for (int i = 0; i < marketDepthsSnapshot.Length; i++)
                     {
-                        WebSocket webSocketPublicMarketDepths = _webSocketPublicMarketDepths[i];
-                        if (webSocketPublicMarketDepths != null
-                            && webSocketPublicMarketDepths?.ReadyState == WebSocketState.Open)
+                        WebSocket webSocketPublicMarketDepths = marketDepthsSnapshot[i];
+                        if (webSocketPublicMarketDepths.ReadyState == WebSocketState.Open)
                         {
-                            webSocketPublicMarketDepths?.SendAsync("{\"event\":\"ping\", \"cid\":1204}");
+                            webSocketPublicMarketDepths.SendAsync("{\"event\":\"ping\", \"cid\":1204}");
                         }
                         else
                         {
@@ -1843,11 +1987,10 @@ namespace OsEngine.Market.Servers.Bitfinex
                         }
                     }
 
-                    for (int i = 0; i < _webSocketPublicTrades.Count; i++)
+                    for (int i = 0; i < tradesSnapshot.Length; i++)
                     {
-                        WebSocket webSocketPublicTrades = _webSocketPublicTrades[i];
-                        if (webSocketPublicTrades != null
-                            && webSocketPublicTrades?.ReadyState == WebSocketState.Open)
+                        WebSocket webSocketPublicTrades = tradesSnapshot[i];
+                        if (webSocketPublicTrades.ReadyState == WebSocketState.Open)
                         {
                             webSocketPublicTrades.SendAsync("{\"event\":\"ping\", \"cid\":1254}");
                         }
@@ -1857,11 +2000,13 @@ namespace OsEngine.Market.Servers.Bitfinex
                         }
                     }
 
-                    if (_webSocketPrivate != null
-                        && (_webSocketPrivate.ReadyState == WebSocketState.Open
-                    || _webSocketPrivate.ReadyState == WebSocketState.Connecting))
+                    WebSocket webSocketPrivate = _webSocketPrivate;
+
+                    if (webSocketPrivate != null
+                        && (webSocketPrivate.ReadyState == WebSocketState.Open
+                    || webSocketPrivate.ReadyState == WebSocketState.Connecting))
                     {
-                        _webSocketPrivate.SendAsync("{\"event\":\"ping\", \"cid\":1274}");
+                        webSocketPrivate.SendAsync("{\"event\":\"ping\", \"cid\":1274}");
                     }
                     else
                     {
@@ -1906,46 +2051,69 @@ namespace OsEngine.Market.Servers.Bitfinex
                     return;
                 }
 
-                for (int i = 0; i < _subscribedSecurities.Count; i++)
+                WebSocket webSocketPublicMarketDepths = null;
+                WebSocket webSocketPublicTrades = null;
+                bool rotateNow = false;
+                bool socketMissing = false;
+                bool socketNotOpen = false;
+                int socketsGeneration = 0;
+
+                // Dedup, socket gate and record run under the locker so a concurrent teardown cannot slip between them
+                lock (_lockerCheckActivateionSockets)
                 {
-                    if (_subscribedSecurities[i].Equals(security.Name))
+                    bool alreadySubscribed = false;
+
+                    for (int i = 0; i < _subscribedSecurities.Count; i++)
+                    {
+                        if (_subscribedSecurities[i].Equals(security.Name))
+                        {
+                            alreadySubscribed = true;
+                            break;
+                        }
+                    }
+
+                    if (alreadySubscribed
+                        || _webSocketPublicMarketDepths.Count == 0
+                        || _webSocketPublicTrades.Count == 0)
                     {
                         return;
                     }
+
+                    webSocketPublicMarketDepths = _webSocketPublicMarketDepths[_webSocketPublicMarketDepths.Count - 1];
+                    webSocketPublicTrades = _webSocketPublicTrades[_webSocketPublicTrades.Count - 1];
+
+                    if (webSocketPublicMarketDepths == null
+                        || webSocketPublicTrades == null)
+                    {
+                        socketMissing = true;
+                    }
+                    else if (webSocketPublicMarketDepths.ReadyState != WebSocketState.Open
+                        || webSocketPublicTrades.ReadyState != WebSocketState.Open)
+                    {
+                        socketNotOpen = true;
+                    }
+                    else
+                    {
+                        // The dedup gate never retries a recorded name, so record it only when both public sockets are present.
+                        _subscribedSecurities.Add(security.Name);
+                        rotateNow = _subscribedSecurities.Count % 15 == 0;
+                        socketsGeneration = _socketsGeneration;
+                    }
                 }
 
-                if (_webSocketPublicMarketDepths.Count == 0
-                    || _webSocketPublicTrades.Count == 0)
-                {
-                    return;
-                }
-
-                WebSocket webSocketPublicMarketDepths = _webSocketPublicMarketDepths[_webSocketPublicMarketDepths.Count - 1];
-                WebSocket webSocketPublicTrades = _webSocketPublicTrades[_webSocketPublicTrades.Count - 1];
-
-                if (webSocketPublicMarketDepths == null
-                    || webSocketPublicTrades == null)
+                if (socketMissing)
                 {
                     SendLogMessage("CreateSubscribeMessageWebSocket: public socket missing. subscribe skipped, no public socket", LogMessageType.Warning);
                     return;
                 }
 
-                if (webSocketPublicMarketDepths.ReadyState != WebSocketState.Open
-                    || webSocketPublicTrades.ReadyState != WebSocketState.Open)
+                if (socketNotOpen)
                 {
                     SendLogMessage($"CreateSubscribeMessageWebSocket: public socket not open, subscribe skipped for {security.Name}. MD ready={webSocketPublicMarketDepths.ReadyState} TR ready={webSocketPublicTrades.ReadyState}", LogMessageType.Warning);
                     return;
                 }
 
-                // The dedup gate never retries a recorded name, so record it only when both public sockets are present.
-                _subscribedSecurities.Add(security.Name);
-
-                bool rotateNow = _subscribedSecurities.Count != 0
-                    && _subscribedSecurities.Count % 15 == 0;
-
-                if (webSocketPublicMarketDepths.ReadyState == WebSocketState.Open
-                    && webSocketPublicTrades.ReadyState == WebSocketState.Open
-                    && rotateNow)
+                if (rotateNow)
                 {
                     // creating a new socket
                     WebSocket newSocketMarketDepths = CreateNewPublicMarketDepthsSocket();
@@ -1955,6 +2123,17 @@ namespace OsEngine.Market.Servers.Bitfinex
                         || newSocketTrades == null)
                     {
                         SendLogMessage("CreateSubscribeMessageWebSocket: socket rotation skipped, new public socket is null. Sending continues on current sockets", LogMessageType.Warning);
+
+                        // Rotation is all-or-nothing: close the survivor instead of leaking it open with attached handlers
+                        if (newSocketMarketDepths != null)
+                        {
+                            CloseUnrotatedMarketDepths(newSocketMarketDepths);
+                        }
+
+                        if (newSocketTrades != null)
+                        {
+                            CloseUnrotatedTrades(newSocketTrades);
+                        }
                     }
                     else
                     {
@@ -1969,12 +2148,6 @@ namespace OsEngine.Market.Servers.Bitfinex
                             }
                         }
 
-                        if (newSocketMarketDepths.ReadyState == WebSocketState.Open)
-                        {
-                            _webSocketPublicMarketDepths.Add(newSocketMarketDepths);
-                            webSocketPublicMarketDepths = newSocketMarketDepths;
-                        }
-
                         DateTime timeEndTrades = DateTime.Now.AddSeconds(10);
                         while (newSocketTrades.ReadyState != WebSocketState.Open)
                         {
@@ -1986,10 +2159,37 @@ namespace OsEngine.Market.Servers.Bitfinex
                             }
                         }
 
-                        if (newSocketTrades.ReadyState == WebSocketState.Open)
+                        bool rotationAccepted = false;
+
+                        if (newSocketMarketDepths.ReadyState == WebSocketState.Open
+                            && newSocketTrades.ReadyState == WebSocketState.Open)
                         {
-                            _webSocketPublicTrades.Add(newSocketTrades);
-                            webSocketPublicTrades = newSocketTrades;
+                            lock (_lockerCheckActivateionSockets)
+                            {
+                                if (ServerStatus != ServerConnectStatus.Disconnect
+                                    && _socketsGeneration == socketsGeneration)
+                                {
+                                    _webSocketPublicMarketDepths.Add(newSocketMarketDepths);
+                                    _webSocketPublicTrades.Add(newSocketTrades);
+                                    webSocketPublicMarketDepths = newSocketMarketDepths;
+                                    webSocketPublicTrades = newSocketTrades;
+                                    rotationAccepted = true;
+                                }
+                            }
+                        }
+
+                        if (!rotationAccepted)
+                        {
+                            // Re-adding after teardown would resurrect sockets in the cleared lists
+                            if (newSocketMarketDepths != null)
+                            {
+                                CloseUnrotatedMarketDepths(newSocketMarketDepths);
+                            }
+
+                            if (newSocketTrades != null)
+                            {
+                                CloseUnrotatedTrades(newSocketTrades);
+                            }
                         }
                     }
                 }
@@ -2016,11 +2216,14 @@ namespace OsEngine.Market.Servers.Bitfinex
                     return;
                 }
 
-                for (int i = 0; i < _webSocketPublicMarketDepths.Count; i++)
-                {
-                    WebSocket webSocketPublicMarketDepths = _webSocketPublicMarketDepths[i];
+                WebSocket[] marketDepthsSnapshot = GetMarketDepthsSnapshot();
+                WebSocket[] tradesSnapshot = GetTradesSnapshot();
 
-                    if (webSocketPublicMarketDepths != null && webSocketPublicMarketDepths?.ReadyState == WebSocketState.Open)
+                for (int i = 0; i < marketDepthsSnapshot.Length; i++)
+                {
+                    WebSocket webSocketPublicMarketDepths = marketDepthsSnapshot[i];
+
+                    if (webSocketPublicMarketDepths.ReadyState == WebSocketState.Open)
                     {
                         List<int> depthChanIds;
 
@@ -2043,11 +2246,11 @@ namespace OsEngine.Market.Servers.Bitfinex
                     }
                 }
 
-                for (int i = 0; i < _webSocketPublicTrades.Count; i++)
+                for (int i = 0; i < tradesSnapshot.Length; i++)
                 {
-                    WebSocket webSocketPublicTrades = _webSocketPublicTrades[i];
+                    WebSocket webSocketPublicTrades = tradesSnapshot[i];
 
-                    if (webSocketPublicTrades != null && webSocketPublicTrades?.ReadyState == WebSocketState.Open)
+                    if (webSocketPublicTrades.ReadyState == WebSocketState.Open)
                     {
                         List<int> tradeChanIds;
 
