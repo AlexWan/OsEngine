@@ -1183,7 +1183,7 @@ namespace OsEngine.Market.Servers.Optimizer
 
                 decimal realPrice = lastCandle.Open;
 
-                ExecuteOnBoardOrder(order, realPrice, time, 0);
+                ExecuteOnBoardOrder(order, realPrice, time, MarketSlippageSteps);
 
                 for (int i = 0; i < OrdersActive.Count; i++)
                 {
@@ -1772,6 +1772,22 @@ namespace OsEngine.Market.Servers.Optimizer
         private OrderExecutionType _orderExecutionType;
 
         private OrderExecutionType _lastOrderExecutionTypeInFiftyFiftyType;
+
+        private int _marketSlippageSteps;
+
+        public int MarketSlippageSteps
+        {
+            get { return _marketSlippageSteps; }
+            set
+            {
+                if (value < 0 || value == _marketSlippageSteps)
+                {
+                    return;
+                }
+
+                _marketSlippageSteps = value;
+            }
+        }
 
         public int SlippageToSimpleOrder
         {

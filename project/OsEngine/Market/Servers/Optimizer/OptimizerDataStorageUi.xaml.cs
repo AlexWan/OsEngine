@@ -111,6 +111,9 @@ namespace OsEngine.Market.Servers.Optimizer
             ComboBoxDataSourceType.SelectedItem = _server.SourceDataType;
             ComboBoxDataSourceType.SelectionChanged += ComboBoxDataSourceType_SelectionChanged;
 
+            TextBoxMarketSlippage.Text = master.MarketSlippageSteps.ToString(CultureInfo.InvariantCulture);
+            TextBoxMarketSlippage.LostFocus += TextBoxMarketSlippage_LostFocus;
+
             TextBoxSlippageSimpleOrder.Text = master.SlippageToSimpleOrder.ToString(new CultureInfo("ru-RU"));
             TextBoxSlippageSimpleOrder.TextChanged += TextBoxSlippageSimpleOrderTextChanged;
 
@@ -219,6 +222,7 @@ namespace OsEngine.Market.Servers.Optimizer
             Label32.Content = OsLocalization.Market.Label32;
             Label33.Content = OsLocalization.Market.Label33;
             Label34.Content = OsLocalization.Market.Label34;
+            LabelMarketSlippage.Content = OsLocalization.ConvertToLocString("Eng:Market slippage steps_Ru:Market проскальзывание шаги_");
             CheckBoxSlippageLimitOff.Content = OsLocalization.Market.Label35;
             CheckBoxSlippageStopOff.Content = OsLocalization.Market.Label35;
             CheckBoxSlippageLimitOn.Content = OsLocalization.Market.Label36;
@@ -251,6 +255,7 @@ namespace OsEngine.Market.Servers.Optimizer
                 ComboBoxOrderActivationType.SelectionChanged -= ComboBoxOrderActivationType_SelectionChanged;
                 ComboBoxDataSourceType.SelectionChanged -= ComboBoxDataSourceType_SelectionChanged;
 
+                TextBoxMarketSlippage.LostFocus -= TextBoxMarketSlippage_LostFocus;
                 TextBoxSlippageSimpleOrder.TextChanged -= TextBoxSlippageSimpleOrderTextChanged;
                 TextBoxSlippageStop.TextChanged -= TextBoxSlippageStop_TextChanged;
 
@@ -707,6 +712,28 @@ namespace OsEngine.Market.Servers.Optimizer
             catch (Exception ex)
             {
                 _master.SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void TextBoxMarketSlippage_LostFocus(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                int steps;
+                if (int.TryParse(TextBoxMarketSlippage.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out steps) && steps >= 0)
+                {
+                    _master.MarketSlippageSteps = steps;
+                }
+
+                TextBoxMarketSlippage.Text = _master.MarketSlippageSteps.ToString(CultureInfo.InvariantCulture);
+            }
+            catch (Exception error)
+            {
+                _master?.SendLogMessage(error.ToString(), LogMessageType.Error);
+                if (_master != null)
+                {
+                    TextBoxMarketSlippage.Text = _master.MarketSlippageSteps.ToString(CultureInfo.InvariantCulture);
+                }
             }
         }
 

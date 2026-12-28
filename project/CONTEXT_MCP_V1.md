@@ -304,7 +304,7 @@ JSON-RPC endpoint принимает только методы MCP-проток�
 | `optimizer_funding_get_config` / `optimizer_funding_set_config` | Фандинг оптимизатора (`moex_is_on`, `bybit_is_on`, `binance_is_on`, таймзоны). Частичное обновление принимает только шесть известных полей правильных типов и таймзоны `UTC`/`Russian Standard Time`; ошибочный payload отклоняется целиком, без частичного применения |
 | `optimizer_dividends_get_config` / `optimizer_dividends_set_config` | Дивиденды/маржа/налоги оптимизатора (`dividends_is_on`, `margin_regime`, `taxes_is_on`). `optimizer_dividends_set_config` нельзя во время работы |
 | `optimizer_bot_get` / `optimizer_bot_set` | Текущий робот оптимизации / выбор робота (создаётся сразу, `is_loaded`). `optimizer_bot_set` нельзя во время работы |
-| `optimizer_trade_settings_get` / `optimizer_trade_settings_set` | Комиссия, тип исполнения, проскальзывания, стартовый депозит. `optimizer_trade_settings_set` нельзя во время работы |
+| `optimizer_trade_settings_get` / `optimizer_trade_settings_set` | Комиссия, тип исполнения, проскальзывания (`market_slippage_steps` для рыночных заявок на свечах, `slippage_to_simple_order`, `slippage_to_stop_order`), стартовый депозит. `optimizer_trade_settings_set` нельзя во время работы |
 | `optimizer_position_support_get` / `optimizer_position_support_set` | Общее сопровождение позиций для прогонов (`BotManualControl`). `optimizer_position_support_set` нельзя во время работы |
 | `optimizer_cache_get` / `optimizer_cache_set` | Кэширование индикаторов в оптимизаторе (`cache_indicators_is_on`). `optimizer_cache_set` нельзя во время работы |
 | `optimizer_phases_get` / `optimizer_phases_set` | Фазы walk-forward и их пересчёт (`ReloadFazes`). `optimizer_phases_set` нельзя во время работы |
@@ -934,7 +934,7 @@ curl -s -H "X-Api-Key: osengine-mcp-default-key" \
 ```bash
 curl -s -H "X-Api-Key: osengine-mcp-default-key" \
   -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"tester_execution_set_config","arguments":{"slippage_to_simple_order":0,"slippage_to_stop_order":2,"order_execution_type":"Intersection","non_trade_periods":[]}},"id":34}' \
+  -d '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"tester_execution_set_config","arguments":{"market_slippage_steps":0,"slippage_to_simple_order":0,"slippage_to_stop_order":2,"order_execution_type":"Intersection","non_trade_periods":[]}},"id":34}' \
   http://localhost:6500/api/v1/mcp
 ```
 

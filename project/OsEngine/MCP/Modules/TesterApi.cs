@@ -235,6 +235,7 @@ namespace OsEngine.MCP.Modules
                         type = "object",
                         properties = new
                         {
+                            market_slippage_steps = new { type = "integer", minimum = 0 },
                             slippage_to_simple_order = new { type = "integer" },
                             slippage_to_stop_order = new { type = "integer" },
                             order_execution_type = new { type = "string", description = "Limit order execution mode: Touch, Intersection, FiftyFifty" },
@@ -727,6 +728,7 @@ namespace OsEngine.MCP.Modules
 
             return new
             {
+                market_slippage_steps = server.MarketSlippageSteps,
                 slippage_to_simple_order = server.SlippageToSimpleOrder,
                 slippage_to_stop_order = server.SlippageToStopOrder,
                 order_execution_type = server.OrderExecutionType.ToString(),
@@ -748,6 +750,17 @@ namespace OsEngine.MCP.Modules
             bool hasOrderExecutionType = false;
             OrderExecutionType parsedOrderExecutionType = default(OrderExecutionType);
 
+            int marketSlippageSteps = 0;
+            JsonElement marketSlippageElement;
+            bool hasMarketSlippage = parameters.TryGetProperty("market_slippage_steps", out marketSlippageElement);
+            if (hasMarketSlippage
+                && (marketSlippageElement.ValueKind != JsonValueKind.Number
+                    || !marketSlippageElement.TryGetInt32(out marketSlippageSteps)
+                    || marketSlippageSteps < 0))
+            {
+                throw new ArgumentException("market_slippage_steps must be a non-negative integer");
+            }
+
             if (parameters.TryGetProperty("order_execution_type", out JsonElement orderExecutionTypeElement)
                 && orderExecutionTypeElement.ValueKind != JsonValueKind.Null)
             {
@@ -762,6 +775,11 @@ namespace OsEngine.MCP.Modules
                 }
 
                 hasOrderExecutionType = true;
+            }
+
+            if (hasMarketSlippage)
+            {
+                server.MarketSlippageSteps = marketSlippageSteps;
             }
 
             if (parameters.TryGetProperty("slippage_to_simple_order", out JsonElement slippageSimpleElement)
@@ -1666,6 +1684,7 @@ namespace OsEngine.MCP.Modules
                 time_start = server.TimeStart.ToString("O"),
                 time_end = server.TimeEnd.ToString("O"),
                 order_execution_type = server.OrderExecutionType.ToString(),
+                market_slippage_steps = server.MarketSlippageSteps,
                 slippage_to_simple_order = server.SlippageToSimpleOrder,
                 slippage_to_stop_order = server.SlippageToStopOrder,
                 margin_trading = server.ProfitMarketIsOn,

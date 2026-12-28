@@ -367,6 +367,12 @@ namespace OsEngine.McpApi.TestStand.Tests
                     return;
                 }
 
+                if (!config.TryGetProperty("market_slippage_steps", out _))
+                {
+                    _context.RecordFail(Module, method, "market_slippage_steps missing");
+                    return;
+                }
+
                 if (!config.TryGetProperty("slippage_to_simple_order", out _))
                 {
                     _context.RecordFail(Module, method, "slippage_to_simple_order missing");
@@ -406,6 +412,7 @@ namespace OsEngine.McpApi.TestStand.Tests
 
             object request = new
             {
+                market_slippage_steps = 3,
                 slippage_to_simple_order = 5,
                 slippage_to_stop_order = 10,
                 order_execution_type = "Intersection",
@@ -431,6 +438,13 @@ namespace OsEngine.McpApi.TestStand.Tests
                     return;
                 }
 
+                if (!config.TryGetProperty("market_slippage_steps", out JsonElement marketSlippage)
+                    || marketSlippage.GetInt32() != 3)
+                {
+                    _context.RecordFail(Module, method, "market_slippage_steps mismatch");
+                    return;
+                }
+
                 if (!config.TryGetProperty("slippage_to_simple_order", out JsonElement slippageSimple)
                     || slippageSimple.GetInt32() != 5)
                 {
@@ -442,6 +456,29 @@ namespace OsEngine.McpApi.TestStand.Tests
                     || slippageStop.GetInt32() != 10)
                 {
                     _context.RecordFail(Module, method, "slippage_to_stop_order mismatch");
+                    return;
+                }
+
+                object invalidRequest = new
+                {
+                    market_slippage_steps = -1,
+                    slippage_to_simple_order = 99
+                };
+                string invalidResponse = _context.Client.ToolsCall(method, invalidRequest);
+                if (!invalidResponse.Contains("market_slippage_steps", StringComparison.OrdinalIgnoreCase)
+                    || !invalidResponse.Contains("non-negative", StringComparison.OrdinalIgnoreCase))
+                {
+                    _context.RecordFail(Module, method, "negative market_slippage_steps was not rejected");
+                    return;
+                }
+
+                string verifyResponse = _context.Client.ToolsCall("tester_execution_get_config", new { });
+                JsonElement verifyConfig;
+                if (!TryParseConfig(verifyResponse, "tester_execution_get_config", out verifyConfig)
+                    || verifyConfig.GetProperty("market_slippage_steps").GetInt32() != 3
+                    || verifyConfig.GetProperty("slippage_to_simple_order").GetInt32() != 5)
+                {
+                    _context.RecordFail(Module, method, "negative market_slippage_steps mutated state");
                     return;
                 }
 
@@ -474,6 +511,7 @@ namespace OsEngine.McpApi.TestStand.Tests
 
             object request = new
             {
+                market_slippage_steps = 0,
                 slippage_to_simple_order = 0,
                 slippage_to_stop_order = 0,
                 order_execution_type = "Touch",
@@ -489,6 +527,13 @@ namespace OsEngine.McpApi.TestStand.Tests
                 if (!TryParseConfig(response, method, out JsonElement config))
                 {
                     _context.RecordFail(Module, method, "cleanup failed: could not parse config response");
+                    return;
+                }
+
+                if (!config.TryGetProperty("market_slippage_steps", out JsonElement marketSlippage)
+                    || marketSlippage.GetInt32() != 0)
+                {
+                    _context.RecordFail(Module, method, "cleanup failed: market_slippage_steps not zero");
                     return;
                 }
 

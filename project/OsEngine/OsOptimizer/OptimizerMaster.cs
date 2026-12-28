@@ -200,6 +200,7 @@ namespace OsEngine.OsOptimizer
 
                         // FEATURE-0089: строка 26 — таймаут зависшего прогона; аддитивно в конец
                         writer.WriteLine(_hangingTestTimeoutSeconds);
+                        writer.WriteLine(_marketSlippageSteps);
                     });
 
                     // FEATURE-0139 (AC7): файл перезаписан целиком — строка 1 точно валидна
@@ -270,6 +271,23 @@ namespace OsEngine.OsOptimizer
                     _slippageToSimpleOrder = Convert.ToInt32(reader.ReadLine());
                     _slippageToStopOrder = Convert.ToInt32(reader.ReadLine());
                     _cacheIndicatorsIsOn = Convert.ToBoolean(reader.ReadLine());
+
+                    if (reader.EndOfStream == false)
+                    {
+                        reader.ReadLine(); // line 26: HangingTestTimeoutSeconds, loaded separately
+                    }
+
+                    if (reader.EndOfStream == false)
+                    {
+                        int marketSlippageSteps;
+                        string marketSlippageLine = reader.ReadLine();
+                        if (marketSlippageLine != null
+                            && int.TryParse(marketSlippageLine.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out marketSlippageSteps)
+                            && marketSlippageSteps >= 0)
+                        {
+                            _marketSlippageSteps = marketSlippageSteps;
+                        }
+                    }
 
                     reader.Close();
                 }
@@ -868,6 +886,23 @@ namespace OsEngine.OsOptimizer
             }
         }
         private OrderExecutionType _orderExecutionType;
+
+        private int _marketSlippageSteps;
+
+        public int MarketSlippageSteps
+        {
+            get { return _marketSlippageSteps; }
+            set
+            {
+                if (value < 0 || value == _marketSlippageSteps)
+                {
+                    return;
+                }
+
+                _marketSlippageSteps = value;
+                Save();
+            }
+        }
 
         public int SlippageToSimpleOrder
         {
