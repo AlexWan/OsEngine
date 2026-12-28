@@ -21,8 +21,10 @@ namespace OsEngine.Journal.Internal
                 return null;
             }
 
+            // Opening positions have no executed volume yet and their zero P/L would be counted as a loss.
             List<Position> positionsNew = positions.FindAll(
-                position => position.State != PositionStateType.OpeningFail);
+                position => position.State != PositionStateType.OpeningFail
+                    && position.State != PositionStateType.Opening);
 
             if (positionsNew.Count == 0)
             {
