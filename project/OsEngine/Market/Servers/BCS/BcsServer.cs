@@ -1356,7 +1356,7 @@ namespace OsEngine.Market.Servers.BCS
             }
         }
 
-        private static readonly string[] FuturesBasesForOptions = new string[] { "Si", "RTS", "BR", "NG" };
+        private static readonly string[] FuturesBasesForOptions = new string[] { "Si", "RT", "BR", "NG" };
 
         private const int FuturesOptionsCapPerBase = 6;
 
@@ -1389,9 +1389,29 @@ namespace OsEngine.Market.Servers.BCS
 
             List<string> tickers = SelectFuturesTickersForOptions(futures, DateTime.Today, FuturesBasesForOptions, FuturesOptionsCapPerBase);
 
+            // A per-base count line makes an empty base visible in the server log.
+            string[] baseCounts = new string[FuturesBasesForOptions.Length];
+
+            for (int b = 0; b < FuturesBasesForOptions.Length; b++)
+            {
+                int selected = 0;
+
+                for (int i = 0; i < tickers.Count; i++)
+                {
+                    if (tickers[i].StartsWith(FuturesBasesForOptions[b], StringComparison.OrdinalIgnoreCase))
+                    {
+                        selected++;
+                    }
+                }
+
+                baseCounts[b] = $"{FuturesBasesForOptions[b]}={selected}";
+            }
+
+            SendLogMessage($"Futures options bases: {string.Join(", ", baseCounts)}", LogMessageType.System);
+
             if (tickers.Count == 0)
             {
-                SendLogMessage("Futures options skipped: no active futures among Si/RTS/BR/NG bases", LogMessageType.System);
+                SendLogMessage("Futures options skipped: no active futures among Si/RT/BR/NG bases", LogMessageType.System);
             }
 
             return tickers;
