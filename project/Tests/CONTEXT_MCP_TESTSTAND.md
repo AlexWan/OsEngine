@@ -51,7 +51,7 @@
 | 11 | WikiSecurities | — | вики бумаг |
 | 12 | WikiDividends | — | вики дивидендов |
 | 13 | Data | — | OsData: сеты, свечи/тики/стаканы, загрузка |
-| 14 | Tester | — | тестер (прогон бэктестов); проверяет наличие в схеме `tester_start` булева `strict_specs` и отклонение не булева значения этого параметра (`strict_specs must be a boolean`), возврат ошибки (`isError`/`error`) при отказе `tester_start` на ненастроенном тестере; проверяет `market_slippage_steps` в `tester_execution_get/set_config` (`0 → 3 → 0`), отклонение `-1` без мутации состояния |
+| 14 | Tester | — | тестер (прогон бэктестов); проверяет наличие в схеме `tester_start` булева `strict_specs` и отклонение не булева значения этого параметра (`strict_specs must be a boolean`), возврат ошибки (`isError`/`error`) при отказе `tester_start` на ненастроенном тестере; проверяет `market_slippage_steps` в `tester_execution_get/set_config` (`0 → 3 → 0`), отклонение `-1` без мутации состояния; проверяет наличие массива `candle_time_frames` в `tester_get_securities` |
 | 15 | Terminal | — | режимы терминала (открыть/закрыть) |
 | 16 | SystemLoad | `-robotslight` | нагрузку системы (CPU/RAM) |
 | 17 | ComparePositions | `-robotslight` | сравнение позиций (только ошибочные пути — реальные ордера не шлёт) |

@@ -7448,6 +7448,49 @@ namespace OsEngine.Market.Servers.Tester
             }
         }
 
+        internal static Dictionary<string, string[]> CandleFrames(List<SecurityTester> items)
+        {
+            Dictionary<string, SortedDictionary<TimeSpan, string>> grouped =
+                new Dictionary<string, SortedDictionary<TimeSpan, string>>(StringComparer.Ordinal);
+
+            if (items != null)
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    SecurityTester item = items[i];
+                    if (item == null
+                        || item.DataType != SecurityTesterDataType.Candle
+                        || item.Security == null
+                        || string.IsNullOrEmpty(item.Security.Name))
+                    {
+                        continue;
+                    }
+
+                    SortedDictionary<TimeSpan, string> frames;
+                    if (!grouped.TryGetValue(item.Security.Name, out frames))
+                    {
+                        frames = new SortedDictionary<TimeSpan, string>();
+                        grouped[item.Security.Name] = frames;
+                    }
+
+                    if (!frames.ContainsKey(item.TimeFrameSpan))
+                    {
+                        frames[item.TimeFrameSpan] = item.TimeFrame.ToString();
+                    }
+                }
+            }
+
+            Dictionary<string, string[]> result = new Dictionary<string, string[]>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, SortedDictionary<TimeSpan, string>> pair in grouped)
+            {
+                string[] names = new string[pair.Value.Count];
+                pair.Value.Values.CopyTo(names, 0);
+                result[pair.Key] = names;
+            }
+
+            return result;
+        }
+
         private void LoadSetSecuritiesTimeFrameSettings()
         {
             string fileName = EngineConfigPath("TestServerSecuritiesTf")
@@ -7480,6 +7523,8 @@ namespace OsEngine.Market.Servers.Tester
 
             try
             {
+                Dictionary<string, string[]> nativeFrames = CandleFrames(SecuritiesTester);
+
                 using (StreamReader reader = new StreamReader(fileName))
                 {
                     for (int i = 0; i < SecuritiesTester.Count; i++)
@@ -7489,18 +7534,38 @@ namespace OsEngine.Market.Servers.Tester
                             return;
                         }
 
-                        string[] security = reader.ReadLine().Split('#');
-
-                        if (SecuritiesTester[i].Security.Name != security[0])
+                        string line = reader.ReadLine();
+                        if (line == null)
                         {
                             return;
+                        }
+
+                        string[] security = line.Split('#');
+                        if (security.Length < 2)
+                        {
+                            return;
+                        }
+
+                        SecurityTester tester = SecuritiesTester[i];
+                        if (tester == null || tester.Security == null || !string.Equals(tester.Security.Name, security[0], StringComparison.Ordinal))
+                        {
+                            return;
+                        }
+
+                        string[] frames;
+                        if (tester.Security.Name != null
+                            && nativeFrames.TryGetValue(tester.Security.Name, out frames)
+                            && frames.Length > 1)
+                        {
+                            // Keep native per-file TimeFrame/TimeFrameSpan pairs when one instrument has multiple candle series.
+                            continue;
                         }
 
                         TimeFrame frame;
 
                         if (Enum.TryParse(security[1], out frame))
                         {
-                            SecuritiesTester[i].TimeFrame = frame;
+                            tester.TimeFrame = frame;
                         }
                     }
 

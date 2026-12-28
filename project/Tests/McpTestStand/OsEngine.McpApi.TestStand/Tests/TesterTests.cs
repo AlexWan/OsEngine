@@ -3153,6 +3153,13 @@ namespace OsEngine.McpApi.TestStand.Tests
                     _context.PrintResponse(response);
 
                     JsonElement first = securities[0];
+                    JsonElement candleFrames;
+                    if (!first.TryGetProperty("candle_time_frames", out candleFrames)
+                        || candleFrames.ValueKind != JsonValueKind.Array)
+                    {
+                        _context.RecordFail(Module, getMethod, "candle_time_frames array missing in tester_get_securities");
+                        return false;
+                    }
                     securityName = first.GetProperty("name").GetString() ?? string.Empty;
                     securityClass = first.GetProperty("class_name").GetString() ?? string.Empty;
                     return true;
