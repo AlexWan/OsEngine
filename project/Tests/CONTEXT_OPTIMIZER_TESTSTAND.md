@@ -151,6 +151,8 @@ dotnet run --project project\Tests\OptimizerTestStand\OsEngine.Optimizer.TestSta
 - `--timeout` — таймаут ожидания MCP после запуска OsEngine (сек).
 - `--no-wait` — неинтерактивный режим (не спрашивать секреты).
 - `--transport v1|v2` — транспорт MCP (по умолчанию v2, Streamable HTTP).
+- При ручном запуске Tester/Optimizer из UI или через MCP доступен опциональный флажок `StrictSpecs` / параметр `strict_specs: true` (по умолчанию выключен): при неполной спецификации в `SecuritiesSettings.txt` запуск блокируется и возвращается список проблемных бумаг/полей (см. `project/CONTEXT_MCP_V2.md`).
+
 
 Пример — один модуль:
 

@@ -313,7 +313,7 @@ JSON-RPC endpoint принимает только методы MCP-проток�
 | `optimizer_get_pass_count` | Предполагаемое число прогонов (нельзя во время работы) |
 | `optimizer_get_threads` / `optimizer_set_threads` | Число потоков оптимизации (1..256). `optimizer_set_threads` нельзя во время работы |
 | `optimizer_bot_tab_get_config` / `optimizer_bot_tab_set_config` | Вкладки робота оптимизации. Simple: бумага + таймфрейм. Screener: массив `securities` + таймфрейм одним источником (внутренние вкладки пересоздаются сразу; портфель по умолчанию `GodMode`, можно переопределить `portfolio_name`). Настроить нужно все вкладки перед `optimizer_start`. `optimizer_bot_tab_set_config` нельзя во время работы |
-| `optimizer_start` / `optimizer_stop` | Запуск (ошибки готовности списком, без диалогов) / остановка |
+| `optimizer_start` / `optimizer_stop` | Запуск (ошибки готовности списком, без диалогов) / остановка. У `optimizer_start` опциональный параметр `strict_specs` (boolean, по умолчанию `false`): `true` — проверить положительные `Lot`, `PriceStep` и `PriceStepCost` из `SecuritiesSettings.txt` для всех загруженных бумаг и добавить нарушения в `errors` (`started: false`); не булево значение — ошибка |
 | `optimizer_get_status` | `is_running`, прогресс по фазе и потокам, оценка времени до конца |
 | `optimizer_get_report` | Результаты по фазам: полные параметры + метрики, `is_partial`, `sort_type`, `limit` |
 | `optimizer_save_report` / `optimizer_load_report` | Сохранение/загрузка результатов в файл |

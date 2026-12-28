@@ -595,7 +595,7 @@ tasklist //FI "IMAGENAME eq OsEngine.exe"
    ./mcp_call.sh bot_set_params '{"bot_id":"AlgoStart1LinearRegression_1","parameters":{"Regime":"On","Volatility cluster to trade":0}}'
    ```
 
-10. Запустить тест:
+10. Запустить тест (опционально `strict_specs:true` — проверить положительные `Lot`/`PriceStep`/`PriceStepCost`; при неполной спецификации вернётся ошибка списком):
     ```bash
     ./mcp_call.sh tester_start '{"fast_forward":true}'
     ```
@@ -760,7 +760,7 @@ tasklist //FI "IMAGENAME eq OsEngine.exe"
 
    Если фильтры не нужны — выключить: `optimizer_filters_set` со всеми `*_is_on: false`. `pass_count` — сколько ботов будет прогнано; при сотнях проходов оцените время (правило 6).
 
-10. Запустить оптимизацию:
+10. Запустить оптимизацию (опционально `strict_specs:true` — проверить положительные `Lot`/`PriceStep`/`PriceStepCost`, нарушения попадут в `errors`):
     ```bash
     ./mcp_call.sh optimizer_start
     ```
@@ -1010,7 +1010,7 @@ tasklist //FI "IMAGENAME eq OsEngine.exe"
    ./mcp_call.sh bot_set_params '{"bot_id":"TwoTimeFramesBot_1","parameters":{"Regime":"On"}}'
    ```
 
-8. Запустить тест. **Перед стартом убедиться, что бумаги вкладок подключены** — после настройки вкладок подождите 5–10 секунд (в логе тестера появляются строки «Инструмент … успешно подключен»). Старт раньше времени отклоняется ошибкой «идёт процедура подключения бумаг в торги» — просто повторите старт:
+8. Запустить тест (опционально `strict_specs:true` — проверка положительных `Lot`/`PriceStep`/`PriceStepCost`). **Перед стартом убедиться, что бумаги вкладок подключены** — после настройки вкладок подождите 5–10 секунд (в логе тестера появляются строки «Инструмент … успешно подключен»). Старт раньше времени отклоняется ошибкой «идёт процедура подключения бумаг в торги» — просто повторите старт:
    ```bash
    ./mcp_call.sh tester_start '{"fast_forward":true}'
    ```

@@ -273,7 +273,7 @@ data: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"notic
 8. `osengine_bot_get_config_tab_screener` `{"bot_id":"...","tab_name":"..."}` → проверить `tabs_count` = число бумаг, `securities`, `time_frame`. Сразу после настройки `tabs_count` может быть `0` — внутренние вкладки создаются лениво, перепроверь через 3–5 c.
 9. Включить робота. Для `AlgoStart1LinearRegression` с малым числом бумаг отключить волатильностный кластер, иначе фильтр не допустит ни одной сделки:
    `osengine_bot_set_params` `{"bot_id":"...","parameters":{"Regime":"On","Volatility cluster to trade":0}}`.
-10. `osengine_tester_start` `{"fast_forward":true}`.
+10. `osengine_tester_start` `{"fast_forward":true}` (опционально `{"fast_forward":true,"strict_specs":true}` — до старта проверить положительные `Lot`/`PriceStep`/`PriceStepCost`; при неполной спецификации вернётся ошибка списком).
 11. Ждать окончания: `osengine_tester_get_status` до `regime: Pause` и `time_now == time_end`.
 12. `osengine_bot_journal_get_statistics` `{"bot_name":"...","side":"All"}` → `deals_count > 0` = скринер торговал. На коротком периоде `deals_count: 0` — это норма (стратегии нужен прогрев + длинный диапазон), а не ошибка.
 13. `osengine_tester_stop`, `osengine_bot_delete` `{"bot_id":"..."}`.
@@ -295,7 +295,7 @@ data: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"notic
 7. Настроить **каждую** вкладку: `osengine_bot_set_config_tab_simple` `{"bot_id":"...","tab_name":"...","server_type":"Tester","server_full_name":"Tester","portfolio_name":"GodMode","emulator_is_on":true,"security_name":"SBER.txt","time_frame":"Min30"}`.
 8. Включить робота (в тестере безопасно — заявки виртуальные): `osengine_bot_set_params` `{"bot_id":"...","parameters":{"Regime":"On"}}`.
 9. **Перед стартом подождать 5–10 c** (подключение бумаг; в логе тестера «Инструмент … успешно подключен»). Ранний старт отклоняется ошибкой «идёт процедура подключения бумаг в торги» — просто повторить старт.
-10. `osengine_tester_start` `{"fast_forward":true}`.
+10. `osengine_tester_start` `{"fast_forward":true}` (опционально `strict_specs:true` — проверка положительных `Lot`/`PriceStep`/`PriceStepCost`; при неполной спецификации вернётся ошибка списком).
 11. Ждать: `osengine_tester_get_status` до `regime: Pause` и `progress_percent: 100` (или `time_now == time_end`).
 12. `osengine_bot_journal_get_statistics` `{"bot_name":"...","side":"All"}` → `deals_count > 0` = робот торговал. Дополнительно: `bot_journal_get_summary`, `_equity`, `_drawdown` (Сценарий 12).
 13. `osengine_bot_delete` `{"bot_id":"..."}`, закрыть терминал.
@@ -335,7 +335,7 @@ data: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"notic
 8. `osengine_optimizer_phases_set` `{"time_start":"2024-01-01T00:00:00","time_end":"2024-03-31T00:00:00","iteration_count":1,"percent_on_filtration":25,"last_in_sample":false}` (`last_in_sample: false` — после каждой InSample идёт OutOfSample).
 9. `osengine_optimizer_filters_get` (лишнее выключить), `osengine_optimizer_get_pass_count` (оценить время).
 10. (Опц.) Торговые/исполнительные настройки через `osengine_optimizer_trade_settings_get` / `_set`: комиссия, тип исполнения, проскальзывания, депозит, а также `clearing` (отзыв ордеров внутри дня, массив `{ time: "HH:mm", is_on }`) и `non_trade_periods` (неторговые периоды, массив `{ date_start, date_end, is_on }`). Оба списка **заменяются целиком** при `set`; `is_on` опционален, по умолчанию `false`. Кеширование индикаторов — отдельной парой `osengine_optimizer_cache_get` / `_set` (`cache_indicators_is_on`).
-11. `osengine_optimizer_start` → `started: true`; если `started: false` — в `errors` список проблем готовности.
+11. `osengine_optimizer_start` (опционально `{"strict_specs":true}` — проверить положительные `Lot`/`PriceStep`/`PriceStepCost`, нарушения попадут в `errors`) → `started: true`; если `started: false` — в `errors` список проблем готовности.
 12. Ждать `osengine_optimizer_get_status` (раз в 30–60 c) / SSE `optimizer.test.progress`, `.finished`. Досрочно — `osengine_optimizer_stop` (`is_partial: true`).
 13. `osengine_optimizer_get_report` → `fazes[].reports[]`: `parameters`, `total_profit`, `total_profit_percent`, `max_draw_down`, `profit_factor`, `sharp_ratio`, `positions_count`, `capital_utilization_percent`. Сохранить: `osengine_optimizer_save_report` `{"path":"..."}`.
 14. Сообщить итоги: лучший бот, параметры и метрики на InSample/OutOfSample.
