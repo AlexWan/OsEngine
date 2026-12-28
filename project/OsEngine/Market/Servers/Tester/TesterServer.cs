@@ -1004,6 +1004,7 @@ namespace OsEngine.Market.Servers.Tester
                     SendLogMessage("Tester start timed out waiting for active orders", LogMessageType.Error);
                     return false;
                 }
+                lockWaitWatch.Stop();
 
                 bool resumeFromPause = TesterRegime != TesterRegime.NotActive;
 
@@ -1146,6 +1147,7 @@ namespace OsEngine.Market.Servers.Tester
                     int remainingLockWaitMs = Math.Max(0, OrdersActiveLockTimeoutMs - (int)lockWaitWatch.ElapsedMilliseconds);
                     if (!TryClearOrdersForStart(remainingLockWaitMs))
                     {
+                        TesterRegime = TesterRegime.NotActive;
                         SendLogMessage("Tester start timed out waiting for active orders", LogMessageType.Error);
                         return false;
                     }
