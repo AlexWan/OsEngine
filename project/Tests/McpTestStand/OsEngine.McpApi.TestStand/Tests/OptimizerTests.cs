@@ -1243,6 +1243,7 @@ namespace OsEngine.McpApi.TestStand.Tests
                 string[] requiredFields = new[]
                 {
                     "commission_type", "commission_value", "order_execution_type",
+                    "market_slippage_steps",
                     "slippage_to_simple_order", "slippage_to_stop_order", "start_deposit"
                 };
 
@@ -1262,6 +1263,7 @@ namespace OsEngine.McpApi.TestStand.Tests
                     commission_type = "Percent",
                     commission_value = 0.05m,
                     order_execution_type = "Intersection",
+                    market_slippage_steps = 3,
                     slippage_to_simple_order = 2,
                     slippage_to_stop_order = 3,
                     start_deposit = 250000m
@@ -1279,11 +1281,35 @@ namespace OsEngine.McpApi.TestStand.Tests
                 if (setConfig.GetProperty("commission_type").GetString() != "Percent"
                     || setConfig.GetProperty("commission_value").GetDecimal() != 0.05m
                     || setConfig.GetProperty("order_execution_type").GetString() != "Intersection"
+                    || setConfig.GetProperty("market_slippage_steps").GetInt32() != 3
                     || setConfig.GetProperty("slippage_to_simple_order").GetInt32() != 2
                     || setConfig.GetProperty("slippage_to_stop_order").GetInt32() != 3
                     || setConfig.GetProperty("start_deposit").GetDecimal() != 250000m)
                 {
                     _context.RecordFail(Module, setMethod, "trade settings were not applied");
+                    return;
+                }
+
+                object invalidPayload = new
+                {
+                    market_slippage_steps = -1,
+                    slippage_to_simple_order = 99
+                };
+                string invalidResponse = _context.Client.ToolsCall(setMethod, invalidPayload);
+                if (!invalidResponse.Contains("market_slippage_steps", StringComparison.OrdinalIgnoreCase)
+                    || !invalidResponse.Contains("non-negative", StringComparison.OrdinalIgnoreCase))
+                {
+                    _context.RecordFail(Module, setMethod, "negative market_slippage_steps was not rejected");
+                    return;
+                }
+
+                string verifyResponse = _context.Client.ToolsCall(getMethod, new { });
+                JsonElement verifyConfig;
+                if (!TryParseConfig(verifyResponse, getMethod, out verifyConfig)
+                    || verifyConfig.GetProperty("market_slippage_steps").GetInt32() != 3
+                    || verifyConfig.GetProperty("slippage_to_simple_order").GetInt32() != 2)
+                {
+                    _context.RecordFail(Module, setMethod, "negative market_slippage_steps mutated state");
                     return;
                 }
 
@@ -3376,6 +3402,7 @@ namespace OsEngine.McpApi.TestStand.Tests
                     commission_type = trade.GetProperty("commission_type").GetString(),
                     commission_value = trade.GetProperty("commission_value").GetDecimal(),
                     order_execution_type = trade.GetProperty("order_execution_type").GetString(),
+                    market_slippage_steps = trade.GetProperty("market_slippage_steps").GetInt32(),
                     slippage_to_simple_order = trade.GetProperty("slippage_to_simple_order").GetInt32(),
                     slippage_to_stop_order = trade.GetProperty("slippage_to_stop_order").GetInt32(),
                     start_deposit = trade.GetProperty("start_deposit").GetDecimal()

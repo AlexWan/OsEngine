@@ -178,7 +178,7 @@
 | `tester_data_get_config` / `tester_data_set_config` | Конфигурация данных тестера (источник: сет/папка, тип данных, диапазон дат) |
 | `tester_data_get_available_sets` | Список доступных сетов OsData для тестера |
 | `tester_get_securities` | Бумаги, загруженные в тестер |
-| `tester_execution_get_config` / `tester_execution_set_config` | Настройки исполнения ордеров (проскальзывания, тип исполнения, неторговые периоды) |
+| `tester_execution_get_config` / `tester_execution_set_config` | Настройки исполнения ордеров (проскальзывания `market_slippage_steps` для рыночных заявок на свечах, `slippage_to_simple_order`, `slippage_to_stop_order`, тип исполнения, неторговые периоды) |
 | `tester_portfolio_get_config` / `tester_portfolio_set_config` | Стартовый портфель и расчёт портфеля |
 | `tester_start` / `tester_pause` / `tester_fast_forward` / `tester_step_forward` / `tester_stop` | Управление прогоном тестера. У `tester_start` опциональный параметр `strict_specs` (boolean, по умолчанию `false`): `true` — до старта проверить положительные `Lot`, `PriceStep` и `PriceStepCost` из `SecuritiesSettings.txt` для всех загруженных бумаг; при неполной спецификации вернуть ошибку списком (бумага и отсутствующие поля) без запуска; не булево значение — ошибка |
 | `tester_get_status` | Статус тестера: режим, текущее время, начало/конец, fast-forward, прогресс, флаг data_exhausted (true on any pause at data EOF) |
@@ -208,7 +208,7 @@
 | `optimizer_dividends_get_config` / `optimizer_dividends_set_config` | Дивиденды/маржа/налоги оптимизатора |
 | `optimizer_funding_get_config` / `optimizer_funding_set_config` | Фандинг оптимизатора (MOEX/Bybit/Binance: флаги + таймзоны). Частичное обновление принимает только шесть известных полей правильных типов и таймзоны `UTC`/`Russian Standard Time`; ошибочный payload отклоняется целиком, без частичного применения |
 | `optimizer_bot_get` / `optimizer_bot_set` | Текущий робот оптимизации / выбор робота |
-| `optimizer_trade_settings_get` / `optimizer_trade_settings_set` | Комиссия, тип исполнения, проскальзывания, депозит, отзыв ордеров внутри дня (`clearing`), неторговые периоды (`non_trade_periods`) |
+| `optimizer_trade_settings_get` / `optimizer_trade_settings_set` | Комиссия, тип исполнения, проскальзывания (`market_slippage_steps` для рыночных заявок на свечах, `slippage_to_simple_order`, `slippage_to_stop_order`), депозит, отзыв ордеров внутри дня (`clearing`), неторговые периоды (`non_trade_periods`) |
 | `optimizer_cache_get` / `optimizer_cache_set` | Кеширование индикаторов оптимизатора (`cache_indicators_is_on`) |
 | `optimizer_position_support_get` / `optimizer_position_support_set` | Сопровождение позиций для прогонов |
 | `optimizer_phases_get` / `optimizer_phases_set` | Фазы walk-forward |

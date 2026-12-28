@@ -1237,6 +1237,7 @@ namespace OsEngine.OsOptimizer
                 _master.StartDeposit);
 
             server.OrderExecutionType = _master.OrderExecutionType;
+            server.MarketSlippageSteps = _master.MarketSlippageSteps;
             server.SlippageToSimpleOrder = _master.SlippageToSimpleOrder;
             server.SlippageToStopOrder = _master.SlippageToStopOrder;
             server.ClearingTimes = _master.ClearingTimes;

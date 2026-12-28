@@ -25,24 +25,26 @@
             <TabItem Name="Label30" Header=" Performance settings " FontSize="14">
                 <Grid >
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="124"/>
+                        <RowDefinition Height="156"/>
                         <RowDefinition Height="221*"/>
                     </Grid.RowDefinitions>
                     <Grid Name="GridOrdersSettings" >
+                        <Label Name="LabelMarketSlippage" Content="Market slippage steps" HorizontalAlignment="Left" Margin="38,124,0,0" VerticalAlignment="Top" Height="23" Width="193"/>
+                        <TextBox Name="TextBoxMarketSlippage" Margin="235,124,0,0" TextWrapping="Wrap" VerticalAlignment="Top" HorizontalAlignment="Left" Width="96" Height="23"/>
                         <TextBox Name="TextBoxSlippageSimpleOrder" Margin="135,85,0,0" TextWrapping="Wrap"  VerticalAlignment="Top" HorizontalAlignment="Left" Width="96" Height="23"/>
                         <Label Name = "Label32" Content="Limit slippage" HorizontalAlignment="Left" Margin="38,10,0,0" VerticalAlignment="Top" FontSize="14" Height="23" Width="193" />
-                        <CheckBox Name = "CheckBoxSlippageLimitOff" Content="Disabled" HorizontalAlignment="Left" Margin="38,0,0,0" VerticalAlignment="Center" Checked="CheckBoxSlippageLimitOff_Checked" Height="23" Width="121"/>
+                        <CheckBox Name = "CheckBoxSlippageLimitOff" Content="Disabled" HorizontalAlignment="Left" Margin="38,50,0,0" VerticalAlignment="Top" Checked="CheckBoxSlippageLimitOff_Checked" Height="23" Width="121"/>
                         <CheckBox Name = "CheckBoxSlippageLimitOn" Content="In steps" HorizontalAlignment="Left" Margin="38,85,0,0" VerticalAlignment="Top" Checked="CheckBoxSlippageLimitOn_Checked" Height="23" Width="92"/>
                         <TextBox Name="TextBoxSlippageStop" Margin="390,85,0,0" TextWrapping="Wrap"  VerticalAlignment="Top" HorizontalAlignment="Left" Width="102" Height="23"/>
                         <Label Name = "Label33" Content="Stop slippage" Margin="284,10,0,0" VerticalAlignment="Top" FontSize="14" Height="23" HorizontalAlignment="Left" Width="208" />
-                        <CheckBox Name = "CheckBoxSlippageStopOff" Content="Disabled" HorizontalAlignment="Left" Margin="284,0,0,0" VerticalAlignment="Center" Checked="CheckBoxSlippageStopOff_Checked" Height="24" Width="104"/>
+                        <CheckBox Name = "CheckBoxSlippageStopOff" Content="Disabled" HorizontalAlignment="Left" Margin="284,50,0,0" VerticalAlignment="Top" Checked="CheckBoxSlippageStopOff_Checked" Height="24" Width="104"/>
                         <CheckBox Name = "CheckBoxSlippageStopOn" Content="In steps" HorizontalAlignment="Left" Margin="284,85,0,0" VerticalAlignment="Top" Checked="CheckBoxSlippageStopOn_Checked" Height="23" Width="101"/>
                         <Label Name = "Label34" Content="Order execution" HorizontalAlignment="Left" Margin="544,10,0,0" VerticalAlignment="Top" FontSize="14" Height="23" Width="193" />
-                        <ComboBox Name = "ComboBoxOrderActivationType" HorizontalAlignment="Left" Margin="626,0,0,0" VerticalAlignment="Center" Width="111" Height="23"/>
-                        <Label Name = "LabelOrderActivationType" Content="Activation" HorizontalAlignment="Left" Margin="544,0,0,0" VerticalAlignment="Center" Height="24" Width="82"/>
-                        <CheckBox Name="CheckBoxRemovePassedTrades" Content="Remove passed trades" HorizontalAlignment="Left" Margin="544,70,0,0" VerticalAlignment="Top" Height="23"/>
-                        <Label Name="LabelTradesInMemory" Content="Trades in memory" HorizontalAlignment="Left" Margin="544,94,0,0" VerticalAlignment="Top" Height="26" Width="130"/>
-                        <TextBox Name="TextBoxTradesInMemory" Margin="679,96,0,0" TextWrapping="Wrap" VerticalAlignment="Top" HorizontalAlignment="Left" Width="65" Height="23"/>
+                        <ComboBox Name = "ComboBoxOrderActivationType" HorizontalAlignment="Left" Margin="626,50,0,0" VerticalAlignment="Top" Width="111" Height="23"/>
+                        <Label Name = "LabelOrderActivationType" Content="Activation" HorizontalAlignment="Left" Margin="544,50,0,0" VerticalAlignment="Top" Height="24" Width="82"/>
+                        <CheckBox Name="CheckBoxRemovePassedTrades" Content="Remove passed trades" HorizontalAlignment="Left" Margin="544,78,0,0" VerticalAlignment="Top" Height="23"/>
+                        <Label Name="LabelTradesInMemory" Content="Trades in memory" HorizontalAlignment="Left" Margin="544,102,0,0" VerticalAlignment="Top" Height="26" Width="130"/>
+                        <TextBox Name="TextBoxTradesInMemory" Margin="679,104,0,0" TextWrapping="Wrap" VerticalAlignment="Top" HorizontalAlignment="Left" Width="65" Height="23"/>
                     </Grid>
                     <Grid Grid.Row="1" >
                         <Grid.ColumnDefinitions>
