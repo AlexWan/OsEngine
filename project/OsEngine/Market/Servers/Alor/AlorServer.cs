@@ -2872,6 +2872,23 @@ namespace OsEngine.Market.Servers.Alor
 
                 if (response.StatusCode == HttpStatusCode.OK)
                 {
+                    string movedOrderNumber;
+
+                    if (TryGetMovedOrderNumber(response.Content, out movedOrderNumber) == false
+                        || string.IsNullOrEmpty(movedOrderNumber))
+                    {
+                        SendLogMessage("Order change price: orderNumber not found in response. Content: "
+                            + (response.Content ?? ""), LogMessageType.Error);
+                    }
+                    else if (movedOrderNumber != order.NumberMarket)
+                    {
+                        // The warptrans move creates a new order; the old id is void and the response carries the live one.
+                        SendLogMessage("Order moved. Security " + order.SecurityNameCode
+                            + ", old id " + order.NumberMarket + ", new id " + movedOrderNumber, LogMessageType.System);
+
+                        order.NumberMarket = movedOrderNumber;
+                    }
+
                     SendLogMessage("Order change price. New price: " + newPrice
                         + "  " + order.SecurityNameCode, LogMessageType.System);
 
@@ -2904,6 +2921,38 @@ namespace OsEngine.Market.Servers.Alor
 
         List<string> _cancelOrderNums = new List<string>();
         private readonly object _cancelOrderNumsLocker = new object();
+
+        private bool TryGetMovedOrderNumber(string content, out string orderNumber)
+        {
+            orderNumber = null;
+
+            try
+            {
+                if (string.IsNullOrEmpty(content))
+                {
+                    return false;
+                }
+
+                Newtonsoft.Json.Linq.JObject jObject = Newtonsoft.Json.Linq.JObject.Parse(content);
+
+                Newtonsoft.Json.Linq.JToken token = jObject["orderNumber"];
+
+                if (token == null
+                    || (token.Type != Newtonsoft.Json.Linq.JTokenType.String
+                        && token.Type != Newtonsoft.Json.Linq.JTokenType.Integer))
+                {
+                    return false;
+                }
+
+                orderNumber = token.ToString();
+
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
 
         public bool CancelOrder(Order order)
         {
