@@ -177,7 +177,7 @@
 | `bot_journal_get_closed_positions` | Закрытые позиции |
 | `tester_data_get_config` / `tester_data_set_config` | Конфигурация данных тестера (источник: сет/папка, тип данных, диапазон дат) |
 | `tester_data_get_available_sets` | Список доступных сетов OsData для тестера |
-| `tester_get_securities` | Бумаги, загруженные в тестер |
+| `tester_get_securities` | Бумаги, загруженные в тестер (включая `candle_time_frames` — уникальные родные свечные ТФ бумаги в порядке возрастания `TimeFrameSpan`, `[]` при отсутствии) |
 | `tester_execution_get_config` / `tester_execution_set_config` | Настройки исполнения ордеров (проскальзывания, тип исполнения, неторговые периоды) |
 | `tester_portfolio_get_config` / `tester_portfolio_set_config` | Стартовый портфель и расчёт портфеля |
 | `tester_start` / `tester_pause` / `tester_fast_forward` / `tester_step_forward` / `tester_stop` | Управление прогоном тестера. У `tester_start` опциональный параметр `strict_specs` (boolean, по умолчанию `false`): `true` — до старта проверить положительные `Lot`, `PriceStep` и `PriceStepCost` из `SecuritiesSettings.txt` для всех загруженных бумаг; при неполной спецификации вернуть ошибку списком (бумага и отсутствующие поля) без запуска; не булево значение — ошибка |
