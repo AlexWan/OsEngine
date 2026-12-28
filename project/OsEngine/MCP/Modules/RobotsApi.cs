@@ -5954,7 +5954,7 @@ namespace OsEngine.MCP.Modules
                 profit_factor = Math.Round(PositionStatisticGenerator.GetProfitFactor(dealsArray), 4),
                 recovery = Math.Round(PositionStatisticGenerator.GetRecovery(dealsArray), 4),
                 profitable_deals = PositionStatisticGenerator.GetProfitDeal(dealsArray),
-                losing_deals = deals.Count - PositionStatisticGenerator.GetProfitDeal(dealsArray),
+                losing_deals = deals.Count(p => p.State == PositionStateType.Done && !PositionStatisticGenerator.IsServiceDeal(p) && p.ProfitPortfolioAbs < 0),
                 max_drawdown_percent = Math.Round(PositionStatisticGenerator.GetMaxDownPercent(dealsArray), 4),
                 commission = Math.Round(PositionStatisticGenerator.GetCommissionAmount(dealsArray), 4),
                 capital_utilization_percent = Math.Round(PositionStatisticGenerator.GetCapitalUtilizationPercent(dealsArray), 4)
