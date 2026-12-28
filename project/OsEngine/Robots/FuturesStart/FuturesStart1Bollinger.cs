@@ -617,6 +617,7 @@ namespace OsEngine.Robots.FuturesStart
             // 2 теперь пробуем найти ближайший
 
             BotTabSimple selectedFutures = null;
+            Security selectedSec = null;
 
             for (int i = 0;i < futures.Tabs.Count;i++)
             {
@@ -641,12 +642,13 @@ namespace OsEngine.Robots.FuturesStart
                 }
 
                 if (selectedFutures != null
-                    && selectedFutures.Security.Expiration < sec.Expiration)
+                    && selectedSec.Expiration < sec.Expiration)
                 {
                     continue;
                 }
 
                 selectedFutures = futures.Tabs[i];
+                selectedSec = sec;
             }
 
             return selectedFutures;
@@ -659,6 +661,19 @@ namespace OsEngine.Robots.FuturesStart
             List<Candle> futuresCandles)
         {
             // 1 берём по обоим вкладкам боллинджеры
+
+            Security futsSecurity = futuresSource.Security;
+
+            if (futsSecurity == null)
+            {
+                return;
+            }
+
+            if (futuresSource.Indicators == null
+                || futuresSource.Indicators.Count == 0)
+            {
+                return;
+            }
 
             Aindicator futuresBollinger = (Aindicator)futuresSource.Indicators[0];
 
@@ -687,7 +702,7 @@ namespace OsEngine.Robots.FuturesStart
 
                 if(_contangoFilterRegime.ValueString != "Off")
                 {
-                    int stageContango = GetContangoStage(futuresSource.Security.Name);
+                    int stageContango = GetContangoStage(futsSecurity.Name);
 
                     if (stageContango != _contangoStageToTradeLong.ValueInt)
                     {
@@ -705,7 +720,7 @@ namespace OsEngine.Robots.FuturesStart
 
                 if (_contangoFilterRegime.ValueString != "Off")
                 {
-                    int stageContango = GetContangoStage(futuresSource.Security.Name);
+                    int stageContango = GetContangoStage(futsSecurity.Name);
 
                     if (stageContango != _contangoStageToTradeShort.ValueInt)
                     {
@@ -740,35 +755,41 @@ namespace OsEngine.Robots.FuturesStart
                 }
             }
 
-            Aindicator futuresBollinger = (Aindicator)futuresSource.Indicators[0];
-
-            if (futuresBollinger.DataSeries[0].Last == 0)
-            {
-                return;
-            }
-
-            decimal futuresLastPrice = futuresCandles[^1].Close;
-
             bool needToExit = false;
 
+            // Expiration is checked first and without the indicator; MinValue means the date is unknown, precedent in GetFuturesToTrade
+            Security futsSecurity = futuresSource.Security;
 
-            if (pos.Direction == Side.Buy
-                && futuresLastPrice < futuresBollinger.DataSeries[1].Last)
+            if (futsSecurity != null
+                && futsSecurity.Expiration != DateTime.MinValue
+                && (futsSecurity.Expiration - futuresCandles[^1].TimeStart).TotalDays < 3)
             {
                 needToExit = true;
             }
 
-            if (pos.Direction == Side.Sell
-                && futuresLastPrice > futuresBollinger.DataSeries[0].Last)
+            // Bollinger exits are available only when the tab still has an indicator with calculated data
+            if (needToExit == false
+                && futuresSource.Indicators != null
+                && futuresSource.Indicators.Count > 0)
             {
-                needToExit = true;
-            }
+                Aindicator futuresBollinger = (Aindicator)futuresSource.Indicators[0];
 
-            double daysByExpiration = (futuresSource.Security.Expiration - futuresCandles[^1].TimeStart).TotalDays;
+                if (futuresBollinger.DataSeries[0].Last != 0)
+                {
+                    decimal futuresLastPrice = futuresCandles[^1].Close;
 
-            if (daysByExpiration < 3)
-            {
-                needToExit = true;
+                    if (pos.Direction == Side.Buy
+                        && futuresLastPrice < futuresBollinger.DataSeries[1].Last)
+                    {
+                        needToExit = true;
+                    }
+
+                    if (pos.Direction == Side.Sell
+                        && futuresLastPrice > futuresBollinger.DataSeries[0].Last)
+                    {
+                        needToExit = true;
+                    }
+                }
             }
 
             if (needToExit == true)
