@@ -119,6 +119,7 @@ namespace OsEngine.MinNotional.Units
             AssertTrue(InvokeParse("") == 0m, "empty must parse as 0");
             AssertTrue(InvokeParse("abc") == 0m, "garbage must parse as 0");
             AssertTrue(InvokeParse("-10") == 0m, "negative must parse as 0");
+            AssertTrue(InvokeParse("50,5") == 0m, "comma must not be parsed as thousands separator");
             AssertTrue(InvokeParse("50.5") == 50.5m, "valid decimal must parse");
             AssertTrue(InvokeParse(" 1000 ") == 1000m, "trimmed integer must parse");
         }

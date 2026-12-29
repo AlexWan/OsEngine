@@ -242,7 +242,7 @@ namespace OsEngine.Entity
             }
 
             decimal parsed;
-            if (decimal.TryParse(raw.Trim(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out parsed)
+            if (decimal.TryParse(raw.Trim(), System.Globalization.NumberStyles.AllowLeadingSign | System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out parsed)
                 && parsed > 0)
             {
                 return parsed;
