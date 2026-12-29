@@ -1019,9 +1019,12 @@ namespace OsEngine.Market.Servers.Tester
                 }
                 lockWaitWatch.Stop();
 
-                bool resumeFromPause = TesterRegime != TesterRegime.NotActive;
-
-                TesterRegime = TesterRegime.Pause;
+                bool resumeFromPause;
+                lock (_tabAccountsLock)
+                {
+                    resumeFromPause = TesterRegime != TesterRegime.NotActive;
+                    TesterRegime = TesterRegime.Pause;
+                }
                 Thread.Sleep(200);
                 _serverTime = DateTime.MinValue;
                 TestingFastIsActivate = false;
