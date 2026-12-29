@@ -367,7 +367,7 @@ namespace OsEngine.OsTrader.Panels.Tab
             }
         }
 
-        private bool _isDelete;
+        private volatile bool _isDelete;
 
         /// <summary>
         /// Remove tab and all child structures
@@ -8250,6 +8250,11 @@ namespace OsEngine.OsTrader.Panels.Tab
 
                 LastTimeCandleUpdate = Connector.MarketTime;
 
+                if (_isDelete)
+                {
+                    return;
+                }
+
                 AlertControlPosition();
 
                 if (PositionOpenerToStop != null &&
@@ -8258,9 +8263,19 @@ namespace OsEngine.OsTrader.Panels.Tab
                     CancelStopOpenerByNewCandle(candles);
                 }
 
+                if (_isDelete)
+                {
+                    return;
+                }
+
                 if (_chartMaster != null)
                 {
                     _chartMaster.SetCandles(candles);
+                }
+
+                if (_isDelete)
+                {
+                    return;
                 }
 
                 try
@@ -8296,10 +8311,20 @@ namespace OsEngine.OsTrader.Panels.Tab
                 }
                 LastTimeCandleUpdate = Connector.MarketTime;
 
+                if (_isDelete)
+                {
+                    return;
+                }
+
                 AlertControlPosition();
 
                 while (_chartMaster == null)
                 {
+                    if (_isDelete)
+                    {
+                        return;
+                    }
+
                     Task delay = new Task(() =>
                     {
                         Thread.Sleep(100);
