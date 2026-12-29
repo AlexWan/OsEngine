@@ -395,30 +395,36 @@ namespace OsEngine.Market.Proxy
             }
             finally
             {
-                AutoPingLastTime = DateTime.Now;
-
                 try
                 {
-                    SaveProxy();
-                }
-                catch (Exception ex)
-                {
-                    SendLogMessage(ex.ToString(), LogMessageType.Error);
-                }
+                    AutoPingLastTime = DateTime.Now;
 
-                try
-                {
-                    if (ProxyPingEndEvent != null)
+                    try
                     {
-                        ProxyPingEndEvent();
+                        SaveProxy();
+                    }
+                    catch (Exception ex)
+                    {
+                        SendLogMessage(ex.ToString(), LogMessageType.Error);
+                    }
+
+                    try
+                    {
+                        Action handler = ProxyPingEndEvent;
+                        if (handler != null)
+                        {
+                            handler();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        SendLogMessage(ex.ToString(), LogMessageType.Error);
                     }
                 }
-                catch (Exception ex)
+                finally
                 {
-                    SendLogMessage(ex.ToString(), LogMessageType.Error);
+                    _pingThread = null;
                 }
-
-                _pingThread = null;
             }
         }
 
@@ -534,26 +540,32 @@ namespace OsEngine.Market.Proxy
             {
                 try
                 {
-                    SaveProxy();
-                }
-                catch (Exception ex)
-                {
-                    SendLogMessage(ex.ToString(), LogMessageType.Error);
-                }
-
-                try
-                {
-                    if (ProxyCheckLocationEndEvent != null)
+                    try
                     {
-                        ProxyCheckLocationEndEvent();
+                        SaveProxy();
+                    }
+                    catch (Exception ex)
+                    {
+                        SendLogMessage(ex.ToString(), LogMessageType.Error);
+                    }
+
+                    try
+                    {
+                        Action handler = ProxyCheckLocationEndEvent;
+                        if (handler != null)
+                        {
+                            handler();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        SendLogMessage(ex.ToString(), LogMessageType.Error);
                     }
                 }
-                catch (Exception ex)
+                finally
                 {
-                    SendLogMessage(ex.ToString(), LogMessageType.Error);
+                    _locationThread = null;
                 }
-
-                _locationThread = null;
             }
         }
 
