@@ -2815,6 +2815,7 @@ namespace OsEngine.Market.Servers.Tester
                     orderOnBoard.LifeTime = order.LifeTime;
                     orderOnBoard.IsStopOrProfit = order.IsStopOrProfit;
                     orderOnBoard.TimeFrameInTester = order.TimeFrameInTester;
+                    orderOnBoard.PositionConditionType = order.PositionConditionType;
                     orderOnBoard.OrderTypeTime = order.OrderTypeTime;
 
                     OrdersActive.Add(orderOnBoard);
@@ -3140,6 +3141,17 @@ namespace OsEngine.Market.Servers.Tester
                     {
                         realPrice -= mySecurity.PriceStep * slippage;
                     }
+                }
+            }
+
+            if (order.PositionConditionType == OrderPositionConditionType.Open)
+            {
+                Security minNotionalSecurity = GetSecurityForName(order.SecurityNameCode, "");
+                if (minNotionalSecurity != null && !minNotionalSecurity.MeetsMinNotional(realPrice, order.Volume))
+                {
+                    SendLogMessage("Below MinNotional: " + order.SecurityNameCode, LogMessageType.Error);
+                    CancelOnBoardOrder(order);
+                    return;
                 }
             }
 
@@ -4764,6 +4776,7 @@ namespace OsEngine.Market.Servers.Tester
                         decimal go = array[i][2].ToDecimal();
                         decimal priceStepCost = array[i][3].ToDecimal();
                         decimal priceStep = array[i][4].ToDecimal();
+                        secu.MinNotional = array[i].Length > 11 ? Security.ParseMinNotional(array[i][11]) : 0;
                         decimal goSell = 0;
                         DateTime expiration = DateTime.MinValue;
                         decimal minVolume = 0;
@@ -4988,6 +5001,7 @@ namespace OsEngine.Market.Servers.Tester
             string pathToSettings = GetSecuritiesSettingsPath();
 
             List<string[]> saves = LoadSecurityDopSettings(pathToSettings);
+            string[] previous = null;
 
             if (saves == null)
             {
@@ -5001,6 +5015,7 @@ namespace OsEngine.Market.Servers.Tester
 
                 if (saves[i][0] == securityToSave.Name)
                 {
+                    previous = saves[i];
                     saves.RemoveAt(i);
                     i--;
                 }
@@ -5052,6 +5067,37 @@ namespace OsEngine.Market.Servers.Tester
                 });
             }
 
+            string[] newRow = saves[saves.Count - 1];
+            int targetLength = Math.Max(newRow.Length, previous != null ? previous.Length : 0);
+            if (securityToSave.MinNotional > 0 && targetLength < 12)
+            {
+                targetLength = 12;
+            }
+
+            if (targetLength > newRow.Length || (previous != null && previous.Length > 11))
+            {
+                string[] updated = new string[targetLength];
+                for (int i = 0; i < updated.Length; i++)
+                {
+                    updated[i] = string.Empty;
+                }
+
+                if (previous != null)
+                {
+                    Array.Copy(previous, updated, previous.Length);
+                }
+
+                Array.Copy(newRow, updated, newRow.Length);
+                if (updated.Length > 11)
+                {
+                    updated[11] = securityToSave.MinNotional > 0
+                        ? securityToSave.MinNotional.ToString(CultureInfo.InvariantCulture)
+                        : string.Empty;
+                }
+
+                saves[saves.Count - 1] = updated;
+            }
+
             try
             {
                 using (StreamWriter writer = new StreamWriter(pathToSettings, false))
@@ -5059,19 +5105,7 @@ namespace OsEngine.Market.Servers.Tester
                     // name, lot, GO, price step, cost of price step / Имя, Лот, ГО, Цена шага, стоимость цены шага
                     for (int i = 0; i < saves.Count; i++)
                     {
-                        writer.WriteLine(
-                            saves[i][0] + "$" +
-                            saves[i][1] + "$" +
-                            saves[i][2] + "$" +
-                            saves[i][3] + "$" +
-                            saves[i][4] + "$" +
-                            saves[i][5] + "$" +
-                            saves[i][6] + "$" +
-                            saves[i][7] + "$" +
-                            saves[i][8] + "$" +
-                            saves[i][9] + "$" +
-                            saves[i][10]
-                            );
+                        writer.WriteLine(string.Join("$", saves[i]));
                     }
 
                     writer.Close();

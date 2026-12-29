@@ -213,6 +213,45 @@ namespace OsEngine.Entity
         public decimal MinTradeAmount = 1;
 
         /// <summary>
+        /// Optional quote-currency minimum order notional for linear instruments in Tester and Optimizer.
+        /// 0 or negative disables the check.
+        /// </summary>
+        public decimal MinNotional;
+
+        internal bool MeetsMinNotional(decimal price, decimal volume)
+        {
+            if (MinNotional <= 0)
+            {
+                return true;
+            }
+
+            if (price <= 0 || volume <= 0)
+            {
+                return false;
+            }
+
+            decimal effectiveLot = Lot > 0 ? Lot : 1;
+            return price * volume * effectiveLot >= MinNotional;
+        }
+
+        internal static decimal ParseMinNotional(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return 0;
+            }
+
+            decimal parsed;
+            if (decimal.TryParse(raw.Trim(), System.Globalization.NumberStyles.AllowLeadingSign | System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out parsed)
+                && parsed > 0)
+            {
+                return parsed;
+            }
+
+            return 0;
+        }
+
+        /// <summary>
         /// type field MinTradeAmount. Contracts / Contract currency
         /// тип поля MinTradeAmount. Контракты / Валюта контракта
         /// </summary>

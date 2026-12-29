@@ -3153,6 +3153,13 @@ namespace OsEngine.McpApi.TestStand.Tests
                     _context.PrintResponse(response);
 
                     JsonElement first = securities[0];
+                    JsonElement minNotionalElement;
+                    if (!first.TryGetProperty("min_notional", out minNotionalElement)
+                        || minNotionalElement.ValueKind != JsonValueKind.Number)
+                    {
+                        _context.RecordFail(Module, getMethod, "min_notional numeric field missing in tester_get_securities");
+                        return false;
+                    }
                     JsonElement candleFrames;
                     if (!first.TryGetProperty("candle_time_frames", out candleFrames)
                         || candleFrames.ValueKind != JsonValueKind.Array)
