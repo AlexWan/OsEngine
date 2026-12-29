@@ -37,6 +37,9 @@ namespace OsEngine.MCP.Modules
         private TesterRegime _lastPublishedRegime;
         private DateTime _lastProgressEventTime = DateTime.MinValue;
         private readonly object _subscriptionLocker = new object();
+        private readonly object _equityLocker = new object();
+        private readonly List<EquityPoint> _equityCurve = new List<EquityPoint>();
+        private readonly Dictionary<string, decimal> _lastClosePrices = new Dictionary<string, decimal>(StringComparer.Ordinal);
 
         #endregion
 
@@ -378,7 +381,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "tester_get_report",
-                    Description = "Get full test run report: date, robots with parameters and sources, data set, tester settings, overall statistics, per-robot results, positions, and cash flows (taxes, margin, dividends, funding)",
+                    Description = "Get full test run report: date, robots with parameters and sources, data set, tester settings, overall statistics, per-robot results, positions, cash flows (taxes, margin, dividends, funding), and daily mark-to-market equity_curve",
                     InputSchema = new { type = "object", properties = new { }, required = new string[0] }
                 }
             };
@@ -1069,14 +1072,21 @@ namespace OsEngine.MCP.Modules
 
         private void Server_TestingStartEvent()
         {
-            _lastPublishedRegime = _subscribedServer?.TesterRegime ?? TesterRegime.NotActive;
-            PublishEvent("tester.test.started", new { time = _subscribedServer?.TimeNow });
+            TesterServer server = _subscribedServer;
+            _lastPublishedRegime = server?.TesterRegime ?? TesterRegime.NotActive;
+            ResetEquityCurve(server);
+            PublishEvent("tester.test.started", new { time = server?.TimeNow });
         }
 
         private void Server_TestingEndEvent()
         {
-            _lastPublishedRegime = _subscribedServer?.TesterRegime ?? TesterRegime.NotActive;
-            PublishEvent("tester.test.finished", new { time = _subscribedServer?.TimeNow });
+            TesterServer server = _subscribedServer;
+            _lastPublishedRegime = server?.TesterRegime ?? TesterRegime.NotActive;
+            if (server != null)
+            {
+                RecordEquitySnapshot(server, server.TimeNow);
+            }
+            PublishEvent("tester.test.finished", new { time = server?.TimeNow });
         }
 
         private void Server_TestRegimeChangeEvent(TesterRegime regime)
@@ -1110,6 +1120,9 @@ namespace OsEngine.MCP.Modules
             {
                 return;
             }
+
+            UpdateLastClosePrice(series);
+            RecordEquitySnapshot(server, server.TimeNow);
 
             DateTime now = DateTime.Now;
             if ((now - _lastProgressEventTime).TotalSeconds < 1)
@@ -1539,7 +1552,8 @@ namespace OsEngine.MCP.Modules
                 statistics_full = ComputeStats(CollectAllPositions(bots)),
                 robot_results = BuildRobotResults(bots),
                 positions = BuildPositions(bots),
-                cash_flows = BuildCashFlows(server)
+                cash_flows = BuildCashFlows(server),
+                equity_curve = BuildEquityCurve()
             };
         }
 
@@ -1961,6 +1975,248 @@ namespace OsEngine.MCP.Modules
                 type = param.Type.ToString(),
                 value = value
             };
+        }
+
+        #endregion
+
+        #region Equity curve
+
+        private sealed class EquityPoint
+        {
+            public string Date;
+            public decimal RealizedEquity;
+            public decimal UnrealizedPnl;
+            public decimal Equity;
+            public int OpenPositions;
+        }
+
+        private void ResetEquityCurve(TesterServer server)
+        {
+            lock (_equityLocker)
+            {
+                _equityCurve.Clear();
+                _lastClosePrices.Clear();
+            }
+
+            if (server != null && server.TimeNow > DateTime.MinValue)
+            {
+                RecordEquitySnapshot(server, server.TimeNow);
+            }
+        }
+
+        private void UpdateLastClosePrice(CandleSeries series)
+        {
+            try
+            {
+                if (series == null || series.Security == null || string.IsNullOrEmpty(series.Security.Name))
+                {
+                    return;
+                }
+
+                List<Candle> candles = series.CandlesOnlyReady;
+                if (candles == null || candles.Count == 0)
+                {
+                    return;
+                }
+
+                Candle last = candles[candles.Count - 1];
+                if (last == null || last.Close <= 0m)
+                {
+                    return;
+                }
+
+                lock (_equityLocker)
+                {
+                    _lastClosePrices[series.Security.Name] = last.Close;
+                }
+            }
+            catch (Exception error)
+            {
+                SendLog(error.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void RecordEquitySnapshot(TesterServer server, DateTime time)
+        {
+            try
+            {
+                if (server == null || time <= DateTime.MinValue)
+                {
+                    return;
+                }
+
+                List<BotPanel> bots = new List<BotPanel>();
+                if (OsTraderMaster.Master != null && OsTraderMaster.Master.PanelsArray != null)
+                {
+                    bots = OsTraderMaster.Master.PanelsArray;
+                }
+
+                List<Position> allPositions = CollectAllPositions(bots);
+                decimal realizedEquity = ComputeRealizedEquity(server, allPositions);
+
+                Dictionary<string, decimal> priceSnapshot;
+                lock (_equityLocker)
+                {
+                    priceSnapshot = new Dictionary<string, decimal>(_lastClosePrices, StringComparer.Ordinal);
+                }
+
+                int openPositions;
+                decimal unrealizedPnl = ComputeUnrealizedPnl(server, allPositions, priceSnapshot, out openPositions);
+                decimal equity = realizedEquity + unrealizedPnl;
+                string dateKey = time.ToString("yyyy-MM-dd");
+
+                lock (_equityLocker)
+                {
+                    int lastIndex = _equityCurve.Count - 1;
+                    if (lastIndex >= 0 && string.Equals(_equityCurve[lastIndex].Date, dateKey, StringComparison.Ordinal))
+                    {
+                        EquityPoint existing = _equityCurve[lastIndex];
+                        existing.RealizedEquity = realizedEquity;
+                        existing.UnrealizedPnl = unrealizedPnl;
+                        existing.Equity = equity;
+                        existing.OpenPositions = openPositions;
+                        return;
+                    }
+
+                    int matchIndex = -1;
+                    for (int i = 0; i < _equityCurve.Count; i++)
+                    {
+                        if (string.Equals(_equityCurve[i].Date, dateKey, StringComparison.Ordinal))
+                        {
+                            matchIndex = i;
+                            break;
+                        }
+                    }
+
+                    if (matchIndex >= 0)
+                    {
+                        EquityPoint existing = _equityCurve[matchIndex];
+                        existing.RealizedEquity = realizedEquity;
+                        existing.UnrealizedPnl = unrealizedPnl;
+                        existing.Equity = equity;
+                        existing.OpenPositions = openPositions;
+                        return;
+                    }
+
+                    _equityCurve.Add(new EquityPoint
+                    {
+                        Date = dateKey,
+                        RealizedEquity = realizedEquity,
+                        UnrealizedPnl = unrealizedPnl,
+                        Equity = equity,
+                        OpenPositions = openPositions
+                    });
+                }
+            }
+            catch (Exception error)
+            {
+                SendLog(error.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private static decimal ComputeRealizedEquity(TesterServer server, List<Position> allPositions)
+        {
+            if (server.ProfitMarketIsOn && server.Portfolios != null && server.Portfolios.Count > 0 && server.Portfolios[0] != null)
+            {
+                return server.Portfolios[0].ValueCurrent;
+            }
+
+            decimal realized = server.StartPortfolio;
+            for (int i = 0; i < allPositions.Count; i++)
+            {
+                Position pos = allPositions[i];
+                if (pos == null)
+                {
+                    continue;
+                }
+
+                if (pos.State == PositionStateType.Done || pos.State == PositionStateType.ClosingSurplus)
+                {
+                    realized += pos.ProfitPortfolioAbs;
+                }
+            }
+
+            return realized;
+        }
+
+        private static decimal ComputeUnrealizedPnl(
+            TesterServer server,
+            List<Position> allPositions,
+            Dictionary<string, decimal> lastClosePrices,
+            out int openPositions)
+        {
+            openPositions = 0;
+            decimal total = 0m;
+
+            for (int i = 0; i < allPositions.Count; i++)
+            {
+                Position pos = allPositions[i];
+                if (pos == null || pos.OpenVolume <= 0m)
+                {
+                    continue;
+                }
+
+                if (pos.State == PositionStateType.Done
+                    || pos.State == PositionStateType.OpeningFail
+                    || pos.State == PositionStateType.ClosingSurplus
+                    || pos.State == PositionStateType.Deleted)
+                {
+                    continue;
+                }
+
+                openPositions++;
+
+                if (string.IsNullOrEmpty(pos.SecurityName))
+                {
+                    continue;
+                }
+
+                decimal markPrice;
+                if (lastClosePrices.TryGetValue(pos.SecurityName, out markPrice) == false || markPrice <= 0m)
+                {
+                    continue;
+                }
+
+                decimal sign = pos.Direction == Side.Buy ? 1m : (pos.Direction == Side.Sell ? -1m : 0m);
+                if (sign == 0m)
+                {
+                    continue;
+                }
+
+                Security sec = server.GetSecurityForName(pos.SecurityName, string.Empty);
+                decimal multiplier = 1m;
+                if (sec != null && sec.PriceStep > 0m && sec.PriceStepCost > 0m)
+                {
+                    multiplier = sec.PriceStepCost / sec.PriceStep;
+                }
+
+                total += (markPrice - pos.EntryPrice) * sign * pos.OpenVolume * multiplier;
+            }
+
+            return total;
+        }
+
+        private List<object> BuildEquityCurve()
+        {
+            List<object> result = new List<object>();
+
+            lock (_equityLocker)
+            {
+                for (int i = 0; i < _equityCurve.Count; i++)
+                {
+                    EquityPoint point = _equityCurve[i];
+                    result.Add(new
+                    {
+                        date = point.Date,
+                        realized_equity = point.RealizedEquity,
+                        unrealized_pnl = point.UnrealizedPnl,
+                        equity = point.Equity,
+                        open_positions = point.OpenPositions
+                    });
+                }
+            }
+
+            return result;
         }
 
         #endregion

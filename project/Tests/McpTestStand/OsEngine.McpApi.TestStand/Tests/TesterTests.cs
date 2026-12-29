@@ -2440,7 +2440,8 @@ namespace OsEngine.McpApi.TestStand.Tests
                 string[] requiredSections = new[]
                 {
                     "date", "robots", "data_set", "tester_settings",
-                    "statistics_full", "robot_results", "positions", "cash_flows"
+                    "statistics_full", "robot_results", "positions", "cash_flows",
+                    "equity_curve"
                 };
 
                 foreach (string section in requiredSections)
@@ -2476,13 +2477,32 @@ namespace OsEngine.McpApi.TestStand.Tests
                     return;
                 }
 
+                if (!config.TryGetProperty("equity_curve", out JsonElement equityCurve) || equityCurve.ValueKind != JsonValueKind.Array)
+                {
+                    _context.RecordFail(Module, method, "equity_curve is not an array");
+                    return;
+                }
+
+                foreach (JsonElement point in equityCurve.EnumerateArray())
+                {
+                    if (!point.TryGetProperty("date", out JsonElement dateProp) || dateProp.ValueKind != JsonValueKind.String
+                        || !point.TryGetProperty("realized_equity", out JsonElement realizedProp) || realizedProp.ValueKind != JsonValueKind.Number
+                        || !point.TryGetProperty("unrealized_pnl", out JsonElement unrealizedProp) || unrealizedProp.ValueKind != JsonValueKind.Number
+                        || !point.TryGetProperty("equity", out JsonElement equityProp) || equityProp.ValueKind != JsonValueKind.Number
+                        || !point.TryGetProperty("open_positions", out JsonElement openPosProp) || openPosProp.ValueKind != JsonValueKind.Number)
+                    {
+                        _context.RecordFail(Module, method, "equity_curve item is missing required fields or has invalid types");
+                        return;
+                    }
+                }
+
                 if (!config.TryGetProperty("statistics_full", out JsonElement statisticsFull) || statisticsFull.ValueKind != JsonValueKind.Object)
                 {
                     _context.RecordFail(Module, method, "statistics_full is not an object");
                     return;
                 }
 
-                _context.RecordPass(Module, method, $"sections=8, robots={robots.GetArrayLength()}, robot_results={robotResults.GetArrayLength()}, positions={positions.GetArrayLength()}, cash_flows={cashFlows.GetArrayLength()}");
+                _context.RecordPass(Module, method, $"sections=9, robots={robots.GetArrayLength()}, robot_results={robotResults.GetArrayLength()}, positions={positions.GetArrayLength()}, cash_flows={cashFlows.GetArrayLength()}, equity_curve={equityCurve.GetArrayLength()}");
             }
             catch (Exception error)
             {
