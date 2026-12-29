@@ -173,6 +173,17 @@ namespace OsEngine.Robots.Grids
                 return;
             }
 
+            Security sec = tab.Security;
+
+            if (sec == null)
+            {
+                return;
+            }
+
+            if (tab.Indicators == null || tab.Indicators.Count == 0)
+            {
+                return;
+            }
 
             Aindicator bollinger = (Aindicator)tab.Indicators[0];
 
@@ -215,7 +226,7 @@ namespace OsEngine.Robots.Grids
 
                 if (_volumeRankingIsOn.ValueBool == true)
                 {
-                    int volumeRanking = GetVolumeRankingIndex(tab.Security.Name);
+                    int volumeRanking = GetVolumeRankingIndex(sec.Name);
 
                     if (volumeRanking < _volumeRankingMaxPosition.ValueInt)
                     {
@@ -237,7 +248,7 @@ namespace OsEngine.Robots.Grids
 
                 if (_volumeRankingIsOn.ValueBool == true)
                 {
-                    int volumeRanking = GetVolumeRankingIndex(tab.Security.Name);
+                    int volumeRanking = GetVolumeRankingIndex(sec.Name);
 
                     if (volumeRanking < _volumeRankingMaxPosition.ValueInt)
                     {
@@ -251,6 +262,13 @@ namespace OsEngine.Robots.Grids
 
         private void ThrowGrid(decimal lastPrice, Side side, BotTabSimple tab)
         {
+            Security sec = tab.Security;
+
+            if (sec == null)
+            {
+                return;
+            }
+
             // 1 создаём сетку
             TradeGrid grid = tab.GridsMaster.CreateNewTradeGrid();
 
@@ -294,14 +312,14 @@ namespace OsEngine.Robots.Grids
 
             // 6 устанавливаем Trailing Up
 
-            grid.TrailingUp.TrailingUpStep = tab.RoundPrice(lastPrice * 0.005m, tab.Security, Side.Sell);
+            grid.TrailingUp.TrailingUpStep = tab.RoundPrice(lastPrice * 0.005m, sec, Side.Sell);
             grid.TrailingUp.TrailingUpLimit = lastPrice + lastPrice * 0.1m;
             grid.TrailingUp.TrailingUpIsOn = true;
             grid.TrailingUp.TrailingUpCanMoveExitOrder = false;
 
             // 7 устанавливаем Trailing Down
 
-            grid.TrailingUp.TrailingDownStep = tab.RoundPrice(lastPrice * 0.005m, tab.Security, Side.Buy);
+            grid.TrailingUp.TrailingDownStep = tab.RoundPrice(lastPrice * 0.005m, sec, Side.Buy);
             grid.TrailingUp.TrailingDownLimit = lastPrice - lastPrice * 0.1m;
             grid.TrailingUp.TrailingDownIsOn = true;
             grid.TrailingUp.TrailingDownCanMoveExitOrder = false;
@@ -315,6 +333,11 @@ namespace OsEngine.Robots.Grids
 
         private void LogicCloseGrid(List<Candle> candles, BotTabSimple tab)
         {
+            if (tab.Indicators == null || tab.Indicators.Count == 0)
+            {
+                return;
+            }
+
             // 1 проверяем всё ли в порядке с индикатором
 
             Aindicator bollinger = (Aindicator)tab.Indicators[0];
@@ -399,11 +422,18 @@ namespace OsEngine.Robots.Grids
 
         private void SetBollingerRanking(List<Candle> candles, BotTabSimple tab)
         {
+            if (tab.Connector == null)
+            {
+                return;
+            }
+
+            string securityName = tab.Connector.SecurityName;
+
             BollingerRankingValue value = null;
 
             for (int i = 0; i < _bollingerRankingValues.Count; i++)
             {
-                if (_bollingerRankingValues[i].SecurityName == tab.Connector.SecurityName)
+                if (_bollingerRankingValues[i].SecurityName == securityName)
                 {
                     value = _bollingerRankingValues[i];
                     value.LastTimeUpdate = tab.TimeServerCurrent;
@@ -430,12 +460,17 @@ namespace OsEngine.Robots.Grids
             if (value == null)
             {
                 value = new BollingerRankingValue();
-                value.SecurityName = tab.Connector.SecurityName;
+                value.SecurityName = securityName;
 
                 _bollingerRankingValues.Add(value);
             }
 
             value.LastTimeUpdate = tab.TimeServerCurrent;
+
+            if (tab.Indicators == null || tab.Indicators.Count == 0)
+            {
+                return;
+            }
 
             Aindicator bollinger = (Aindicator)tab.Indicators[0];
 
@@ -530,11 +565,19 @@ namespace OsEngine.Robots.Grids
 
         private void SetVolumeRanking(List<Candle> candles, BotTabSimple tab)
         {
+            if (tab.Connector == null)
+            {
+                return;
+            }
+
+            string securityName = tab.Connector.SecurityName;
+            Security sec = tab.Security;
+
             VolumeRankingValue value = null;
 
             for (int i = 0; i < _volumeRankingValues.Count; i++)
             {
-                if (_volumeRankingValues[i].SecurityName == tab.Connector.SecurityName)
+                if (_volumeRankingValues[i].SecurityName == securityName)
                 {
                     value = _volumeRankingValues[i];
                     break;
@@ -544,7 +587,7 @@ namespace OsEngine.Robots.Grids
             if (value == null)
             {
                 value = new VolumeRankingValue();
-                value.SecurityName = tab.Connector.SecurityName;
+                value.SecurityName = securityName;
 
                 _volumeRankingValues.Add(value);
             }
@@ -558,7 +601,7 @@ namespace OsEngine.Robots.Grids
 
             if(
                 (StartProgram == StartProgram.IsTester || StartProgram == StartProgram.IsOsOptimizer)
-                && (tab.Security.Name == "SBER.txt" || tab.Security.Name == "SBERP.txt") 
+                && (sec != null && (sec.Name == "SBER.txt" || sec.Name == "SBERP.txt"))
                 && (tab.TimeServerCurrent.Year < 2025 
                 || (tab.TimeServerCurrent.Year == 2025 && tab.TimeServerCurrent.Month <= 7))
                 )
