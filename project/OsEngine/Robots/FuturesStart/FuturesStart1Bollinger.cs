@@ -559,25 +559,32 @@ namespace OsEngine.Robots.FuturesStart
                 return;
             }
 
-            if (_contangoFilterRegime.ValueString != "Off")
+            Security baseSec = baseSource.Security;
+
+            if (baseSec == null)
             {
-                SetContangoValues(baseSource, futuresSource);
+                return;
             }
 
-            if (CanTradeThisSecurity(baseSource.Security.Name) == false)
+            if (_contangoFilterRegime.ValueString != "Off")
+            {
+                SetContangoValues(baseSource, futuresSource, baseSec);
+            }
+
+            if (CanTradeThisSecurity(baseSec.Name) == false)
             {
                 return;
             }
 
             if(this.StartProgram == StartProgram.IsOsTrader)
             {
-                DateTime lastPairTradeTime = GetLastEntryLogicTime(baseSource.Security.Name);
+                DateTime lastPairTradeTime = GetLastEntryLogicTime(baseSec.Name);
 
                 if(lastPairTradeTime.AddMinutes(1) > DateTime.Now)
                 { // если по этой паре в реале уже был вход в логику, за последнюю минуту
                     return;
                 }
-                SetLastLogicEntryTime(baseSource.Security.Name, DateTime.Now);
+                SetLastLogicEntryTime(baseSec.Name, DateTime.Now);
             }
 
             List <Position> futuresPositions = futuresSource.PositionsOpenAll;
@@ -805,6 +812,13 @@ namespace OsEngine.Robots.FuturesStart
         // Method for calculating the volume of entry into a position
         private decimal GetVolume(BotTabSimple tab)
         {
+            Security volSec = tab.Security;
+
+            if (volSec == null)
+            {
+                return 0;
+            }
+
             decimal volume = 0;
 
             if (_volumeType.ValueString == "Contracts")
@@ -822,13 +836,13 @@ namespace OsEngine.Robots.FuturesStart
 
                     if (serverPermission != null &&
                         serverPermission.IsUseLotToCalculateProfit &&
-                    tab.Security.Lot != 0 &&
-                        tab.Security.Lot > 1)
+                    volSec.Lot != 0 &&
+                        volSec.Lot > 1)
                     {
-                        volume = _volume.ValueDecimal / (contractPrice * tab.Security.Lot);
+                        volume = _volume.ValueDecimal / (contractPrice * volSec.Lot);
                     }
 
-                    volume = Math.Round(volume, tab.Security.DecimalsVolume);
+                    volume = Math.Round(volume, volSec.DecimalsVolume);
                 }
                 else // Tester or Optimizer
                 {
@@ -877,19 +891,19 @@ namespace OsEngine.Robots.FuturesStart
 
                 decimal moneyOnPosition = portfolioPrimeAsset * (_volume.ValueDecimal / 100);
 
-                decimal qty = moneyOnPosition / tab.PriceBestAsk / tab.Security.Lot;
+                decimal qty = moneyOnPosition / tab.PriceBestAsk / volSec.Lot;
 
                 if (tab.StartProgram == StartProgram.IsOsTrader)
                 {
-                    if (tab.Security.UsePriceStepCostToCalculateVolume == true
-                       && tab.Security.PriceStep != tab.Security.PriceStepCost
+                    if (volSec.UsePriceStepCostToCalculateVolume == true
+                       && volSec.PriceStep != volSec.PriceStepCost
                        && tab.PriceBestAsk != 0
-                       && tab.Security.PriceStep != 0
-                       && tab.Security.PriceStepCost != 0)
+                       && volSec.PriceStep != 0
+                       && volSec.PriceStepCost != 0)
                     {// расчёт количества контрактов для фьючерсов и опционов на Мосбирже
-                        qty = moneyOnPosition / (tab.PriceBestAsk / tab.Security.PriceStep * tab.Security.PriceStepCost);
+                        qty = moneyOnPosition / (tab.PriceBestAsk / volSec.PriceStep * volSec.PriceStepCost);
                     }
-                    qty = Math.Round(qty, tab.Security.DecimalsVolume);
+                    qty = Math.Round(qty, volSec.DecimalsVolume);
                 }
                 else
                 {
@@ -940,7 +954,7 @@ namespace OsEngine.Robots.FuturesStart
 
         private List<ContangoValue> _contangoValues = new List<ContangoValue>();
 
-        private void SetContangoValues(BotTabSimple baseSource, BotTabSimple futuresSource)
+        private void SetContangoValues(BotTabSimple baseSource, BotTabSimple futuresSource, Security baseSec)
         {
             if(baseSource.PriceBestAsk == 0)
             {
@@ -987,57 +1001,57 @@ namespace OsEngine.Robots.FuturesStart
 
             if(_contangoFilterRegime.ValueString == "On_MOEXStocksAuto")
             {
-                coeff = GetAutoCoeff(baseSource.Security, baseSource.TimeServerCurrent);
+                coeff = GetAutoCoeff(baseSec, baseSource.TimeServerCurrent);
             }
             else if (_contangoFilterRegime.ValueString == "On_Manual") 
             {
                 if(this.TabsSimple[0].Security != null
-                    && this.TabsSimple[0].Security.Name == baseSource.Security.Name)
+                    && this.TabsSimple[0].Security.Name == baseSec.Name)
                 {
                     coeff = _contangoCoefficient1.ValueDecimal;
                 }
                 if (this.TabsSimple[1].Security != null
-                    && this.TabsSimple[1].Security.Name == baseSource.Security.Name)
+                    && this.TabsSimple[1].Security.Name == baseSec.Name)
                 {
                     coeff = _contangoCoefficient2.ValueDecimal;
                 }
                 if (this.TabsSimple[2].Security != null
-                    && this.TabsSimple[2].Security.Name == baseSource.Security.Name)
+                    && this.TabsSimple[2].Security.Name == baseSec.Name)
                 {
                     coeff = _contangoCoefficient3.ValueDecimal;
                 }
                 if (this.TabsSimple[3].Security != null
-                    && this.TabsSimple[3].Security.Name == baseSource.Security.Name)
+                    && this.TabsSimple[3].Security.Name == baseSec.Name)
                 {
                     coeff = _contangoCoefficient4.ValueDecimal;
                 }
                 if (this.TabsSimple[4].Security != null
-                    && this.TabsSimple[4].Security.Name == baseSource.Security.Name)
+                    && this.TabsSimple[4].Security.Name == baseSec.Name)
                 {
                     coeff = _contangoCoefficient5.ValueDecimal;
                 }
                 if (this.TabsSimple[5].Security != null
-                   && this.TabsSimple[5].Security.Name == baseSource.Security.Name)
+                   && this.TabsSimple[5].Security.Name == baseSec.Name)
                 {
                     coeff = _contangoCoefficient6.ValueDecimal;
                 }
                 if (this.TabsSimple[6].Security != null
-                   && this.TabsSimple[6].Security.Name == baseSource.Security.Name)
+                   && this.TabsSimple[6].Security.Name == baseSec.Name)
                 {
                     coeff = _contangoCoefficient7.ValueDecimal;
                 }
                 if (this.TabsSimple[7].Security != null
-                    && this.TabsSimple[7].Security.Name == baseSource.Security.Name)
+                    && this.TabsSimple[7].Security.Name == baseSec.Name)
                 {
                     coeff = _contangoCoefficient8.ValueDecimal;
                 }
                 if (this.TabsSimple[8].Security != null
-                    && this.TabsSimple[8].Security.Name == baseSource.Security.Name)
+                    && this.TabsSimple[8].Security.Name == baseSec.Name)
                 {
                     coeff = _contangoCoefficient9.ValueDecimal;
                 }
                 if (this.TabsSimple[9].Security != null
-                    && this.TabsSimple[9].Security.Name == baseSource.Security.Name)
+                    && this.TabsSimple[9].Security.Name == baseSec.Name)
                 {
                     coeff = _contangoCoefficient10.ValueDecimal;
                 }
