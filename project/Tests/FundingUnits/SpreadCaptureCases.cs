@@ -42,10 +42,10 @@ namespace OsEngine.Tests.FundingUnits
 
                 string[] requiredParameters =
                 {
-                    "Regime", "Volume type", "Volume", "Trade asset in portfolio", "Futures price coefficient",
-                    "Hedge ratio", "Max hedge deviation percent", "Futures mode", "Spot mode",
-                    "Min abs spread percent", "Entry window seconds", "Min seconds before funding",
-                    "Exit candles after funding", "Max holding minutes", "Close on data loss", "Close on shutdown",
+                    "Regime", "Volume type", "Volume", "Trade asset in portfolio",
+                    "Futures mode", "Spot mode",
+                    "Min abs spread percent", "Entry candles before funding",
+                    "Exit candles after funding",
                     "Check second leg", "Second leg wait seconds", "Use current funding filter",
                     "Min abs current funding %", "Funding exchange", "History download days",
                     "Download funding history", "Auto update", "Auto update interval min"
@@ -84,12 +84,9 @@ namespace OsEngine.Tests.FundingUnits
                     parameter => parameter.Name == "Regime");
                 StrategyParameterString currentFilter = (StrategyParameterString)robot.Parameters.Find(
                     parameter => parameter.Name == "Use current funding filter");
-                StrategyParameterBool closeOnShutdown = (StrategyParameterBool)robot.Parameters.Find(
-                    parameter => parameter.Name == "Close on shutdown");
                 Check("FSC6 safe defaults", regime.ValueString == "Off"
-                    && currentFilter.ValueString == "Off" && closeOnShutdown.ValueBool == false,
-                    "regime=" + regime.ValueString + " current=" + currentFilter.ValueString
-                    + " shutdown=" + closeOnShutdown.ValueBool);
+                    && currentFilter.ValueString == "Off",
+                    "regime=" + regime.ValueString + " current=" + currentFilter.ValueString);
             }
             finally
             {
@@ -113,11 +110,11 @@ namespace OsEngine.Tests.FundingUnits
                 return;
             }
 
-            decimal? spreadValue = (decimal?)spread.Invoke(null, new object[] { 101m, 200m, 2m });
-            Check("FSC8 spread uses futures coefficient", spreadValue == 1m,
+            decimal? spreadValue = (decimal?)spread.Invoke(null, new object[] { 101m, 100m });
+            Check("FSC8 spread is calculated from prices", spreadValue == 1m,
                 "spread=" + spreadValue);
             Check("FSC9 invalid spot price rejects spread",
-                (decimal?)spread.Invoke(null, new object[] { 101m, 0m, 1m }) == null, "null");
+                (decimal?)spread.Invoke(null, new object[] { 101m, 0m }) == null, "null");
 
             MethodInfo resolveSide = robotType.GetMethod("ResolveEntrySide", BindingFlags.Static | BindingFlags.NonPublic);
             Check("FSC10 automatic directions follow spread",
@@ -141,21 +138,14 @@ namespace OsEngine.Tests.FundingUnits
 
             MethodInfo window = robotType.GetMethod("IsEntryWindowOpen", BindingFlags.Static | BindingFlags.NonPublic);
             DateTimeOffset next = new DateTimeOffset(2026, 12, 22, 16, 0, 0, TimeSpan.Zero);
+            TimeSpan tf15 = TimeSpan.FromMinutes(15);
             Check("FSC12 entry time window boundaries",
-                (bool)window.Invoke(null, new object[] { next, next.AddSeconds(-60), 60, 5 })
-                && (bool)window.Invoke(null, new object[] { next, next.AddSeconds(-5), 60, 5 })
-                && !(bool)window.Invoke(null, new object[] { next, next.AddSeconds(-61), 60, 5 })
-                && !(bool)window.Invoke(null, new object[] { next, next.AddSeconds(-4), 60, 5 })
-                && !(bool)window.Invoke(null, new object[] { next, next.AddSeconds(1), 60, 5 }), "60/5 seconds");
-
-            MethodInfo exposure = robotType.GetMethod("CalculateBaseExposure", BindingFlags.Static | BindingFlags.NonPublic);
-            Check("FSC13 exposure includes price volume and lot",
-                (decimal)exposure.Invoke(null, new object[] { 100m, 2m, 10m }) == 2000m, "exposure=2000");
-
-            MethodInfo deviation = robotType.GetMethod("CalculateHedgeDeviationPercent", BindingFlags.Static | BindingFlags.NonPublic);
-            decimal deviationValue = (decimal)deviation.Invoke(null, new object[] { 100m, 101m });
-            Check("FSC14 hedge deviation uses actual exposure", Math.Abs(deviationValue - 0.990099m) < 0.000001m,
-                "deviation=" + deviationValue);
+                (bool)window.Invoke(null, new object[] { next, next.AddMinutes(-15), 1, tf15 })
+                && !(bool)window.Invoke(null, new object[] { next, next.AddMinutes(-30), 1, tf15 })
+                && (bool)window.Invoke(null, new object[] { next, next.AddMinutes(-30), 2, tf15 })
+                && !(bool)window.Invoke(null, new object[] { next, next.AddMinutes(-31), 2, tf15 })
+                && !(bool)window.Invoke(null, new object[] { next, next, 1, tf15 })
+                && !(bool)window.Invoke(null, new object[] { next, next.AddSeconds(1), 1, tf15 }), "1/2 candles of 15m");
 
             MethodInfo normalize = robotType.GetMethod("NormalizeVolume", BindingFlags.Static | BindingFlags.NonPublic);
             Check("FSC15 volume is rounded down to volume step",
@@ -257,10 +247,6 @@ namespace OsEngine.Tests.FundingUnits
                 && (int)countCandles.Invoke(null, new object[] { starts, funding, funding.AddMinutes(15) }) == 1,
                 "boundary and inside candle, Tester candle at serverTime not completed");
 
-            MethodInfo maxHolding = robotType.GetMethod("IsMaxHoldingExceeded", BindingFlags.Static | BindingFlags.NonPublic);
-            Check("FSC24 max holding uses position open time",
-                !(bool)maxHolding.Invoke(null, new object[] { opened, opened.AddMinutes(59), 60 })
-                && (bool)maxHolding.Invoke(null, new object[] { opened, opened.AddMinutes(60), 60 }), "59/60 minutes");
         }
     }
 }

@@ -56,8 +56,6 @@ namespace OsEngine.Robots.FundingSet
 
         // Basic settings
         private StrategyParameterString _regime;
-        private StrategyParameterBool _longIsOn;
-        private StrategyParameterBool _shortIsOn;
         private StrategyParameterInt _smaLength;
         private StrategyParameterInt _maxPositions;
 
@@ -93,9 +91,7 @@ namespace OsEngine.Robots.FundingSet
             _screenerTab.CandleFinishedEvent += _screenerTab_CandleFinishedEvent;
 
             // Basic settings
-            _regime = CreateParameter("Regime", "Off", new[] { "Off", "On", "OnlyClose" }, "Base");
-            _longIsOn = CreateParameter("Long is on", true, "Base");
-            _shortIsOn = CreateParameter("Short is on", true, "Base");
+            _regime = CreateParameter("Regime", "Off", new[] { "Off", "On", "OnlyLong", "OnlyShort", "OnlyClose" }, "Base");
             _smaLength = CreateParameter("Sma length", 100, 5, 300, 1, "Base");
             _maxPositions = CreateParameter("Max positions", 3, 1, 50, 1, "Base");
 
@@ -406,13 +402,16 @@ namespace OsEngine.Robots.FundingSet
                         return;
                     }
 
+                    bool longEntryAllowed = _regime.ValueString == "On" || _regime.ValueString == "OnlyLong";
+                    bool shortEntryAllowed = _regime.ValueString == "On" || _regime.ValueString == "OnlyShort";
+
                     FundingFilterResult filter = ComputeFundingFilter(tab);
 
-                    if (close > smaValue && _longIsOn.ValueBool && filter.LongAllowed)
+                    if (close > smaValue && longEntryAllowed && filter.LongAllowed)
                     {
                         tab.BuyAtMarket(GetVolume(tab));
                     }
-                    else if (close < smaValue && _shortIsOn.ValueBool && filter.ShortAllowed)
+                    else if (close < smaValue && shortEntryAllowed && filter.ShortAllowed)
                     {
                         tab.SellAtMarket(GetVolume(tab));
                     }

@@ -35,29 +35,15 @@ namespace OsEngine.Robots.FundingSet
 
         private StrategyParameterString _tradeAssetInPortfolio;
 
-        private StrategyParameterDecimal _futuresPriceCoefficient;
-
-        private StrategyParameterDecimal _hedgeRatio;
-
-        private StrategyParameterDecimal _maxHedgeDeviationPercent;
-
         private StrategyParameterString _futuresMode;
 
         private StrategyParameterString _spotMode;
 
         private StrategyParameterDecimal _minAbsSpreadPercent;
 
-        private StrategyParameterInt _entryWindowSeconds;
-
-        private StrategyParameterInt _minSecondsBeforeFunding;
+        private StrategyParameterInt _entryCandlesBeforeFunding;
 
         private StrategyParameterInt _exitCandlesAfterFunding;
-
-        private StrategyParameterInt _maxHoldingMinutes;
-
-        private StrategyParameterBool _closeOnDataLoss;
-
-        private StrategyParameterBool _closeOnShutdown;
 
         private StrategyParameterString _checkSecondLeg;
 
@@ -100,28 +86,21 @@ namespace OsEngine.Robots.FundingSet
             _spot = TabsSimple[1];
 
             _regime = CreateParameter("Regime", "Off", new[] { "Off", "On", "OnlyClose" }, "Base");
-            _volumeType = CreateParameter("Volume type", "Contracts",
+            _volumeType = CreateParameter("Volume type", "Deposit percent",
                 new[] { "Contracts", "Contract currency", "Deposit percent" }, "Base");
-            _volume = CreateParameter("Volume", 1m, 0.000001m, 1000000000m, 1m, "Base");
+            _volume = CreateParameter("Volume", 50m, 0.000001m, 1000000000m, 1m, "Base");
             _tradeAssetInPortfolio = CreateParameter("Trade asset in portfolio", "Prime", "Base");
-            _futuresPriceCoefficient = CreateParameter("Futures price coefficient", 1m, 0.000001m, 1000000m, 0.0001m, "Base");
-            _hedgeRatio = CreateParameter("Hedge ratio", 1m, 0.000001m, 1000000m, 0.01m, "Base");
-            _maxHedgeDeviationPercent = CreateParameter("Max hedge deviation percent", 5m, 0m, 100m, 0.1m, "Base");
             _futuresMode = CreateParameter("Futures mode", "On", new[] { "Off", "On", "OnlyLong", "OnlyShort" }, "Base");
             _spotMode = CreateParameter("Spot mode", "On", new[] { "Off", "On", "OnlyLong", "OnlyShort" }, "Base");
 
             _minAbsSpreadPercent = CreateParameter("Min abs spread percent", 0.01m, 0m, 100m, 0.001m, "Entry");
 
-            _entryWindowSeconds = CreateParameter("Entry window seconds", 60, 1, 3600, 1, "Entry");
-            _minSecondsBeforeFunding = CreateParameter("Min seconds before funding", 1, 0, 3600, 1, "Entry");
+            _entryCandlesBeforeFunding = CreateParameter("Entry candles before funding", 1, 1, 100, 1, "Entry");
 
             _checkSecondLeg = CreateParameter("Check second leg", "Off", new[] { "Off", "On" }, "Entry");
             _secondLegWaitSeconds = CreateParameter("Second leg wait seconds", 30, 1, 3600, 1, "Entry");
 
             _exitCandlesAfterFunding = CreateParameter("Exit candles after funding", 1, 1, 1000, 1, "Exit");
-            _maxHoldingMinutes = CreateParameter("Max holding minutes", 60, 1, 10080, 1, "Exit");
-            _closeOnDataLoss = CreateParameter("Close on data loss", true, "Exit");
-            _closeOnShutdown = CreateParameter("Close on shutdown", false, "Exit");
 
             _useCurrentFundingFilter = CreateParameter("Use current funding filter", "Off",
                 new[] { "Off", "On" }, "Funding");
@@ -435,8 +414,7 @@ namespace OsEngine.Robots.FundingSet
 
             decimal futuresReferencePrice = GetReferencePrice(_futures);
             decimal spotReferencePrice = GetReferencePrice(_spot);
-            decimal? referenceSpread = CalculateSpreadPercent(futuresReferencePrice,
-                spotReferencePrice, _futuresPriceCoefficient.ValueDecimal);
+            decimal? referenceSpread = CalculateSpreadPercent(futuresReferencePrice, spotReferencePrice);
 
             if (referenceSpread == null)
             {
@@ -485,7 +463,7 @@ namespace OsEngine.Robots.FundingSet
 
             if (times == null || times.NextFundingTimeUtc == null
                 || IsEntryWindowOpen(times.NextFundingTimeUtc.Value, serverTimeUtc,
-                    _entryWindowSeconds.ValueInt, _minSecondsBeforeFunding.ValueInt) == false)
+                    _entryCandlesBeforeFunding.ValueInt, _futures.TimeFrame) == false)
             {
                 return;
             }
@@ -501,8 +479,7 @@ namespace OsEngine.Robots.FundingSet
             decimal spotPrice = spotSide == null
                 ? spotReferencePrice
                 : GetExecutablePrice(_spot, spotSide.Value, spotReferencePrice);
-            decimal? spreadPercent = CalculateSpreadPercent(futuresPrice, spotPrice,
-                _futuresPriceCoefficient.ValueDecimal);
+            decimal? spreadPercent = CalculateSpreadPercent(futuresPrice, spotPrice);
 
             if (spreadPercent == null || Math.Abs(spreadPercent.Value) < _minAbsSpreadPercent.ValueDecimal)
             {
@@ -541,7 +518,7 @@ namespace OsEngine.Robots.FundingSet
             {
                 decimal rawSpotVolume = futuresSide == null
                     ? GetVolume(_spot)
-                    : futuresVolume * _hedgeRatio.ValueDecimal;
+                    : futuresVolume;
                 spotVolume = NormalizeVolume(rawSpotVolume, _spot.Security.VolumeStep, _spot.Security.DecimalsVolume);
             }
 
@@ -549,18 +526,6 @@ namespace OsEngine.Robots.FundingSet
                 || (spotSide != null && spotVolume <= 0))
             {
                 return;
-            }
-
-            if (futuresSide != null && spotSide != null && futuresSide.Value != spotSide.Value)
-            {
-                decimal futuresExposure = CalculateBaseExposure(futuresPrice, futuresVolume, _futures.Security.Lot);
-                decimal spotExposure = CalculateBaseExposure(spotPrice, spotVolume, _spot.Security.Lot);
-                decimal deviation = CalculateHedgeDeviationPercent(futuresExposure, spotExposure);
-
-                if (deviation > _maxHedgeDeviationPercent.ValueDecimal)
-                {
-                    return;
-                }
             }
 
             _singleLegEntry = futuresSide != null && spotSide == null
@@ -637,81 +602,13 @@ namespace OsEngine.Robots.FundingSet
 
         private bool CheckExitConditions()
         {
-            bool exitSent = CloseForDataLoss();
-
-            if (exitSent == false)
-            {
-                exitSent = CloseForMaxHolding();
-            }
-
-            if (exitSent == false)
-            {
-                exitSent = CloseForFundingCandles();
-            }
+            bool exitSent = CloseForFundingCandles();
 
             if (HasOpenPositionOrActiveEntryOrder(_futures) == false
                 && HasOpenPositionOrActiveEntryOrder(_spot) == false)
             {
                 _fundingTimeUtc = null;
                 _singleLegEntry = false;
-            }
-
-            return exitSent;
-        }
-
-        private bool CloseForDataLoss()
-        {
-            if (_closeOnDataLoss.ValueBool == false)
-            {
-                return false;
-            }
-
-            Position futuresPosition = GetFirstPosition(_futures);
-            Position spotPosition = GetFirstPosition(_spot);
-            bool dataLost = (futuresPosition != null && GetReferencePrice(_futures) <= 0)
-                || (spotPosition != null && GetReferencePrice(_spot) <= 0);
-
-            if (dataLost == false)
-            {
-                return false;
-            }
-
-            return CloseActualPositions();
-        }
-
-        private bool CloseForMaxHolding()
-        {
-            Position futuresPosition = GetFirstPosition(_futures);
-            Position spotPosition = GetFirstPosition(_spot);
-
-            if (futuresPosition == null && spotPosition == null)
-            {
-                return false;
-            }
-
-            FundingExchange exchange = FundingExchange.None;
-
-            if (_futures.Security != null)
-            {
-                string securityName = FundingSecurityResolver.NormalizeSecurityName(_futures.Security.Name);
-                exchange = ResolveExchange(_futures, securityName);
-            }
-
-            DateTimeOffset serverTimeUtc = GetServerTimeUtc(exchange);
-            bool exitSent = false;
-
-            if (futuresPosition != null && futuresPosition.State == PositionStateType.Open
-                && IsMaxHoldingExceeded(ConvertServerTimeToUtc(futuresPosition.TimeOpen, exchange),
-                    serverTimeUtc, _maxHoldingMinutes.ValueInt))
-            {
-                exitSent = ClosePosition(_futures, futuresPosition) || exitSent;
-            }
-
-            if (spotPosition != null && spotPosition.State == PositionStateType.Open
-                && IsMaxHoldingExceeded(ConvertServerTimeToUtc(spotPosition.TimeOpen, exchange),
-                    serverTimeUtc, _maxHoldingMinutes.ValueInt))
-            {
-                exitSent = ClosePosition(_spot, spotPosition) || exitSent;
             }
 
             return exitSent;
@@ -1278,12 +1175,6 @@ namespace OsEngine.Robots.FundingSet
             return count;
         }
 
-        private static bool IsMaxHoldingExceeded(DateTimeOffset positionOpenTimeUtc,
-            DateTimeOffset serverTimeUtc, int maxHoldingMinutes)
-        {
-            return (serverTimeUtc - positionOpenTimeUtc).TotalMinutes >= maxHoldingMinutes;
-        }
-
         private static bool AreLastFinishedCandlesSynchronized(List<Candle> futuresCandles, List<Candle> spotCandles)
         {
             if (futuresCandles == null || spotCandles == null
@@ -1299,16 +1190,14 @@ namespace OsEngine.Robots.FundingSet
                 && futuresCandle.TimeStart == spotCandle.TimeStart;
         }
 
-        private static decimal? CalculateSpreadPercent(decimal futuresPrice, decimal spotPrice,
-            decimal futuresPriceCoefficient)
+        private static decimal? CalculateSpreadPercent(decimal futuresPrice, decimal spotPrice)
         {
-            if (futuresPrice <= 0 || spotPrice <= 0 || futuresPriceCoefficient <= 0)
+            if (futuresPrice <= 0 || spotPrice <= 0)
             {
                 return null;
             }
 
-            decimal normalizedFuturesPrice = futuresPrice * futuresPriceCoefficient;
-            return (normalizedFuturesPrice - spotPrice) / spotPrice * 100m;
+            return (futuresPrice - spotPrice) / spotPrice * 100m;
         }
 
         private static Side? ResolveEntrySide(string mode, decimal spreadPercent, bool isFutures)
@@ -1355,33 +1244,18 @@ namespace OsEngine.Robots.FundingSet
         }
 
         private static bool IsEntryWindowOpen(DateTimeOffset nextFundingTimeUtc,
-            DateTimeOffset serverTimeUtc, int entryWindowSeconds, int minSecondsBeforeFunding)
+            DateTimeOffset serverTimeUtc, int entryCandlesBeforeFunding, TimeSpan candleTimeFrame)
         {
             double secondsToFunding = (nextFundingTimeUtc - serverTimeUtc).TotalSeconds;
-            return secondsToFunding <= entryWindowSeconds
-                && secondsToFunding >= minSecondsBeforeFunding;
-        }
 
-        private static decimal CalculateBaseExposure(decimal price, decimal volume, decimal lot)
-        {
-            if (lot <= 0)
+            if (secondsToFunding <= 0
+                || entryCandlesBeforeFunding < 1
+                || candleTimeFrame <= TimeSpan.Zero)
             {
-                lot = 1m;
+                return false;
             }
 
-            return Math.Abs(price * volume * lot);
-        }
-
-        private static decimal CalculateHedgeDeviationPercent(decimal futuresExposure, decimal spotExposure)
-        {
-            decimal maxExposure = Math.Max(futuresExposure, spotExposure);
-
-            if (maxExposure <= 0)
-            {
-                return 100m;
-            }
-
-            return Math.Abs(futuresExposure - spotExposure) / maxExposure * 100m;
+            return secondsToFunding <= entryCandlesBeforeFunding * candleTimeFrame.TotalSeconds;
         }
 
         private static decimal NormalizeVolume(decimal volume, decimal volumeStep, int decimalsVolume)
@@ -1443,11 +1317,6 @@ namespace OsEngine.Robots.FundingSet
         {
             try
             {
-                if (_closeOnShutdown.ValueBool)
-                {
-                    CloseActualPositions();
-                }
-
                 RemoveAutoUpdate();
 
                 if (_futures != null)
