@@ -275,7 +275,7 @@ data: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"notic
    `osengine_bot_set_params` `{"bot_id":"...","parameters":{"Regime":"On","Volatility cluster to trade":0}}`.
 10. `osengine_tester_start` `{"fast_forward":true}` (опционально `{"fast_forward":true,"strict_specs":true}` — до старта проверить положительные `Lot`/`PriceStep`/`PriceStepCost`; при неполной спецификации вернётся ошибка списком). При отказе запуска (период, подписки или таймаут 30 с ожидания блокировки активных заявок) возвращается ошибка.
 11. Ждать окончания: `osengine_tester_get_status` до `regime: Pause` и `time_now == time_end`.
-12. `osengine_bot_journal_get_statistics` `{"bot_name":"...","side":"All"}` → `deals_count > 0` = скринер торговал. На коротком периоде `deals_count: 0` — это норма (стратегии нужен прогрев + длинный диапазон), а не ошибка.
+12. `osengine_bot_journal_get_statistics` `{"bot_name":"...","side":"All"}` → `deals_count > 0` = скринер торговал. На коротком периоде `deals_count: 0` — это норма (стратегии нужен прогрев + длинный диапазон), а не ошибка. Полный отчёт прогона (включая дневную MtM кривую `equity_curve`: `date`, `realized_equity`, `unrealized_pnl`, `equity`, `open_positions`) — `osengine_tester_get_report`.
 13. `osengine_tester_stop`, `osengine_bot_delete` `{"bot_id":"..."}`.
 
 ## Сценарий 14. Прогон робота в тестере
