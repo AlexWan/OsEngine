@@ -1064,7 +1064,17 @@ namespace OsEngine.OsTrader.Panels.Tab
                     return null;
                 }
 
-                if (_portfolio == null)
+                TesterServer testerServer = _connector.MyServer as TesterServer;
+                if (testerServer != null)
+                {
+                    Portfolio tabAccount = testerServer.AccountForTab(TabName);
+                    if (tabAccount != null)
+                    {
+                        return tabAccount;
+                    }
+                }
+
+                if (_portfolio == null || TesterServer.IsTabPortfolioName(_portfolio.Number))
                 {
                     _portfolio = _connector.Portfolio;
                 }
@@ -8103,7 +8113,7 @@ namespace OsEngine.OsTrader.Panels.Tab
                             if(position.SecurityName.EndsWith("_divs") == false
                                 && position.SecurityName.EndsWith("_funding") == false)
                             {
-                                ((TesterServer)_connector.MyServer).AddProfit(profit);
+                                ((TesterServer)_connector.MyServer).AddProfit(profit, TabName);
                             }
                         }
                         else if (_connector.ServerType == ServerType.Optimizer)

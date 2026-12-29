@@ -295,10 +295,11 @@ data: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"notic
 7. Настроить **каждую** вкладку: `osengine_bot_set_config_tab_simple` `{"bot_id":"...","tab_name":"...","server_type":"Tester","server_full_name":"Tester","portfolio_name":"GodMode","emulator_is_on":true,"security_name":"SBER.txt","time_frame":"Min30"}`.
 8. Включить робота (в тестере безопасно — заявки виртуальные): `osengine_bot_set_params` `{"bot_id":"...","parameters":{"Regime":"On"}}`.
 9. **Перед стартом подождать 5–10 c** (подключение бумаг; в логе тестера «Инструмент … успешно подключен»). Ранний старт отклоняется ошибкой «идёт процедура подключения бумаг в торги» — просто повторить старт.
-10. `osengine_tester_start` `{"fast_forward":true}` (опционально `strict_specs:true` — проверка положительных `Lot`/`PriceStep`/`PriceStepCost`; при неполной спецификации вернётся ошибка списком).
-11. Ждать: `osengine_tester_get_status` до `regime: Pause` и `progress_percent: 100` (или `time_now == time_end`).
-12. `osengine_bot_journal_get_statistics` `{"bot_name":"...","side":"All"}` → `deals_count > 0` = робот торговал. Дополнительно: `bot_journal_get_summary`, `_equity`, `_drawdown` (Сценарий 12).
-13. `osengine_bot_delete` `{"bot_id":"..."}`, закрыть терминал.
+10. (Опц.) Раздельный стартовый капитал вкладок `BotTabSimple`: `osengine_tester_portfolio_set_config` `{"tab_capital":{"TabA":100000,"TabB":250000}}` — только для следующего запуска и текущей сессии, `{}` очищает, при работающем тестере запрещено; агрегатный `start_portfolio` задаётся отдельно, фандинг/дивиденды/налоги/маржа остаются только в агрегатном портфеле. Активные балансы видны в `tab_balances`.
+11. `osengine_tester_start` `{"fast_forward":true}` (опционально `strict_specs:true` — проверка положительных `Lot`/`PriceStep`/`PriceStepCost`; при неполной спецификации вернётся ошибка списком).
+12. Ждать: `osengine_tester_get_status` до `regime: Pause` и `progress_percent: 100` (или `time_now == time_end`).
+13. `osengine_bot_journal_get_statistics` `{"bot_name":"...","side":"All"}` → `deals_count > 0` = робот торговал. Дополнительно: `bot_journal_get_summary`, `_equity`, `_drawdown` (Сценарий 12).
+14. `osengine_bot_delete` `{"bot_id":"..."}`, закрыть терминал.
 
 ## Сценарий 15. Дивиденды по акции
 

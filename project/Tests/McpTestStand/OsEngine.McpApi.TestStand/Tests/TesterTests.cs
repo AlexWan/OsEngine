@@ -104,6 +104,8 @@ namespace OsEngine.McpApi.TestStand.Tests
         {
             TestPortfolioGetConfig();
             TestPortfolioSetConfig();
+            TestPortfolioTabCapitalRoundTrip();
+            TestPortfolioTabCapitalInvalidNoMutation();
         }
 
         private void TestRobotManagement()
@@ -596,6 +598,20 @@ namespace OsEngine.McpApi.TestStand.Tests
                     return;
                 }
 
+                if (!config.TryGetProperty("tab_capital", out JsonElement tabCapital)
+                    || tabCapital.ValueKind != JsonValueKind.Object)
+                {
+                    _context.RecordFail(Module, method, "tab_capital missing or not object");
+                    return;
+                }
+
+                if (!config.TryGetProperty("tab_balances", out JsonElement tabBalances)
+                    || tabBalances.ValueKind != JsonValueKind.Object)
+                {
+                    _context.RecordFail(Module, method, "tab_balances missing or not object");
+                    return;
+                }
+
                 _context.RecordPass(Module, method, "config received");
             }
             catch (Exception error)
@@ -641,6 +657,146 @@ namespace OsEngine.McpApi.TestStand.Tests
                 }
 
                 _context.RecordPass(Module, method, "config set and verified");
+            }
+            catch (Exception error)
+            {
+                _context.PrintResponse("");
+                _context.RecordFail(Module, method, error.Message);
+            }
+        }
+
+        private void TestPortfolioTabCapitalRoundTrip()
+        {
+            const string method = "tester_portfolio_set_config_tab_capital";
+            object setRequest = new
+            {
+                tab_capital = new Dictionary<string, decimal>
+                {
+                    ["TabA"] = 100000m,
+                    ["TabB"] = 250000m
+                }
+            };
+
+            try
+            {
+                _context.PrintRequest(Module, method, setRequest);
+                string setResponse = _context.Client.ToolsCall("tester_portfolio_set_config", setRequest);
+                _context.PrintResponse(setResponse);
+
+                if (!TryParseConfig(setResponse, method, out JsonElement config))
+                {
+                    return;
+                }
+
+                if (!config.TryGetProperty("tab_capital", out JsonElement tabCapital)
+                    || tabCapital.ValueKind != JsonValueKind.Object
+                    || !tabCapital.TryGetProperty("TabA", out JsonElement tabA) || tabA.GetDecimal() != 100000m
+                    || !tabCapital.TryGetProperty("TabB", out JsonElement tabB) || tabB.GetDecimal() != 250000m)
+                {
+                    _context.RecordFail(Module, method, "tab_capital round-trip mismatch");
+                    return;
+                }
+
+                if (!config.TryGetProperty("tab_balances", out JsonElement tabBalances)
+                    || tabBalances.ValueKind != JsonValueKind.Object)
+                {
+                    _context.RecordFail(Module, method, "tab_balances missing");
+                    return;
+                }
+
+                object clearRequest = new { tab_capital = new Dictionary<string, decimal>() };
+                string clearResponse = _context.Client.ToolsCall("tester_portfolio_set_config", clearRequest);
+                if (!TryParseConfig(clearResponse, method, out JsonElement cleared))
+                {
+                    return;
+                }
+
+                if (!cleared.TryGetProperty("tab_capital", out JsonElement clearedMap)
+                    || clearedMap.ValueKind != JsonValueKind.Object
+                    || clearedMap.EnumerateObject().Any())
+                {
+                    _context.RecordFail(Module, method, "tab_capital clear with {} failed");
+                    return;
+                }
+
+                _context.RecordPass(Module, method, "tab_capital set, read and cleared");
+            }
+            catch (Exception error)
+            {
+                _context.PrintResponse("");
+                _context.RecordFail(Module, method, error.Message);
+            }
+        }
+
+        private void TestPortfolioTabCapitalInvalidNoMutation()
+        {
+            const string method = "tester_portfolio_set_config_tab_capital_invalid";
+            object invalidRequest = new
+            {
+                start_portfolio = 777777m,
+                portfolio_calculation_enabled = false,
+                tab_capital = new Dictionary<string, decimal>
+                {
+                    ["BadTab"] = -100m
+                }
+            };
+
+            try
+            {
+                _context.PrintRequest(Module, method, invalidRequest);
+                string invalidResponse = _context.Client.ToolsCall("tester_portfolio_set_config", invalidRequest);
+                _context.PrintResponse(invalidResponse);
+
+                bool rejected = false;
+                string errorText = string.Empty;
+                using (JsonDocument doc = JsonDocument.Parse(invalidResponse))
+                {
+                    JsonElement root = doc.RootElement;
+                    if (root.TryGetProperty("IsError", out JsonElement isErrorTop)
+                        && isErrorTop.ValueKind == JsonValueKind.True)
+                    {
+                        rejected = true;
+                    }
+                    else if (root.TryGetProperty("isError", out JsonElement isErrorCamel)
+                        && isErrorCamel.ValueKind == JsonValueKind.True)
+                    {
+                        rejected = true;
+                    }
+                    else if (root.TryGetProperty("error", out _))
+                    {
+                        rejected = true;
+                    }
+
+                    if (root.TryGetProperty("Content", out JsonElement content)
+                        && content.ValueKind == JsonValueKind.Array
+                        && content.GetArrayLength() > 0
+                        && content[0].TryGetProperty("Text", out JsonElement textProp)
+                        && textProp.ValueKind == JsonValueKind.String)
+                    {
+                        errorText = textProp.GetString() ?? string.Empty;
+                    }
+                }
+
+                if (!rejected || !errorText.Contains("tab_capital value must be positive"))
+                {
+                    _context.RecordFail(Module, method, "negative tab_capital was not rejected with expected message: " + errorText);
+                    return;
+                }
+
+                string getResponse = _context.Client.ToolsCall("tester_portfolio_get_config", new { });
+                if (!TryParseConfig(getResponse, method, out JsonElement current))
+                {
+                    return;
+                }
+
+                if (current.GetProperty("start_portfolio").GetDecimal() != 1000000m
+                    || !current.GetProperty("portfolio_calculation_enabled").GetBoolean())
+                {
+                    _context.RecordFail(Module, method, "invalid tab_capital mutated portfolio settings");
+                    return;
+                }
+
+                _context.RecordPass(Module, method, "invalid tab_capital rejected without mutation");
             }
             catch (Exception error)
             {

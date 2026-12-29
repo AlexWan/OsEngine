@@ -1139,6 +1139,8 @@ namespace OsEngine.Market.Servers.Tester
                     _portfolios[0].ClearPositionOnBoard();
                 }
 
+                ResetTabAccounts();
+
                 ProfitArray = new List<decimal>();
 
                 _dataIsActive = false;
@@ -3500,12 +3502,148 @@ namespace OsEngine.Market.Servers.Tester
         }
         private bool _profitMarketIsOn = true;
 
+        public const string TabPortfolioPrefix = "TesterTab_";
+
+        private readonly object _tabAccountsLock = new object();
+        private Dictionary<string, decimal> _nextTabCapital = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        private Dictionary<string, Portfolio> _tabAccounts = new Dictionary<string, Portfolio>(StringComparer.Ordinal);
+
+        internal Dictionary<string, decimal> NextTabCapital
+        {
+            get
+            {
+                lock (_tabAccountsLock)
+                {
+                    return new Dictionary<string, decimal>(_nextTabCapital, StringComparer.Ordinal);
+                }
+            }
+        }
+
+        internal static bool IsTabPortfolioName(string name)
+        {
+            return name != null && name.StartsWith(TabPortfolioPrefix, StringComparison.Ordinal);
+        }
+
+        internal Dictionary<string, decimal> GetTabBalances()
+        {
+            lock (_tabAccountsLock)
+            {
+                Dictionary<string, decimal> balances = new Dictionary<string, decimal>(StringComparer.Ordinal);
+                foreach (KeyValuePair<string, Portfolio> pair in _tabAccounts)
+                {
+                    if (pair.Value != null)
+                    {
+                        balances[pair.Key] = pair.Value.ValueCurrent;
+                    }
+                }
+
+                return balances;
+            }
+        }
+
+        internal void ConfigureTabCapital(Dictionary<string, decimal> amounts)
+        {
+            if (TesterRegime != TesterRegime.NotActive)
+            {
+                throw new InvalidOperationException("Stop the tester before configuring tab capital");
+            }
+
+            if (amounts == null)
+            {
+                throw new ArgumentException("tab_capital must be an object");
+            }
+
+            Dictionary<string, decimal> copy = new Dictionary<string, decimal>(StringComparer.Ordinal);
+            foreach (KeyValuePair<string, decimal> pair in amounts)
+            {
+                if (string.IsNullOrWhiteSpace(pair.Key) || pair.Value <= 0)
+                {
+                    throw new ArgumentException("Expected positive capital for each tab");
+                }
+
+                copy[pair.Key] = pair.Value;
+            }
+
+            lock (_tabAccountsLock)
+            {
+                _nextTabCapital = copy;
+            }
+        }
+
+        internal void ResetTabAccounts()
+        {
+            lock (_tabAccountsLock)
+            {
+                if (_portfolios == null || _portfolios.Count == 0)
+                {
+                    _tabAccounts = new Dictionary<string, Portfolio>(StringComparer.Ordinal);
+                    return;
+                }
+
+                string serverUniqueName = _portfolios[0].ServerUniqueName;
+                Dictionary<string, Portfolio> accounts = new Dictionary<string, Portfolio>(StringComparer.Ordinal);
+                foreach (KeyValuePair<string, decimal> pair in _nextTabCapital)
+                {
+                    Portfolio account = new Portfolio
+                    {
+                        Number = TabPortfolioPrefix + pair.Key,
+                        ServerUniqueName = serverUniqueName,
+                        ValueBegin = pair.Value,
+                        ValueCurrent = pair.Value
+                    };
+                    account.ClearPositionOnBoard();
+                    accounts[pair.Key] = account;
+                }
+
+                _tabAccounts = accounts;
+            }
+        }
+
+        internal Portfolio AccountForTab(string tab)
+        {
+            if (tab == null)
+            {
+                return null;
+            }
+
+            lock (_tabAccountsLock)
+            {
+                if (_tabAccounts.TryGetValue(tab, out Portfolio result))
+                {
+                    return result;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Adds profit or charge to the aggregate tester portfolio.
+        /// Funding, dividends, margin and taxes use this overload and remain aggregate-only.
+        /// </summary>
         public void AddProfit(decimal profit)
+        {
+            AddProfit(profit, null);
+        }
+
+        internal void AddProfit(decimal profit, string tab)
         {
             if (_profitMarketIsOn == false)
             {
                 return;
             }
+
+            if (_portfolios == null || _portfolios.Count == 0)
+            {
+                return;
+            }
+
+            Portfolio account = AccountForTab(tab);
+            if (account != null)
+            {
+                account.ValueCurrent += profit;
+            }
+
             _portfolios[0].ValueCurrent += profit;
             ProfitArray.Add(_portfolios[0].ValueCurrent);
 
@@ -3561,7 +3699,33 @@ namespace OsEngine.Market.Servers.Tester
 
         private void ChangePosition(Order orderExecute)
         {
-            List<PositionOnBoard> positions = _portfolios[0].GetPositionOnBoard();
+            if (orderExecute == null || _portfolios == null || _portfolios.Count == 0)
+            {
+                return;
+            }
+
+            Portfolio account = null;
+            if (IsTabPortfolioName(orderExecute.PortfolioNumber))
+            {
+                account = AccountForTab(orderExecute.PortfolioNumber.Substring(TabPortfolioPrefix.Length));
+            }
+
+            if (account != null && account != _portfolios[0])
+            {
+                ChangePosition(account, orderExecute);
+            }
+
+            ChangePosition(_portfolios[0], orderExecute);
+
+            if (PortfoliosChangeEvent != null)
+            {
+                PortfoliosChangeEvent(_portfolios);
+            }
+        }
+
+        private static void ChangePosition(Portfolio account, Order orderExecute)
+        {
+            List<PositionOnBoard> positions = account.GetPositionOnBoard();
 
             if (positions == null ||
                 orderExecute == null)
@@ -3576,7 +3740,7 @@ namespace OsEngine.Market.Servers.Tester
             {
                 myPositioin = new PositionOnBoard();
                 myPositioin.SecurityNameCode = orderExecute.SecurityNameCode;
-                myPositioin.PortfolioName = orderExecute.PortfolioNumber;
+                myPositioin.PortfolioName = account.Number;
                 myPositioin.ValueBegin = 0;
             }
 
@@ -3590,12 +3754,7 @@ namespace OsEngine.Market.Servers.Tester
                 myPositioin.ValueCurrent -= orderExecute.Volume;
             }
 
-            _portfolios[0].SetNewPosition(myPositioin);
-
-            if (PortfoliosChangeEvent != null)
-            {
-                PortfoliosChangeEvent(_portfolios);
-            }
+            account.SetNewPosition(myPositioin);
         }
 
         private void UpdatePortfolios(List<Portfolio> portfoliosNew)
@@ -3611,6 +3770,11 @@ namespace OsEngine.Market.Servers.Tester
 
         public Portfolio GetPortfolioForName(string name)
         {
+            if (IsTabPortfolioName(name))
+            {
+                return AccountForTab(name.Substring(TabPortfolioPrefix.Length));
+            }
+
             if (_portfolios == null)
             {
                 return null;

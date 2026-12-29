@@ -260,6 +260,7 @@ namespace OsEngine.MCP.Modules
                         properties = new
                         {
                             start_portfolio = new { type = "number" },
+                            tab_capital = new { type = "object", description = "Next run only: BotTabSimple tab name to positive initial capital. Empty object {} clears tab accounts. Session only; forbidden while tester is running. Set start_portfolio separately for the aggregate portfolio. Funding, dividends, taxes and margin remain aggregate-only." },
                             portfolio_calculation_enabled = new { type = "boolean" }
                         },
                         required = new string[0]
@@ -1151,6 +1152,8 @@ namespace OsEngine.MCP.Modules
             return new
             {
                 start_portfolio = server.StartPortfolio,
+                tab_capital = server.NextTabCapital,
+                tab_balances = server.GetTabBalances(),
                 portfolio_calculation_enabled = server.ProfitMarketIsOn
             };
         }
@@ -1166,7 +1169,57 @@ namespace OsEngine.MCP.Modules
 
             McpConfigPayloadValidator.Validate(parameters, "tester_portfolio_set_config", SendLog);
 
+            bool hasTabCapital = false;
+            Dictionary<string, decimal> parsedTabCapital = null;
+
+            if (parameters.TryGetProperty("tab_capital", out JsonElement capital))
+            {
+                if (capital.ValueKind != JsonValueKind.Object)
+                {
+                    throw new ArgumentException("tab_capital must be an object");
+                }
+
+                if (server.TesterRegime != TesterRegime.NotActive)
+                {
+                    throw new InvalidOperationException("Stop the tester before configuring tab capital");
+                }
+
+                parsedTabCapital = new Dictionary<string, decimal>(StringComparer.Ordinal);
+                foreach (JsonProperty property in capital.EnumerateObject())
+                {
+                    if (string.IsNullOrWhiteSpace(property.Name))
+                    {
+                        throw new ArgumentException("tab_capital keys must be non-empty tab names");
+                    }
+
+                    if (parsedTabCapital.ContainsKey(property.Name))
+                    {
+                        throw new ArgumentException("tab_capital contains duplicate key: " + property.Name);
+                    }
+
+                    if (property.Value.ValueKind != JsonValueKind.Number
+                        || !property.Value.TryGetDecimal(out decimal amount))
+                    {
+                        throw new ArgumentException("tab_capital value must be a number for tab: " + property.Name);
+                    }
+
+                    if (amount <= 0)
+                    {
+                        throw new ArgumentException("tab_capital value must be positive for tab: " + property.Name);
+                    }
+
+                    parsedTabCapital.Add(property.Name, amount);
+                }
+
+                hasTabCapital = true;
+            }
+
             bool portfolioChanged = false;
+
+            if (hasTabCapital)
+            {
+                server.ConfigureTabCapital(parsedTabCapital);
+            }
 
             if (parameters.TryGetProperty("start_portfolio", out JsonElement startPortfolioElement)
                 && startPortfolioElement.ValueKind == JsonValueKind.Number
