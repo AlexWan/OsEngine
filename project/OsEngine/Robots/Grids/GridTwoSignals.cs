@@ -12,6 +12,7 @@ using OsEngine.OsTrader.Panels.Attributes;
 using OsEngine.OsTrader.Panels.Tab;
 using System;
 using OsEngine.Language;
+using OsEngine.Logging;
 
 /*Description
 Ejection of two grids in one direction
@@ -187,6 +188,14 @@ namespace OsEngine.Robots.Grids
 
         private void ThrowGridOne(decimal lastPrice)
         {
+            Security sec = _tab.Security;
+
+            if (sec == null)
+            {
+                SendNewLogMessage("<Grid not created: security is not available>", LogMessageType.Error);
+                return;
+            }
+
             // 1 создаём сетку
             TradeGrid grid = _tab.GridsMaster.CreateNewTradeGrid();
 
@@ -222,14 +231,14 @@ namespace OsEngine.Robots.Grids
 
             // 5 устанавливаем Trailing Up
 
-            grid.TrailingUp.TrailingUpStep = _tab.RoundPrice(lastPrice * 0.005m, _tab.Security, Side.Buy);
+            grid.TrailingUp.TrailingUpStep = _tab.RoundPrice(lastPrice * 0.005m, sec, Side.Buy);
             grid.TrailingUp.TrailingUpLimit = lastPrice + lastPrice * 0.1m;
             grid.TrailingUp.TrailingUpIsOn = true;
             grid.TrailingUp.TrailingUpCanMoveExitOrder = false;
 
             // 6 устанавливаем Trailing Down
 
-            grid.TrailingUp.TrailingDownStep = _tab.RoundPrice(lastPrice * 0.005m, _tab.Security, Side.Sell);
+            grid.TrailingUp.TrailingDownStep = _tab.RoundPrice(lastPrice * 0.005m, sec, Side.Sell);
             grid.TrailingUp.TrailingDownLimit = lastPrice - lastPrice * 0.1m;
             grid.TrailingUp.TrailingDownIsOn = true;
             grid.TrailingUp.TrailingDownCanMoveExitOrder = false;
@@ -255,6 +264,14 @@ namespace OsEngine.Robots.Grids
 
         private void ThrowGridTwo(decimal lastPrice)
         {
+            Security sec = _tab.Security;
+
+            if (sec == null)
+            {
+                SendNewLogMessage("<Grid not created: security is not available>", LogMessageType.Error);
+                return;
+            }
+
             // 1 создаём сетку
             TradeGrid grid = _tab.GridsMaster.CreateNewTradeGrid();
 
@@ -290,14 +307,14 @@ namespace OsEngine.Robots.Grids
 
             // 5 устанавливаем Trailing Up
 
-            grid.TrailingUp.TrailingUpStep = _tab.RoundPrice(lastPrice * 0.005m, _tab.Security, Side.Buy);
+            grid.TrailingUp.TrailingUpStep = _tab.RoundPrice(lastPrice * 0.005m, sec, Side.Buy);
             grid.TrailingUp.TrailingUpLimit = lastPrice + lastPrice * 0.1m;
             grid.TrailingUp.TrailingUpIsOn = true;
             grid.TrailingUp.TrailingUpCanMoveExitOrder = false;
 
             // 6 устанавливаем Trailing Down
 
-            grid.TrailingUp.TrailingDownStep = _tab.RoundPrice(lastPrice * 0.005m, _tab.Security, Side.Sell);
+            grid.TrailingUp.TrailingDownStep = _tab.RoundPrice(lastPrice * 0.005m, sec, Side.Sell);
             grid.TrailingUp.TrailingDownLimit = lastPrice - lastPrice * 0.1m;
             grid.TrailingUp.TrailingDownIsOn = true;
             grid.TrailingUp.TrailingDownCanMoveExitOrder = false;
