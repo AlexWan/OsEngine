@@ -260,7 +260,7 @@ namespace OsEngine.MCP.Modules
                         properties = new
                         {
                             start_portfolio = new { type = "number" },
-                            tab_capital = new { type = "object", description = "Next run only: BotTabSimple tab name to positive initial capital. Empty object {} clears tab accounts. Session only; forbidden while tester is running. Set start_portfolio separately for the aggregate portfolio. Funding, dividends, taxes and margin remain aggregate-only." },
+                            tab_capital = new { type = "object", description = "Subsequent runs: BotTabSimple tab name to positive initial capital. Persists for the session until replaced or cleared with {}. Forbidden while tester is running. Set start_portfolio separately for the aggregate portfolio. Funding, dividends, taxes and margin remain aggregate-only." },
                             portfolio_calculation_enabled = new { type = "boolean" }
                         },
                         required = new string[0]

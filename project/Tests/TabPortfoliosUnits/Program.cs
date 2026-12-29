@@ -14,6 +14,8 @@ namespace OsEngine.TabPortfolios.Units
 {
     public static class Program
     {
+        #region Entry point
+
         public static int Main()
         {
             int passed = 0;
@@ -41,6 +43,10 @@ namespace OsEngine.TabPortfolios.Units
             Console.WriteLine($"Total: {passed}/{passed + failed} passed ({failed} failed)");
             return failed == 0 ? 0 : 1;
         }
+
+        #endregion
+
+        #region Helpers
 
         private static void RunTest(string name, Action action, ref int passed, ref int failed)
         {
@@ -85,6 +91,24 @@ namespace OsEngine.TabPortfolios.Units
             }
 
             return server;
+        }
+
+        private static PositionOnBoard FindPositionBySecurity(List<PositionOnBoard> positions, string securityNameCode)
+        {
+            if (positions == null)
+            {
+                return null;
+            }
+
+            for (int i = 0; i < positions.Count; i++)
+            {
+                if (positions[i] != null && positions[i].SecurityNameCode == securityNameCode)
+                {
+                    return positions[i];
+                }
+            }
+
+            return null;
         }
 
         private static void SetField(object target, string fieldName, object value)
@@ -153,19 +177,23 @@ namespace OsEngine.TabPortfolios.Units
             }
         }
 
-        private static void AssertThrows<TEx>(Action action, string message) where TEx : Exception
+        private static void AssertConfigureThrowsArgumentException(TesterServer server, Dictionary<string, decimal> amounts, string message)
         {
             try
             {
-                action();
+                InvokeVoid(server, "ConfigureTabCapital", new[] { typeof(Dictionary<string, decimal>) }, new object[] { amounts });
             }
-            catch (TEx)
+            catch (ArgumentException)
             {
                 return;
             }
 
-            throw new InvalidOperationException($"Expected {typeof(TEx).Name}: {message}");
+            throw new InvalidOperationException($"Expected ArgumentException: {message}");
         }
+
+        #endregion
+
+        #region Tests
 
         private static void TestTwoTabsIsolation()
         {
@@ -190,10 +218,10 @@ namespace OsEngine.TabPortfolios.Units
             InvokeVoid(server, "ChangePosition", new[] { typeof(Order) }, new object[] { orderA });
             InvokeVoid(server, "ChangePosition", new[] { typeof(Order) }, new object[] { orderB });
 
-            AssertEqual(10m, tabA.GetPositionOnBoard().Find(p => p.SecurityNameCode == "SBER").ValueCurrent, "TabA position");
-            AssertEqual(-4m, tabB.GetPositionOnBoard().Find(p => p.SecurityNameCode == "SBER").ValueCurrent, "TabB position");
+            AssertEqual(10m, FindPositionBySecurity(tabA.GetPositionOnBoard(), "SBER").ValueCurrent, "TabA position");
+            AssertEqual(-4m, FindPositionBySecurity(tabB.GetPositionOnBoard(), "SBER").ValueCurrent, "TabB position");
 
-            PositionOnBoard aggPos = server.Portfolios[0].GetPositionOnBoard().Find(p => p.SecurityNameCode == "SBER");
+            PositionOnBoard aggPos = FindPositionBySecurity(server.Portfolios[0].GetPositionOnBoard(), "SBER");
             AssertEqual(6m, aggPos.ValueCurrent, "Aggregate position");
             AssertEqual("GodMode", aggPos.PortfolioName, "Aggregate PortfolioName must not use TesterTab_");
 
@@ -297,11 +325,11 @@ namespace OsEngine.TabPortfolios.Units
         private static void TestConfigureValidation()
         {
             TesterServer server = CreateServer();
-            AssertThrows<ArgumentException>(() => InvokeVoid(server, "ConfigureTabCapital", new[] { typeof(Dictionary<string, decimal>) }, new object[] { null }), "null dictionary");
-            AssertThrows<ArgumentException>(() => InvokeVoid(server, "ConfigureTabCapital", new[] { typeof(Dictionary<string, decimal>) }, new object[] { new Dictionary<string, decimal> { [""] = 100m } }), "empty key");
-            AssertThrows<ArgumentException>(() => InvokeVoid(server, "ConfigureTabCapital", new[] { typeof(Dictionary<string, decimal>) }, new object[] { new Dictionary<string, decimal> { ["  "] = 100m } }), "whitespace key");
-            AssertThrows<ArgumentException>(() => InvokeVoid(server, "ConfigureTabCapital", new[] { typeof(Dictionary<string, decimal>) }, new object[] { new Dictionary<string, decimal> { ["TabA"] = 0m } }), "zero capital");
-            AssertThrows<ArgumentException>(() => InvokeVoid(server, "ConfigureTabCapital", new[] { typeof(Dictionary<string, decimal>) }, new object[] { new Dictionary<string, decimal> { ["TabA"] = -5m } }), "negative capital");
+            AssertConfigureThrowsArgumentException(server, null, "null dictionary");
+            AssertConfigureThrowsArgumentException(server, new Dictionary<string, decimal> { [""] = 100m }, "empty key");
+            AssertConfigureThrowsArgumentException(server, new Dictionary<string, decimal> { ["  "] = 100m }, "whitespace key");
+            AssertConfigureThrowsArgumentException(server, new Dictionary<string, decimal> { ["TabA"] = 0m }, "zero capital");
+            AssertConfigureThrowsArgumentException(server, new Dictionary<string, decimal> { ["TabA"] = -5m }, "negative capital");
         }
 
         private static void TestDefensiveCopies()
@@ -332,5 +360,7 @@ namespace OsEngine.TabPortfolios.Units
             AssertEqual(75000m, found.ValueCurrent, "Found TesterTab_TabA");
             AssertEqual(null, server.GetPortfolioForName("TesterTab_Missing"), "Missing TesterTab_ returns null");
         }
+
+        #endregion
     }
 }

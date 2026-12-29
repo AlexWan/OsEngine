@@ -3543,11 +3543,6 @@ namespace OsEngine.Market.Servers.Tester
 
         internal void ConfigureTabCapital(Dictionary<string, decimal> amounts)
         {
-            if (TesterRegime != TesterRegime.NotActive)
-            {
-                throw new InvalidOperationException("Stop the tester before configuring tab capital");
-            }
-
             if (amounts == null)
             {
                 throw new ArgumentException("tab_capital must be an object");
@@ -3566,6 +3561,11 @@ namespace OsEngine.Market.Servers.Tester
 
             lock (_tabAccountsLock)
             {
+                if (TesterRegime != TesterRegime.NotActive)
+                {
+                    throw new InvalidOperationException("Stop the tester before configuring tab capital");
+                }
+
                 _nextTabCapital = copy;
             }
         }
@@ -3638,10 +3638,12 @@ namespace OsEngine.Market.Servers.Tester
                 return;
             }
 
-            Portfolio account = AccountForTab(tab);
-            if (account != null)
+            lock (_tabAccountsLock)
             {
-                account.ValueCurrent += profit;
+                if (tab != null && _tabAccounts.TryGetValue(tab, out Portfolio account))
+                {
+                    account.ValueCurrent += profit;
+                }
             }
 
             _portfolios[0].ValueCurrent += profit;
@@ -3704,15 +3706,18 @@ namespace OsEngine.Market.Servers.Tester
                 return;
             }
 
-            Portfolio account = null;
-            if (IsTabPortfolioName(orderExecute.PortfolioNumber))
+            lock (_tabAccountsLock)
             {
-                account = AccountForTab(orderExecute.PortfolioNumber.Substring(TabPortfolioPrefix.Length));
-            }
-
-            if (account != null && account != _portfolios[0])
-            {
-                ChangePosition(account, orderExecute);
+                if (IsTabPortfolioName(orderExecute.PortfolioNumber))
+                {
+                    string tabName = orderExecute.PortfolioNumber.Substring(TabPortfolioPrefix.Length);
+                    if (_tabAccounts.TryGetValue(tabName, out Portfolio account)
+                        && account != null
+                        && account != _portfolios[0])
+                    {
+                        ChangePosition(account, orderExecute);
+                    }
+                }
             }
 
             ChangePosition(_portfolios[0], orderExecute);
@@ -3770,14 +3775,14 @@ namespace OsEngine.Market.Servers.Tester
 
         public Portfolio GetPortfolioForName(string name)
         {
-            if (IsTabPortfolioName(name))
-            {
-                return AccountForTab(name.Substring(TabPortfolioPrefix.Length));
-            }
-
             if (_portfolios == null)
             {
                 return null;
+            }
+
+            if (IsTabPortfolioName(name))
+            {
+                return AccountForTab(name.Substring(TabPortfolioPrefix.Length));
             }
 
             return _portfolios.Find(portfolio => portfolio.Number == name);
