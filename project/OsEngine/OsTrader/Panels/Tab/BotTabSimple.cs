@@ -8138,6 +8138,12 @@ namespace OsEngine.OsTrader.Panels.Tab
                         return;
                     }
 
+                    // Do not re-emit opening success when returning from Closing after a partial close.
+                    if (position.CloseOrders != null && position.CloseOrders.Count > 0)
+                    {
+                        return;
+                    }
+
                     if (StartProgram == StartProgram.IsOsTrader)
                     {
                         // высылаем оповещение, только если уже есть закрывающие MyTrades

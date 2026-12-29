@@ -1193,7 +1193,8 @@ namespace OsEngine.Entity
                 else if (closeOrder.State == OrderStateType.Done
                     && OpenVolume > 0
                     && CloseActive == false
-                    && OpenActive == false)
+                    && OpenActive == false
+                    && State == PositionStateType.Closing)
                 {
                     State = PositionStateType.Open;
                 }
