@@ -178,6 +178,12 @@ namespace OsEngine.Robots.Grids
                 return;
             }
 
+            if (tab.Indicators == null
+                || tab.Indicators.Count < 2)
+            {
+                return;
+            }
+
             Aindicator bollinger = (Aindicator)tab.Indicators[0];
 
             if (bollinger.ParametersDigit[0].Value != _bollingerLen.ValueInt
@@ -314,6 +320,12 @@ namespace OsEngine.Robots.Grids
 
         private void LogicCloseGrid(List<Candle> candles, BotTabSimple tab)
         {
+            if (tab.Indicators == null
+                || tab.Indicators.Count == 0)
+            {
+                return;
+            }
+
             // 1 проверяем всё ли в порядке с индикатором
 
             Aindicator bollinger = (Aindicator)tab.Indicators[0];
