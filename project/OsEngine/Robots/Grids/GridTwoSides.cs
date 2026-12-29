@@ -153,10 +153,17 @@ namespace OsEngine.Robots.Grids
 
             if (lastAtr + lastAtr * (_atrMult.ValueDecimal/100) < lookBackAtr)
             {
+                Security sec = _tab.Security;
+
+                if (sec == null)
+                {
+                    return;
+                }
+
                 decimal lastPrice = candles[^1].Close;
 
-                ThrowGrid(lastPrice - _tab.Security.PriceStep, Side.Buy);
-                ThrowGrid(lastPrice + _tab.Security.PriceStep, Side.Sell);
+                ThrowGrid(lastPrice - sec.PriceStep, Side.Buy);
+                ThrowGrid(lastPrice + sec.PriceStep, Side.Sell);
             }
         }
 
