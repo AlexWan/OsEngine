@@ -2978,5 +2978,11 @@ namespace OsEngine.Language
         public string Label789 => OsLocalization.ConvertToLocString(
            "Eng:Trailing percent value must be greater than 0 and not greater than 100_" +
            "Ru:Процент трейлинга должен быть больше 0 и не больше 100_");
+
+        public string Label790 => OsLocalization.ConvertToLocString(
+           "Eng:Screener tab cannot be deleted. It has open positions. Close the positions first_Ru:Невозможно удалить вкладку Screener. На ней есть открытые позиции. Сначала закройте их_");
+
+        public string Label791 => OsLocalization.ConvertToLocString(
+           "Eng:Screener tab with disabled settings is kept alive because it has open positions. The security is disabled but the live tab may open new positions while old ones are not closed_Ru:Вкладка Screener с отключёнными настройками сохранена из-за открытых позиций. Бумага отключена, но живая вкладка может открыть новые позиции, пока старые не закрыты_");
     }
 }

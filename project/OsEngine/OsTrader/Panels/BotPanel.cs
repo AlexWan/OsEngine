@@ -2528,6 +2528,16 @@ namespace OsEngine.OsTrader.Panels
                     return;
                 }
 
+                if (delTab is BotTabScreener screener
+                    && screener.StartProgram == StartProgram.IsOsTrader
+                    && screener.HaveOpenPositions())
+                {
+                    // Refusing the delete keeps the screener tab alive: its open positions stay tracked
+                    CustomMessageBoxUi uiBlocked = new CustomMessageBoxUi(OsLocalization.Trader.Label790);
+                    uiBlocked.Show();
+                    return;
+                }
+
                 delTab.Delete();
 
                 lock (_botTabsLocker)
@@ -2571,6 +2581,15 @@ namespace OsEngine.OsTrader.Panels
                     }
 
                     delTab = _botTabs[index];
+                }
+
+                if (delTab is BotTabScreener indexedScreener
+                    && indexedScreener.StartProgram == StartProgram.IsOsTrader
+                    && indexedScreener.HaveOpenPositions())
+                {
+                    CustomMessageBoxUi uiBlocked = new CustomMessageBoxUi(OsLocalization.Trader.Label790);
+                    uiBlocked.Show();
+                    return;
                 }
 
                 delTab.Delete();

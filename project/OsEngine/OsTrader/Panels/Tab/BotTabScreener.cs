@@ -414,6 +414,27 @@ namespace OsEngine.OsTrader.Panels.Tab
         }
 
         /// <summary>
+        /// True when any sub-tab owns open, opening or partially open positions. Snapshot via CopyTabsInto: the screener worker mutates Tabs concurrently
+        /// </summary>
+        public bool HaveOpenPositions()
+        {
+            List<BotTabSimple> snapshot = new List<BotTabSimple>();
+            CopyTabsInto(snapshot);
+
+            for (int i = 0; i < snapshot.Count; i++)
+            {
+                List<Position> openPositions = snapshot[i].PositionsOpenAll;
+
+                if (openPositions != null && openPositions.Count > 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
         /// Unique robot name
         /// </summary>
         public string TabName { get; set; }
@@ -818,6 +839,16 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         public void Delete()
         {
+            // A live position must not be orphaned by the tab teardown. Refuse the delete until positions are closed
+            if (_startProgram == StartProgram.IsOsTrader
+                && HaveOpenPositions())
+            {
+                SendNewLogMessage(OsLocalization.Trader.Label790, LogMessageType.Error);
+                CustomMessageBoxUi uiBlocked = new CustomMessageBoxUi(OsLocalization.Trader.Label790);
+                uiBlocked.Show();
+                return;
+            }
+
             // tab deleted; late saves must not recreate its settings files
             _isDeleted = true;
 
@@ -1306,6 +1337,8 @@ namespace OsEngine.OsTrader.Panels.Tab
 
                 bool deleteSomeTabs = false;
 
+                bool deadTabsKeptWarned = false;
+
                 // F3: the deferred close in the caller's finally raises ChartClosedEvent on the UI
                 // thread OUTSIDE this lock and RemoveAt's _chartEngines (RemoveAt :1748), so the live list
                 // can shrink mid-loop for the next lock holder. Index a local snapshot; the base
@@ -1321,6 +1354,20 @@ namespace OsEngine.OsTrader.Panels.Tab
                     // destroy it a line later, that reconnect was pure busywork.
                     if (TabIsAlive(SecuritiesNames, TimeFrame, Tabs[i], true) == false)
                     {
+                        // A dead security is kept while its positions are open: deleting the tab would orphan them. The next reload extracts the tab once the positions are closed
+                        List<Position> deadTabOpenPositions = Tabs[i].PositionsOpenAll;
+
+                        if (deadTabOpenPositions != null && deadTabOpenPositions.Count > 0)
+                        {
+                            // The keep warning is logged once per reload run, not per dead tab
+                            if (deadTabsKeptWarned == false)
+                            {
+                                deadTabsKeptWarned = true;
+                                SendNewLogMessage(OsLocalization.Trader.Label791, LogMessageType.Warning);
+                            }
+                            continue;
+                        }
+
                         string chartName = Tabs[i].TabName + "_Engine";
 
                         for (int i2 = 0; chartEnginesSnapshot != null && i2 < chartEnginesSnapshot.Length; i2++)

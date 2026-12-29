@@ -2376,6 +2376,14 @@ namespace OsEngine.OsTrader
                             SendNewLogMessage(OsLocalization.Trader.Label183, LogMessageType.Error);
                             return;
                         }
+
+                        // Deleting the robot would orphan live screener positions without tracking
+                        if (screenerTabs[i].StartProgram == StartProgram.IsOsTrader
+                            && screenerTabs[i].HaveOpenPositions())
+                        {
+                            SendNewLogMessage(OsLocalization.Trader.Label790, LogMessageType.Error);
+                            return;
+                        }
                     }
                 }
                
