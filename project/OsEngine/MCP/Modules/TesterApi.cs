@@ -2071,7 +2071,7 @@ namespace OsEngine.MCP.Modules
                     RecordEquitySnapshot(server, dateToFlush, runId);
                 }
 
-                UpdateLastClosePrice(series);
+                UpdateLastClosePrice(series, runId);
             }
             catch (Exception error)
             {
@@ -2079,7 +2079,7 @@ namespace OsEngine.MCP.Modules
             }
         }
 
-        private void UpdateLastClosePrice(CandleSeries series)
+        private void UpdateLastClosePrice(CandleSeries series, long expectedRunId)
         {
             try
             {
@@ -2104,6 +2104,11 @@ namespace OsEngine.MCP.Modules
                 string key = NormalizeSecurityKey(series.Security.Name);
                 lock (_equityLocker)
                 {
+                    if (_equityRunId != expectedRunId)
+                    {
+                        return;
+                    }
+
                     _lastClosePrices[key] = last.Close;
                 }
             }
