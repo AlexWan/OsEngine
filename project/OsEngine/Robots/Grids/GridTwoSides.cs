@@ -147,7 +147,7 @@ namespace OsEngine.Robots.Grids
 
             if (atrValues.Count < _atrLookBack.ValueInt + 1)
             {
-                _tab.SetNewLogMessage("GridTwoSides. ATR values are not ready. Candle skipped.", LogMessageType.Error);
+                _tab.SetNewLogMessage("GridTwoSides. ATR values are not ready. Candle skipped.", LogMessageType.System);
                 return;
             }
 
@@ -247,7 +247,7 @@ namespace OsEngine.Robots.Grids
 
             if (atrValues.Count < _atrLookBack.ValueInt + 1)
             {
-                _tab.SetNewLogMessage("GridTwoSides. ATR values are not ready. Candle skipped.", LogMessageType.Error);
+                _tab.SetNewLogMessage("GridTwoSides. ATR values are not ready. Candle skipped.", LogMessageType.System);
                 return;
             }
 
