@@ -99,7 +99,7 @@ namespace OsEngine.Market.Proxy
 
         private ProxyMasterUi _ui;
 
-        private readonly HttpClient _defaultHttpClient = new HttpClient();
+        private readonly HttpClient _defaultHttpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
 
         public bool AutoPingIsOn = true;
 
@@ -382,35 +382,6 @@ namespace OsEngine.Market.Proxy
         {
             try
             {
-                // 1 сначала просто проверяем интернет
-
-                bool haveError = false;
-
-                try
-                {
-                    using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, "https://www.moex.com"))
-                    using (HttpResponseMessage response = _defaultHttpClient.Send(request))
-                    {
-                        if (response == null || !response.IsSuccessStatusCode)
-                        {
-                            haveError = true;
-                        }
-                    }
-                }
-                catch
-                {
-                    haveError = true;
-                }
-
-                if (haveError)
-                {
-                    SendLogMessage("Error. No internet. Can`t do proxy ping", LogMessageType.Error);
-                    _pingThread = null;
-                    return;
-                }
-
-                // 2 теперь проверяем отдельно прокси
-
                 ProxyOsa[] proxies = Proxies.ToArray();
 
                 for (int i = 0; i < proxies.Length; i++)
@@ -418,21 +389,43 @@ namespace OsEngine.Market.Proxy
                     PingProxy(proxies[i]);
                 }
             }
-            catch(Exception ex)
+            catch (Exception ex)
             {
                 SendLogMessage(ex.ToString(), LogMessageType.Error);
             }
-
-            AutoPingLastTime = DateTime.Now;
-
-            SaveProxy();
-
-            if (ProxyPingEndEvent != null)
+            finally
             {
-                ProxyPingEndEvent();
-            }
+                try
+                {
+                    AutoPingLastTime = DateTime.Now;
 
-            _pingThread = null;
+                    try
+                    {
+                        SaveProxy();
+                    }
+                    catch (Exception ex)
+                    {
+                        SendLogMessage(ex.ToString(), LogMessageType.Error);
+                    }
+
+                    try
+                    {
+                        Action handler = ProxyPingEndEvent;
+                        if (handler != null)
+                        {
+                            handler();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        SendLogMessage(ex.ToString(), LogMessageType.Error);
+                    }
+                }
+                finally
+                {
+                    _pingThread = null;
+                }
+            }
         }
 
         public void PingProxy(ProxyOsa proxy)
@@ -532,35 +525,6 @@ namespace OsEngine.Market.Proxy
         {
             try
             {
-                // 1 сначала просто проверяем интернет
-
-                bool haveError = false;
-
-                try
-                {
-                    using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, "https://www.moex.com"))
-                    using (HttpResponseMessage response = _defaultHttpClient.Send(request))
-                    {
-                        if (response == null || !response.IsSuccessStatusCode)
-                        {
-                            haveError = true;
-                        }
-                    }
-                }
-                catch
-                {
-                    haveError = true;
-                }
-
-                if (haveError)
-                {
-                    SendLogMessage("Error. No internet. Can`t find proxy location", LogMessageType.Error);
-                    _locationThread = null;
-                    return;
-                }
-
-                // 2 теперь проверяем отдельно прокси
-
                 ProxyOsa[] proxies = Proxies.ToArray();
 
                 for (int i = 0; i < proxies.Length; i++)
@@ -572,17 +536,37 @@ namespace OsEngine.Market.Proxy
             {
                 SendLogMessage(ex.ToString(), LogMessageType.Error);
             }
-
-            SaveProxy();
-
-            if (ProxyCheckLocationEndEvent != null)
+            finally
             {
-                ProxyCheckLocationEndEvent();
+                try
+                {
+                    try
+                    {
+                        SaveProxy();
+                    }
+                    catch (Exception ex)
+                    {
+                        SendLogMessage(ex.ToString(), LogMessageType.Error);
+                    }
+
+                    try
+                    {
+                        Action handler = ProxyCheckLocationEndEvent;
+                        if (handler != null)
+                        {
+                            handler();
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        SendLogMessage(ex.ToString(), LogMessageType.Error);
+                    }
+                }
+                finally
+                {
+                    _locationThread = null;
+                }
             }
-
-            _locationThread = null;
-
-
         }
 
         private void CheckLocationProxy(ProxyOsa proxy)
