@@ -7958,6 +7958,7 @@ namespace OsEngine.OsTrader.Panels.Tab
             }
             MarketDepth = marketDepth;
 
+            if (_isDelete) return;
             if (_marketDepthPainter != null)
             {
                 _marketDepthPainter.ProcessMarketDepth(marketDepth);
@@ -7968,6 +7969,7 @@ namespace OsEngine.OsTrader.Panels.Tab
                 _marketDepthIndicatorsMaster.Process(marketDepth);
             }
 
+            if (_isDelete) return;
             if (MarketDepthUpdateEvent != null)
             {
                 MarketDepthUpdateEvent(marketDepth);
@@ -8453,6 +8455,7 @@ namespace OsEngine.OsTrader.Panels.Tab
                 return;
             }
 
+            if (_isDelete) return;
             if (_marketDepthIndicatorsMaster != null)
             {
                 _marketDepthIndicatorsMaster.ProcessTrade(trade);
@@ -8589,6 +8592,7 @@ namespace OsEngine.OsTrader.Panels.Tab
             {
                 return;
             }
+            if (_isDelete) return;
             if (_journal.SetNewMyTrade(trade) == false)
             {
                 return;
@@ -8669,6 +8673,7 @@ namespace OsEngine.OsTrader.Panels.Tab
             {
                 return;
             }
+            if (_isDelete) return;
             if (ManualPositionSupport != null)
             {
                 ManualPositionSupport.ServerTime = time;
@@ -8701,9 +8706,11 @@ namespace OsEngine.OsTrader.Panels.Tab
                 return;
             }
 
+            if (_isDelete) return;
             _journal.SetNewOrder(order, canChangeOrderNum);
             _icebergMaker.SetNewOrder(order);
 
+            if (_isDelete) return;
             if (OrderUpdateEvent != null)
             {
                 OrderUpdateEvent(orderInJournal);
@@ -8790,6 +8797,7 @@ namespace OsEngine.OsTrader.Panels.Tab
                 return;
             }
 
+            if (_isDelete) return;
             Order orderInJournal = _journal.IsMyOrder(order, false);
 
             if (orderInJournal == null)
@@ -8809,6 +8817,7 @@ namespace OsEngine.OsTrader.Panels.Tab
             {
                 return;
             }
+            if (_isDelete) return;
             _journal?.SetNewBidAsk(bid, ask);
             _marketDepthPainter?.ProcessBidAsk(bid, ask);
             BestBidAskChangeEvent?.Invoke(bid, ask);
