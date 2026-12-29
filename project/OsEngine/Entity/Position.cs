@@ -1190,6 +1190,13 @@ namespace OsEngine.Entity
                 {
                     State = PositionStateType.ClosingSurplus;
                 }
+                else if (closeOrder.State == OrderStateType.Done
+                    && OpenVolume > 0
+                    && CloseActive == false
+                    && OpenActive == false)
+                {
+                    State = PositionStateType.Open;
+                }
             }
 
             if (State == PositionStateType.Done
@@ -1287,6 +1294,14 @@ namespace OsEngine.Entity
                         else if (OpenVolume < 0)
                         {
                             State = PositionStateType.ClosingSurplus;
+                        }
+                        else if (curOrdClose.State == OrderStateType.Done
+                            && OpenVolume > 0
+                            && OpenActive == false
+                            && CloseActive == false
+                            && State == PositionStateType.Closing)
+                        {
+                            State = PositionStateType.Open;
                         }
                     }
                 }
