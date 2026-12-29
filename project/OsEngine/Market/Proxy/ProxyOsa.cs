@@ -16,7 +16,7 @@ namespace OsEngine.Market.Proxy
 
             WebProxy newProxy = new WebProxy(address);
            
-            if (string.IsNullOrEmpty(Login) == false || string.IsNullOrEmpty(UserPassword) == false)
+            if (string.IsNullOrWhiteSpace(Login) == false || string.IsNullOrWhiteSpace(UserPassword) == false)
             {
                 newProxy.Credentials = new NetworkCredential(Login, UserPassword);
             }

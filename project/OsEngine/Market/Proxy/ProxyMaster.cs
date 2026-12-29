@@ -442,8 +442,8 @@ namespace OsEngine.Market.Proxy
                 proxy.AutoPingLastStatus = "Error. no IP";
                 return;
             }
-            bool hasLogin = string.IsNullOrEmpty(proxy.Login) == false;
-            bool hasPassword = string.IsNullOrEmpty(proxy.UserPassword) == false;
+            bool hasLogin = string.IsNullOrWhiteSpace(proxy.Login) == false;
+            bool hasPassword = string.IsNullOrWhiteSpace(proxy.UserPassword) == false;
 
             if (hasLogin != hasPassword)
             {
