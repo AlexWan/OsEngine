@@ -320,12 +320,19 @@ namespace OsEngine.Robots.Grids
                 return;
             }
 
+            // The Security getter can return null at any moment; the snapshot keeps one read for the candle.
+            Security sec = tab.Security;
+            if (sec == null)
+            {
+                return;
+            }
+
             SecuritiesTradeSettings mySettings = null;
 
             for (int i = 0; i < _tradeSettings.Count; i++)
             {
-                if (_tradeSettings[i].SecName == tab.Security.Name &&
-                    _tradeSettings[i].SecClass == tab.Security.NameClass)
+                if (_tradeSettings[i].SecName == sec.Name &&
+                    _tradeSettings[i].SecClass == sec.NameClass)
                 {
                     mySettings = _tradeSettings[i];
                     break;
@@ -335,8 +342,8 @@ namespace OsEngine.Robots.Grids
             if (mySettings == null)
             {
                 mySettings = new SecuritiesTradeSettings();
-                mySettings.SecName = tab.Security.Name;
-                mySettings.SecClass = tab.Security.NameClass;
+                mySettings.SecName = sec.Name;
+                mySettings.SecClass = sec.NameClass;
                 _tradeSettings.Add(mySettings);
             }
 
