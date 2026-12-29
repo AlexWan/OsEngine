@@ -1117,7 +1117,10 @@ namespace OsEngine.Market.Servers.BinanceData
                 }
                 else
                 {
-                    SendLogMessage($"Сouldn't upload zip archive\n. You probably need to enable VPN\n Http status: {response.StatusCode} - {response.ErrorMessage}", LogMessageType.Error);
+                    string failure = response.StatusCode == HttpStatusCode.OK
+                        ? "empty response body"
+                        : $"Http status: {response.StatusCode} - {response.ErrorMessage}";
+                    SendLogMessage($"Сouldn't upload zip archive\n. You probably need to enable VPN\n {failure}", LogMessageType.Error);
                     return null;
                 }
 
@@ -1147,7 +1150,10 @@ namespace OsEngine.Market.Servers.BinanceData
                 }
                 else
                 {
-                    SendLogMessage($"Сouldn't get stream s3\n. Http status: {response.StatusCode} - {response.ErrorMessage}", LogMessageType.Error);
+                    string failure = response.StatusCode == HttpStatusCode.OK
+                        ? "empty response body"
+                        : $"Http status: {response.StatusCode} - {response.ErrorMessage}";
+                    SendLogMessage($"Сouldn't get stream s3\n. {failure}", LogMessageType.Error);
                     return null;
                 }
             }
