@@ -435,14 +435,12 @@ namespace OsEngine.Market.Proxy
                 proxy.AutoPingLastStatus = "Error. no IP";
                 return;
             }
-            if (string.IsNullOrEmpty(proxy.Login) == true)
+            bool hasLogin = string.IsNullOrWhiteSpace(proxy.Login) == false;
+            bool hasPassword = string.IsNullOrWhiteSpace(proxy.UserPassword) == false;
+
+            if (hasLogin != hasPassword)
             {
-                proxy.AutoPingLastStatus = "Error. no Login";
-                return;
-            }
-            if (string.IsNullOrEmpty(proxy.UserPassword) == true)
-            {
-                proxy.AutoPingLastStatus = "Error. no Password";
+                proxy.AutoPingLastStatus = hasLogin ? "Error. no Password" : "Error. no Login";
                 return;
             }
             if (proxy.Port == 0)
