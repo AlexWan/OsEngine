@@ -2245,6 +2245,7 @@ namespace OsEngine.Market.Servers.Optimizer
                         decimal go = array[i][2].ToDecimal();
                         decimal priceStepCost = array[i][3].ToDecimal();
                         decimal priceStep = array[i][4].ToDecimal();
+                        secu.MinNotional = array[i].Length > 11 ? Security.ParseMinNotional(array[i][11]) : 0;
 
                         int volDecimals = 0;
                         decimal goSell = 0;
@@ -2388,6 +2389,7 @@ namespace OsEngine.Market.Servers.Optimizer
             }
 
             List<string[]> saves = LoadSecurityDopSettings(pathToSettings);
+            string[] previous = null;
 
             if (saves == null)
             {
@@ -2401,6 +2403,7 @@ namespace OsEngine.Market.Servers.Optimizer
 
                 if (saves[i][0] == securityToSave.Name)
                 {
+                    previous = saves[i];
                     saves.RemoveAt(i);
                     i--;
                 }
@@ -2444,6 +2447,37 @@ namespace OsEngine.Market.Servers.Optimizer
                 });
             }
 
+            string[] newRow = saves[saves.Count - 1];
+            int targetLength = Math.Max(newRow.Length, previous != null ? previous.Length : 0);
+            if (securityToSave.MinNotional > 0 && targetLength < 12)
+            {
+                targetLength = 12;
+            }
+
+            if (targetLength > newRow.Length || (previous != null && previous.Length > 11))
+            {
+                string[] updated = new string[targetLength];
+                for (int i = 0; i < updated.Length; i++)
+                {
+                    updated[i] = string.Empty;
+                }
+
+                if (previous != null)
+                {
+                    Array.Copy(previous, updated, previous.Length);
+                }
+
+                Array.Copy(newRow, updated, newRow.Length);
+                if (updated.Length > 11)
+                {
+                    updated[11] = securityToSave.MinNotional > 0
+                        ? securityToSave.MinNotional.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        : string.Empty;
+                }
+
+                saves[saves.Count - 1] = updated;
+            }
+
             try
             {
                 using (StreamWriter writer = new StreamWriter(pathToSettings, false))
@@ -2451,15 +2485,7 @@ namespace OsEngine.Market.Servers.Optimizer
                     // name, lot, GO, price step, cost of price step / Имя, Лот, ГО, Цена шага, стоимость цены шага
                     for (int i = 0; i < saves.Count; i++)
                     {
-                        writer.WriteLine(
-                            saves[i][0] + "$" +
-                            saves[i][1] + "$" +
-                            saves[i][2] + "$" +
-                            saves[i][3] + "$" +
-                            saves[i][4] + "$" +
-                            saves[i][5] + "$" +
-                            saves[i][6]
-                            );
+                        writer.WriteLine(string.Join("$", saves[i]));
                     }
 
                     writer.Close();

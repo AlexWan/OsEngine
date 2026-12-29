@@ -266,7 +266,7 @@ data: {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"notic
 1. `osengine_terminal_open_mode` `{"mode":"tester"}`.
 2. Дождаться готовности: `osengine_tester_data_get_config`.
 3. Загрузить сет: `osengine_tester_data_set_config` `{"source_type":"Set","set_name":"<из tester_data_get_available_sets>","type_tester_data":"Candle","date_from":"...","date_to":"...","delete_trades_from_memory":true}`. Имя сета брать из `osengine_tester_data_get_available_sets` — пример `McpReleaseSet` условный.
-4. `osengine_tester_get_securities` — если бумаг нет, дальнейшая настройка скринера невозможна; поле `candle_time_frames` показывает родные свечные ТФ каждой бумаги (в порядке возрастания длительности).
+4. `osengine_tester_get_securities` — если бумаг нет, дальнейшая настройка скринера невозможна; поле `candle_time_frames` показывает родные свечные ТФ каждой бумаги (в порядке возрастания длительности), а `min_notional` — необязательный минимум суммы открытия (поле 12 `SecuritiesSettings.txt`, `0` — отключено).
 5. `osengine_bot_create` `{"strategy_name":"AlgoStart1LinearRegression"}`.
 6. `osengine_bot_get_sources` `{"bot_id":"..."}` → имя вкладки-скринера.
 7. `osengine_bot_set_config_tab_screener` `{"bot_id":"...","tab_name":"...","server_type":"Tester","server_name":"Tester","portfolio_name":"GodMode","emulator_is_on":true,"time_frame":"Min30","securities":[{"name":"SBER","class_name":"","is_on":true},{"name":"GAZP","class_name":"","is_on":true}]}`.
