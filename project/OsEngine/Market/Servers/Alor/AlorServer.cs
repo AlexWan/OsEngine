@@ -142,6 +142,11 @@ namespace OsEngine.Market.Servers.Alor
                             DisconnectEvent?.Invoke();
                         }
                     }
+                    else if (_commandSocketNeeded && _socketCommandIsActive)
+                    {
+                        // /cws authorization binds the session token: a fresh token must be re-sent
+                        AuthorizeCommandSocket();
+                    }
                 }
             }
         }
@@ -1322,6 +1327,8 @@ namespace OsEngine.Market.Servers.Alor
 
         private readonly string _wsHost = "wss://api.alor.ru/ws";
 
+        private string _cwsHost = "wss://api.alor.ru/cws";
+
         private readonly object _socketLocker = new object();
 
         private string GetGuid()
@@ -1344,6 +1351,10 @@ namespace OsEngine.Market.Servers.Alor
 
                 _socketDataIsActive = false;
                 _socketPortfolioIsActive = false;
+
+                // Fresh read: _useOptions is only filled in GetSecurities, which runs after Connect
+                _commandSocketNeeded = ((ServerParameterBool)ServerParameters[8]).Value;
+                _socketCommandIsActive = false;
 
                 lock (_socketLocker)
                 {
@@ -1377,6 +1388,25 @@ namespace OsEngine.Market.Servers.Alor
                     }
 
                     _webSocketPortfolio.ConnectAsync();
+
+                    if (_commandSocketNeeded)
+                    {
+                        _pendingCommandCancels = new ConcurrentDictionary<string, CommandCancelSlot>();
+
+                        _webSocketCommand = new WebSocket(_cwsHost);
+                        _webSocketCommand.EmitOnPing = true;
+                        _webSocketCommand.OnOpen += WebSocketCommand_Opened;
+                        _webSocketCommand.OnClose += WebSocketCommand_Closed;
+                        _webSocketCommand.OnMessage += WebSocketCommand_MessageReceived;
+                        _webSocketCommand.OnError += WebSocketCommand_Error;
+
+                        if (_myProxy != null)
+                        {
+                            _webSocketCommand.SetProxy(_myProxy);
+                        }
+
+                        _webSocketCommand.ConnectAsync();
+                    }
 
                 }
 
@@ -1421,6 +1451,23 @@ namespace OsEngine.Market.Servers.Alor
                             // ignore
                         }
                     }
+
+                    if (_webSocketCommand != null)
+                    {
+                        try
+                        {
+                            FlushPendingCommandCancels();
+                            _webSocketCommand.OnOpen -= WebSocketCommand_Opened;
+                            _webSocketCommand.OnClose -= WebSocketCommand_Closed;
+                            _webSocketCommand.OnMessage -= WebSocketCommand_MessageReceived;
+                            _webSocketCommand.OnError -= WebSocketCommand_Error;
+                            _webSocketCommand.CloseAsync();
+                        }
+                        catch
+                        {
+                            // ignore
+                        }
+                    }
                 }
             }
             catch
@@ -1431,6 +1478,9 @@ namespace OsEngine.Market.Servers.Alor
             {
                 _webSocketData = null;
                 _webSocketPortfolio = null;
+                _webSocketCommand = null;
+                _socketCommandIsActive = false;
+                _commandAuthorized = false;
             }
         }
 
@@ -1448,6 +1498,11 @@ namespace OsEngine.Market.Servers.Alor
             }
 
             if (_socketPortfolioIsActive == false)
+            {
+                return;
+            }
+
+            if (_commandSocketNeeded && _socketCommandIsActive == false)
             {
                 return;
             }
@@ -1474,6 +1529,25 @@ namespace OsEngine.Market.Servers.Alor
         private WebSocket _webSocketData;
 
         private WebSocket _webSocketPortfolio;
+
+        private WebSocket _webSocketCommand;
+
+        private bool _commandSocketNeeded;
+
+        private bool _socketCommandIsActive;
+
+        private volatile bool _commandAuthPending;
+
+        private volatile bool _commandAuthorized;
+
+        private string _commandAuthGuid;
+
+        // Answers on /cws match requests by requestGuid only
+        private ConcurrentDictionary<string, CommandCancelSlot> _pendingCommandCancels;
+
+        private const int CommandCancelTimeoutMs = 10000;
+
+        private const int CommandAuthorizeWaitMs = 2000;
 
         private void ActivatePortfolioSocket()
         {
@@ -1785,6 +1859,219 @@ namespace OsEngine.Market.Servers.Alor
             {
                 SendLogMessage("Portfolio socket error. " + error.ToString(), LogMessageType.Error);
             }
+        }
+
+        private void AuthorizeCommandSocket()
+        {
+            WebSocket command = _webSocketCommand;
+
+            if (command == null)
+            {
+                return;
+            }
+
+            _commandAuthGuid = GetGuid();
+            _commandAuthorized = false;
+            _commandAuthPending = true;
+
+            string payload = JsonConvert.SerializeObject(new
+            {
+                opcode = "authorize",
+                guid = _commandAuthGuid,
+                token = _apiTokenReal
+            });
+
+            command.SendAsync(payload);
+        }
+
+        private void WebSocketCommand_Opened(object sender, EventArgs e)
+        {
+            try
+            {
+                SendLogMessage("Socket Command activated", LogMessageType.System);
+                AuthorizeCommandSocket();
+                _socketCommandIsActive = true;
+                CheckActivationSockets();
+            }
+            catch (Exception ex)
+            {
+                SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void WebSocketCommand_Closed(object sender, CloseEventArgs e)
+        {
+            try
+            {
+                _socketCommandIsActive = false;
+                _commandAuthorized = false;
+                _commandAuthPending = false;
+                FlushPendingCommandCancels();
+
+                if (ServerStatus != ServerConnectStatus.Disconnect)
+                {
+                    string message = this.GetType().Name + OsLocalization.Market.Message101 + "\n";
+                    message += OsLocalization.Market.Message102;
+
+                    SendLogMessage(message, LogMessageType.Error);
+                    ServerStatus = ServerConnectStatus.Disconnect;
+                    DisconnectEvent?.Invoke();
+                }
+            }
+            catch (Exception ex)
+            {
+                SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void WebSocketCommand_Error(object sender, ErrorEventArgs e)
+        {
+            try
+            {
+                if (ServerStatus == ServerConnectStatus.Disconnect)
+                {
+                    return;
+                }
+
+                if (e.Exception != null)
+                {
+                    string message = e.Exception.ToString();
+
+                    if (message.Contains("The remote party closed the WebSocket connection"))
+                    {
+                        // ignore
+                    }
+                    else
+                    {
+                        SendLogMessage(e.Exception.ToString(), LogMessageType.Error);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                SendLogMessage("Command socket error" + ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void WebSocketCommand_MessageReceived(object sender, MessageEventArgs e)
+        {
+            try
+            {
+                if (e == null)
+                {
+                    return;
+                }
+                if (string.IsNullOrEmpty(e.Data))
+                {
+                    return;
+                }
+                if (e.Data.Length == 4)
+                { // pong message
+                    return;
+                }
+
+                CommandSocketAnswer answer = JsonConvert.DeserializeAnonymousType(e.Data, new CommandSocketAnswer());
+
+                if (answer == null || string.IsNullOrEmpty(answer.requestGuid))
+                {
+                    return;
+                }
+
+                if (answer.requestGuid == _commandAuthGuid)
+                {
+                    _commandAuthPending = false;
+                    _commandAuthorized = answer.httpCode == 200;
+
+                    if (_commandAuthorized == false)
+                    {
+                        SendLogMessage("Alor command socket authorization failed. httpCode: " + answer.httpCode, LogMessageType.Error);
+                    }
+
+                    return;
+                }
+
+                ConcurrentDictionary<string, CommandCancelSlot> pending = _pendingCommandCancels;
+
+                if (pending == null)
+                {
+                    return;
+                }
+
+                CommandCancelSlot slot;
+
+                if (pending.TryRemove(answer.requestGuid, out slot))
+                {
+                    slot.HttpCode = answer.httpCode;
+                    slot.Answer = answer.message;
+                    slot.MarkAnswered();
+                }
+            }
+            catch (Exception ex)
+            {
+                SendLogMessage("Command socket message error. " + ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void FlushPendingCommandCancels()
+        {
+            ConcurrentDictionary<string, CommandCancelSlot> pending = _pendingCommandCancels;
+
+            if (pending == null)
+            {
+                return;
+            }
+
+            foreach (KeyValuePair<string, CommandCancelSlot> pair in pending.ToArray())
+            {
+                CommandCancelSlot slot;
+
+                if (pending.TryRemove(pair.Key, out slot))
+                {
+                    slot.HttpCode = 0;
+                    slot.Answer = "command channel closed";
+                    SendLogMessage("SPBX order cancel aborted, command channel closed. Order: " + slot.OrderId, LogMessageType.Error);
+                    slot.MarkAnswered();
+                }
+            }
+        }
+
+        private sealed class CommandCancelSlot
+        {
+            private readonly ManualResetEventSlim _answered = new ManualResetEventSlim(false);
+
+            public CommandCancelSlot(string orderId)
+            {
+                OrderId = orderId;
+            }
+
+            public string OrderId;
+
+            public int HttpCode;
+
+            public string Answer;
+
+            public bool WaitOne(int timeoutMs)
+            {
+                return _answered.Wait(timeoutMs);
+            }
+
+            public void MarkAnswered()
+            {
+                _answered.Set();
+            }
+        }
+
+        private class CommandSocketAnswer
+        {
+            public CommandSocketAnswer()
+            {
+            }
+
+            public string requestGuid;
+
+            public int httpCode;
+
+            public string message;
         }
 
         #endregion
@@ -3005,7 +3292,14 @@ namespace OsEngine.Market.Servers.Alor
 
                 string portfolio = order.PortfolioNumber.Split('_')[0];
 
-                // DELETE warptrans orders/{id} is MOEX-only (enum [MOEX]); SPBX cancels need /commandapi/orders.
+                string routedExchange = GetExchangeBySecurityName(order.SecurityNameCode) ?? "MOEX";
+
+                if (routedExchange == "SPBX")
+                {
+                    return CancelOrderViaWebSocket(order, portfolio);
+                }
+
+                // REST warptrans DELETE accepts MOEX only, SPBX cancels travel over the /cws command socket.
                 string exchange = "MOEX";
 
                 string endPoint
@@ -3058,6 +3352,67 @@ namespace OsEngine.Market.Servers.Alor
             {
                 SendLogMessage("Order cancel request error " + exception.ToString(), LogMessageType.Error);
             }
+            return false;
+        }
+
+        private bool CancelOrderViaWebSocket(Order order, string portfolio)
+        {
+            if (_webSocketCommand == null || _socketCommandIsActive == false || _pendingCommandCancels == null)
+            {
+                SendLogMessage("SPBX order cancel rejected, command channel not connected. Order: " + order.NumberMarket, LogMessageType.Error);
+                return false;
+            }
+
+            int waitedMs = 0;
+
+            while (_commandAuthPending && waitedMs < CommandAuthorizeWaitMs)
+            {
+                Thread.Sleep(50);
+                waitedMs += 50;
+            }
+
+            if (_commandAuthorized == false || _socketCommandIsActive == false)
+            {
+                SendLogMessage("SPBX order cancel rejected, command channel not authorized. Order: " + order.NumberMarket, LogMessageType.Error);
+                return false;
+            }
+
+            ConcurrentDictionary<string, CommandCancelSlot> pending = _pendingCommandCancels;
+
+            CommandCancelSlot slot = new CommandCancelSlot(order.NumberMarket);
+            string commandGuid = GetGuid();
+            pending[commandGuid] = slot;
+
+            string commandBody = JsonConvert.SerializeObject(new
+            {
+                opcode = order.TypeOrder == OrderPriceType.Market ? "delete:market" : "delete:limit",
+                guid = commandGuid,
+                orderId = order.NumberMarket,
+                exchange = "SPBX",
+                user = new { portfolio = portfolio },
+                checkDuplicates = true
+            });
+
+            _webSocketCommand.SendAsync(commandBody);
+
+            bool answered = slot.WaitOne(CommandCancelTimeoutMs);
+
+            CommandCancelSlot removed;
+            pending.TryRemove(commandGuid, out removed);
+
+            if (answered == false)
+            {
+                SendLogMessage("SPBX order cancel timed out. Order: " + order.NumberMarket + ". Timeout: " + CommandCancelTimeoutMs + " ms", LogMessageType.Error);
+                return false;
+            }
+
+            if (slot.HttpCode == 200)
+            {
+                return true;
+            }
+
+            SendLogMessage("SPBX order cancel rejected. Order: " + order.NumberMarket + ". httpCode: " + slot.HttpCode + ". " + slot.Answer, LogMessageType.Error);
+
             return false;
         }
 
