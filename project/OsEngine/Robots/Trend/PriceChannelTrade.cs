@@ -159,7 +159,19 @@ namespace OsEngine.Robots.Trend
                 return;
             }
 
-            if (_priceChannel.DataSeries[0].Values == null)
+            // Parameters follow creation order: [0] Length up, [1] Length down; series match by index.
+            if (candles == null || candles.Count == 0
+                || _priceChannel.DataSeries == null || _priceChannel.DataSeries.Count < 2
+                || _priceChannel.DataSeries[0].Values == null || _priceChannel.DataSeries[1].Values == null)
+            {
+                return;
+            }
+
+            int lengthUp = ((IndicatorParameterInt)_priceChannel.Parameters[0]).ValueInt;
+            int lengthDown = ((IndicatorParameterInt)_priceChannel.Parameters[1]).ValueInt;
+
+            if (_priceChannel.DataSeries[0].Values.Count < lengthUp + 3
+                || _priceChannel.DataSeries[1].Values.Count < lengthDown + 3)
             {
                 return;
             }
