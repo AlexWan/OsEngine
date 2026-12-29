@@ -2483,6 +2483,7 @@ namespace OsEngine.McpApi.TestStand.Tests
                     return;
                 }
 
+                string previousDate = string.Empty;
                 foreach (JsonElement point in equityCurve.EnumerateArray())
                 {
                     if (!point.TryGetProperty("date", out JsonElement dateProp) || dateProp.ValueKind != JsonValueKind.String
@@ -2492,6 +2493,21 @@ namespace OsEngine.McpApi.TestStand.Tests
                         || !point.TryGetProperty("open_positions", out JsonElement openPosProp) || openPosProp.ValueKind != JsonValueKind.Number)
                     {
                         _context.RecordFail(Module, method, "equity_curve item is missing required fields or has invalid types");
+                        return;
+                    }
+
+                    string dateValue = dateProp.GetString() ?? string.Empty;
+                    if (previousDate.Length > 0 && string.Compare(dateValue, previousDate, StringComparison.Ordinal) < 0)
+                    {
+                        _context.RecordFail(Module, method, $"equity_curve dates are out of order: {previousDate} -> {dateValue}");
+                        return;
+                    }
+                    previousDate = dateValue;
+
+                    decimal expectedEquity = realizedProp.GetDecimal() + unrealizedProp.GetDecimal();
+                    if (Math.Abs(equityProp.GetDecimal() - expectedEquity) > 0.01m)
+                    {
+                        _context.RecordFail(Module, method, $"equity_curve invariant violated on {dateValue}: equity != realized_equity + unrealized_pnl");
                         return;
                     }
                 }
