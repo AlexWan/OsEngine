@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using OsEngine.Entity;
 using OsEngine.Indicators;
 using OsEngine.Language;
+using OsEngine.Logging;
 using OsEngine.OsTrader.Grids;
 using OsEngine.OsTrader.Panels;
 using OsEngine.OsTrader.Panels.Attributes;
@@ -141,9 +142,18 @@ namespace OsEngine.Robots.Grids
 
         private void LogicCreateGrid(List<Candle> candles)
         {
-            decimal lastAtr = _atr.DataSeries[0].Values[^1];
+            // Values is transiently empty while Reload from UI runs; skip the candle until it refills.
+            List<decimal> atrValues = _atr.DataSeries[0].Values;
 
-            decimal lookBackAtr = _atr.DataSeries[0].Values[^(1+_atrLookBack.ValueInt)];
+            if (atrValues.Count < _atrLookBack.ValueInt + 1)
+            {
+                _tab.SetNewLogMessage("GridTwoSides. ATR values are not ready. Candle skipped.", LogMessageType.System);
+                return;
+            }
+
+            decimal lastAtr = atrValues[^1];
+
+            decimal lookBackAtr = atrValues[^(1+_atrLookBack.ValueInt)];
 
             if (lastAtr == 0
                 || lookBackAtr == 0)
@@ -240,9 +250,17 @@ namespace OsEngine.Robots.Grids
                 return;
             }
 
-            decimal lastAtr = _atr.DataSeries[0].Values[^1];
+            List<decimal> atrValues = _atr.DataSeries[0].Values;
 
-            decimal lookBackAtr = _atr.DataSeries[0].Values[^(1 + _atrLookBack.ValueInt)];
+            if (atrValues.Count < _atrLookBack.ValueInt + 1)
+            {
+                _tab.SetNewLogMessage("GridTwoSides. ATR values are not ready. Candle skipped.", LogMessageType.System);
+                return;
+            }
+
+            decimal lastAtr = atrValues[^1];
+
+            decimal lookBackAtr = atrValues[^(1 + _atrLookBack.ValueInt)];
 
             if (lastAtr == 0
                 || lookBackAtr == 0)
