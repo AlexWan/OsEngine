@@ -179,6 +179,7 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// <param name="serverType">server type</param>
         void _connector_ConnectorStartedReconnectEvent(string securityName, TimeFrame timeFrame, TimeSpan timeFrameSpan, string portfolioName, string serverType)
         {
+            if (_isDelete) return;
             _lastTradeTime = DateTime.MinValue;
             _lastTradeIdInTester = 0;
 
@@ -1570,6 +1571,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
         private void _connector_DialogClosed()
         {
+            if (_isDelete) return;
             if (DialogClosed != null)
             {
                 DialogClosed();
@@ -7941,6 +7943,7 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         private void _connector_PortfolioOnExchangeChangedEvent(Portfolio portfolio)
         {
+            if (_isDelete) return;
             if (PortfolioOnExchangeChangedEvent != null)
             {
                 PortfolioOnExchangeChangedEvent(portfolio);
@@ -8658,6 +8661,7 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         private void _connector_SecuritySubscribeEvent(Security security)
         {
+            if (_isDelete) return;
             if (SecuritySubscribeEvent != null)
             {
                 SecuritySubscribeEvent(security);
