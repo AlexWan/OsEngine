@@ -1573,10 +1573,13 @@ namespace OsEngine.Market.Connectors
                     }
                 }
 
-                // one-sided bid/ask is a partial observation (one-sided depth, auction): keep last complete best pair (bug-0023, T5b)
-                if (bestBid != 0 && bestAsk != 0)
+                // Each side keeps its last known value; zero means unknown and must not clear the other side.
+                if (bestBid != 0)
                 {
                     _bestBid = bestBid;
+                }
+                if (bestAsk != 0)
+                {
                     _bestAsk = bestAsk;
                 }
 
@@ -1586,7 +1589,7 @@ namespace OsEngine.Market.Connectors
                     {
                         if (_emulator != null)
                         {
-                            _emulator.ProcessBidAsk((decimal)_bestBid, (decimal)_bestAsk);
+                            _emulator.ProcessBidAsk((decimal)_bestAsk, (decimal)_bestBid);
                         }
                     }
                     if (BestBidAskChangeEvent != null
