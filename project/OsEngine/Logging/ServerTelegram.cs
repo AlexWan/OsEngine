@@ -88,6 +88,9 @@ namespace OsEngine.Logging
 
         private ServerTelegram()
         {
+            // Publish before the body so log-chain re-entry resolves to this singleton, not a second instance.
+            _server = this;
+
             Load();
 
             InitHttpClient();
