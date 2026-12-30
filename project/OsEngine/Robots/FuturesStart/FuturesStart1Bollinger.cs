@@ -405,109 +405,109 @@ namespace OsEngine.Robots.FuturesStart
 
         private void _futs1_CandleFinishedEvent(List<Candle> candles, BotTabSimple arg2)
         {
-            TryEntryLogic(_base1, _futs1);
+            TryEntryLogic(_base1, _futs1, arg2);
         }
 
         private void _base1_CandleFinishedEvent(List<Candle> candles)
         {
-            TryEntryLogic(_base1, _futs1);
+            TryEntryLogic(_base1, _futs1, _base1);
         }
 
         private void _futs2_CandleFinishedEvent(List<Candle> arg1, BotTabSimple arg2)
         {
-            TryEntryLogic(_base2, _futs2);
+            TryEntryLogic(_base2, _futs2, arg2);
         }
 
         private void _base2_CandleFinishedEvent(List<Candle> obj)
         {
-            TryEntryLogic(_base2, _futs2);
+            TryEntryLogic(_base2, _futs2, _base2);
         }
 
         private void _futs3_CandleFinishedEvent(List<Candle> arg1, BotTabSimple arg2)
         {
-            TryEntryLogic(_base3, _futs3);
+            TryEntryLogic(_base3, _futs3, arg2);
         }
 
         private void _base3_CandleFinishedEvent(List<Candle> obj)
         {
-            TryEntryLogic(_base3, _futs3);
+            TryEntryLogic(_base3, _futs3, _base3);
         }
 
         private void _futs4_CandleFinishedEvent(List<Candle> arg1, BotTabSimple arg2)
         {
-            TryEntryLogic(_base4, _futs4);
+            TryEntryLogic(_base4, _futs4, arg2);
         }
 
         private void _base4_CandleFinishedEvent(List<Candle> obj)
         {
-            TryEntryLogic(_base4, _futs4);
+            TryEntryLogic(_base4, _futs4, _base4);
         }
 
         private void _futs5_CandleFinishedEvent(List<Candle> arg1, BotTabSimple arg2)
         {
-            TryEntryLogic(_base5, _futs5);
+            TryEntryLogic(_base5, _futs5, arg2);
         }
 
         private void _base5_CandleFinishedEvent(List<Candle> obj)
         {
-            TryEntryLogic(_base5, _futs5);
+            TryEntryLogic(_base5, _futs5, _base5);
         }
 
         private void _futs6_CandleFinishedEvent(List<Candle> arg1, BotTabSimple arg2)
         {
-            TryEntryLogic(_base6, _futs6);
+            TryEntryLogic(_base6, _futs6, arg2);
         }
 
         private void _base6_CandleFinishedEvent(List<Candle> obj)
         {
-            TryEntryLogic(_base6, _futs6);
+            TryEntryLogic(_base6, _futs6, _base6);
         }
 
         private void _futs7_CandleFinishedEvent(List<Candle> arg1, BotTabSimple arg2)
         {
-            TryEntryLogic(_base7, _futs7);
+            TryEntryLogic(_base7, _futs7, arg2);
         }
 
         private void _base7_CandleFinishedEvent(List<Candle> obj)
         {
-            TryEntryLogic(_base7, _futs7);
+            TryEntryLogic(_base7, _futs7, _base7);
         }
 
         private void _futs8_CandleFinishedEvent(List<Candle> arg1, BotTabSimple arg2)
         {
-            TryEntryLogic(_base8, _futs8);
+            TryEntryLogic(_base8, _futs8, arg2);
         }
 
         private void _base8_CandleFinishedEvent(List<Candle> obj)
         {
-            TryEntryLogic(_base8, _futs8);
+            TryEntryLogic(_base8, _futs8, _base8);
         }
 
         private void _futs9_CandleFinishedEvent(List<Candle> arg1, BotTabSimple arg2)
         {
-            TryEntryLogic(_base9, _futs9);
+            TryEntryLogic(_base9, _futs9, arg2);
         }
 
         private void _base9_CandleFinishedEvent(List<Candle> obj)
         {
-            TryEntryLogic(_base9, _futs9);
+            TryEntryLogic(_base9, _futs9, _base9);
         }
 
         private void _futs10_CandleFinishedEvent(List<Candle> arg1, BotTabSimple arg2)
         {
-            TryEntryLogic(_base10, _futs10);
+            TryEntryLogic(_base10, _futs10, arg2);
         }
 
         private void _base10_CandleFinishedEvent(List<Candle> obj)
         {
-            TryEntryLogic(_base10, _futs10);
+            TryEntryLogic(_base10, _futs10, _base10);
         }
 
         #endregion
 
         #region Logic
 
-        private void TryEntryLogic(BotTabSimple baseSource, BotTabScreener futuresScreener)
+        private void TryEntryLogic(BotTabSimple baseSource, BotTabScreener futuresScreener, BotTabSimple eventSource)
         {
             if(_regime.ValueString == "Off")
             {
@@ -576,25 +576,40 @@ namespace OsEngine.Robots.FuturesStart
                 return;
             }
 
-            if(this.StartProgram == StartProgram.IsOsTrader)
+            // The screener event fires for candles of any tab in the pair group; only the pair's own tabs drive this pair.
+            if (eventSource != baseSource && eventSource != futuresSource)
             {
-                DateTime lastPairTradeTime = GetLastEntryLogicTime(baseSec.Name);
-
-                if(lastPairTradeTime.AddMinutes(1) > DateTime.Now)
-                { // если по этой паре в реале уже был вход в логику, за последнюю минуту
-                    return;
-                }
-                SetLastLogicEntryTime(baseSec.Name, DateTime.Now);
+                return;
             }
 
             List <Position> futuresPositions = futuresSource.PositionsOpenAll;
 
             if(futuresPositions.Count > 0)
             { // вход в логику закрытия позиции
+                if(this.StartProgram == StartProgram.IsOsTrader)
+                {
+                    if(GetLastCloseCandleTime(baseSec.Name) == baseCandles[^1].TimeStart)
+                    { // both tabs of the pair announce the same finished candle
+                        return;
+                    }
+                    SetLastCloseCandleTime(baseSec.Name, baseCandles[^1].TimeStart);
+                }
+
                 TryClosePositionLogic(baseSource, futuresSource, baseCandles, futuresCandles, futuresPositions[0]);
             }
             else
             { // вход в логику открытия позиций
+                if(this.StartProgram == StartProgram.IsOsTrader)
+                {
+                    DateTime lastPairTradeTime = GetLastEntryLogicTime(baseSec.Name);
+
+                    if(lastPairTradeTime.AddMinutes(1) > DateTime.Now)
+                    { // если по этой паре в реале уже был вход в логику, за последнюю минуту
+                        return;
+                    }
+                    SetLastLogicEntryTime(baseSec.Name, DateTime.Now);
+                }
+
                 TryOpenPositionLogic(baseSource, futuresSource, baseCandles, futuresCandles);
             }
         }
@@ -942,6 +957,38 @@ namespace OsEngine.Robots.FuturesStart
                 if (_entryLogicByBaseSecurityInReal[i].SecurityName == securityBase)
                 {
                     return _entryLogicByBaseSecurityInReal[i].Time;
+                }
+            }
+
+            return DateTime.MinValue;
+        }
+
+        private List<LastTradeTimeValue> _closeLogicByBaseSecurityInReal = new List<LastTradeTimeValue>();
+
+        private void SetLastCloseCandleTime(string securityBase, DateTime time)
+        {
+            for (int i = 0; i < _closeLogicByBaseSecurityInReal.Count; i++)
+            {
+                if (_closeLogicByBaseSecurityInReal[i].SecurityName == securityBase)
+                {
+                    _closeLogicByBaseSecurityInReal[i].Time = time;
+                    return;
+                }
+            }
+
+            LastTradeTimeValue newValue = new LastTradeTimeValue();
+            newValue.SecurityName = securityBase;
+            newValue.Time = time;
+            _closeLogicByBaseSecurityInReal.Add(newValue);
+        }
+
+        private DateTime GetLastCloseCandleTime(string securityBase)
+        {
+            for (int i = 0; i < _closeLogicByBaseSecurityInReal.Count; i++)
+            {
+                if (_closeLogicByBaseSecurityInReal[i].SecurityName == securityBase)
+                {
+                    return _closeLogicByBaseSecurityInReal[i].Time;
                 }
             }
 
