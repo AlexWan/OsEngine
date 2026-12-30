@@ -1,6 +1,7 @@
 ﻿using Newtonsoft.Json;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Net;
@@ -18,6 +19,13 @@ namespace OsEngine.Logging
         private HttpClient _httpClient;
 
         private readonly object _httpClientLocker = new object();
+
+        // Failed-proxy warnings fire once per distinct reason; the set is never cleared by design.
+        private readonly HashSet<string> _proxyWarnedReasons = new HashSet<string>();
+
+        // Subscribers run synchronously and can re-enter GetServer mid-ctor. Warn is bounded to one level.
+        [ThreadStatic]
+        private static bool _proxyWarnInProgress;
 
         /// <summary>
         /// Proxy type. None/Auto/Manual
@@ -80,6 +88,9 @@ namespace OsEngine.Logging
 
         private ServerTelegram()
         {
+            // Publish before the body so log-chain re-entry resolves to this singleton, not a second instance.
+            _server = this;
+
             Load();
 
             InitHttpClient();
@@ -170,6 +181,30 @@ namespace OsEngine.Logging
         /// </summary>
         private WebProxy GetProxy()
         {
+            void WarnNotResolved(string reason)
+            {
+                if (_proxyWarnInProgress)
+                {
+                    return;
+                }
+
+                string message = $"Telegram. Proxy requested (ProxyType={ProxyType}) but not resolved, working direct. Reason: {reason}";
+                if (!_proxyWarnedReasons.Add(message))
+                {
+                    return;
+                }
+
+                _proxyWarnInProgress = true;
+                try
+                {
+                    ServerMaster.SendNewLogMessage(message, LogMessageType.System);
+                }
+                finally
+                {
+                    _proxyWarnInProgress = false;
+                }
+            }
+
             try
             {
                 if (string.IsNullOrEmpty(ProxyType)
@@ -182,17 +217,29 @@ namespace OsEngine.Logging
                 {
                     if (string.IsNullOrEmpty(Proxy))
                     {
+                        WarnNotResolved("Manual proxy value is empty");
                         return null;
                     }
 
-                    return ServerMaster.GetProxyManualRegime(Proxy);
+                    WebProxy manualProxy = ServerMaster.GetProxyManualRegime(Proxy);
+                    if (manualProxy == null)
+                    {
+                        WarnNotResolved($"no proxy resolved for value {Proxy}");
+                    }
+                    return manualProxy;
                 }
 
                 if (ProxyType == "Auto")
                 {
-                    return ServerMaster.GetProxyAutoRegime(ServerType.TelegramNews, "ServerTelegram");
+                    WebProxy autoProxy = ServerMaster.GetProxyAutoRegime(ServerType.TelegramNews, "ServerTelegram");
+                    if (autoProxy == null)
+                    {
+                        WarnNotResolved("proxy hub returned no proxy");
+                    }
+                    return autoProxy;
                 }
 
+                WarnNotResolved($"unknown ProxyType={ProxyType}");
                 return null;
             }
             catch (Exception error)
