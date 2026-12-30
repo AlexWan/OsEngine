@@ -117,47 +117,65 @@ namespace OsEngine.Market.Proxy
         {
             try
             {
+                ProxyOsa[] snapshot;
                 lock (_getProxyLocker)
                 {
+                    // PingProxy blocks for seconds: the lock guards only the snapshot, never the ping.
                     if (Proxies == null
                                     || Proxies.Count == 0)
                     {
                         return null;
                     }
 
-                    List<ProxyOsa> connectedProxy = new List<ProxyOsa>();
+                    snapshot = Proxies.ToArray();
+                }
 
-                    for (int i = 0; i < Proxies.Count; i++)
+                List<ProxyOsa> connectedProxy = new List<ProxyOsa>();
+
+                for (int i = 0; i < snapshot.Length; i++)
+                {
+                    if (snapshot[i].AutoPingLastStatus != "Connect")
                     {
-                        if (Proxies[i].AutoPingLastStatus != "Connect")
-                        {
-                            PingProxy(Proxies[i]);
+                        PingProxy(snapshot[i]);
 
-                            if (Proxies[i].AutoPingLastStatus != "Connect")
-                            {
-                                continue;
-                            }
-                        }
-
-                        if (Proxies[i].IsOn == false)
+                        if (snapshot[i].AutoPingLastStatus != "Connect")
                         {
                             continue;
                         }
-
-                        connectedProxy.Add(Proxies[i]);
                     }
 
-                    if (connectedProxy.Count == 0)
+                    if (snapshot[i].IsOn == false)
                     {
-                        return null;
+                        continue;
                     }
 
-                    if (connectedProxy.Count > 1)
+                    connectedProxy.Add(snapshot[i]);
+                }
+
+                if (connectedProxy.Count == 0)
+                {
+                    return null;
+                }
+
+                if (connectedProxy.Count > 1)
+                {
+                    connectedProxy = connectedProxy.OrderBy(x => x.UseConnectionCount).ToList();
+                }
+
+                ProxyOsa winner = connectedProxy[0];
+
+                lock (_getProxyLocker)
+                {
+                    // A removed winner must resolve null: re-read by reference, not by Number.
+                    for (int i = 0; i < Proxies.Count; i++)
                     {
-                        connectedProxy = connectedProxy.OrderBy(x => x.UseConnectionCount).ToList();
+                        if (ReferenceEquals(Proxies[i], winner))
+                        {
+                            winner.UseConnectionCount++;
+                            return winner.GetWebProxy();
+                        }
                     }
-                    connectedProxy[0].UseConnectionCount++;
-                    return connectedProxy[0].GetWebProxy();
+                    return null;
                 }
             }
             catch
@@ -170,6 +188,7 @@ namespace OsEngine.Market.Proxy
         {
             try
             {
+                ProxyOsa[] snapshot;
                 lock (_getProxyLocker)
                 {
                     if (Proxies == null
@@ -178,39 +197,60 @@ namespace OsEngine.Market.Proxy
                         return null;
                     }
 
-                    for (int i = 0; i < Proxies.Count; i++)
+                    snapshot = Proxies.ToArray();
+                }
+
+                ProxyOsa winner = null;
+
+                for (int i = 0; i < snapshot.Length; i++)
+                {
+                    if (snapshot[i].AutoPingLastStatus != "Connect")
                     {
-                        if (Proxies[i].AutoPingLastStatus != "Connect")
-                        {
-                            PingProxy(Proxies[i]);
+                        PingProxy(snapshot[i]);
 
-                            if (Proxies[i].AutoPingLastStatus != "Connect")
-                            {
-                                continue;
-                            }
-                        }
-
-                        if (Proxies[i].IsOn == false)
+                        if (snapshot[i].AutoPingLastStatus != "Connect")
                         {
                             continue;
                         }
+                    }
 
-                        if (Proxies[i].Number.ToString() == userValue)
-                        {
-                            Proxies[i].UseConnectionCount++;
-                            return Proxies[i].GetWebProxy();
-                        }
+                    if (snapshot[i].IsOn == false)
+                    {
+                        continue;
+                    }
 
-                        if (Proxies[i].Ip == userValue)
-                        {
-                            Proxies[i].UseConnectionCount++;
-                            return Proxies[i].GetWebProxy();
-                        }
+                    if (snapshot[i].Number.ToString() == userValue)
+                    {
+                        winner = snapshot[i];
+                        break;
+                    }
 
-                        if (Proxies[i].Ip + ":" + Proxies[i].Port == userValue)
+                    if (snapshot[i].Ip == userValue)
+                    {
+                        winner = snapshot[i];
+                        break;
+                    }
+
+                    if (snapshot[i].Ip + ":" + snapshot[i].Port == userValue)
+                    {
+                        winner = snapshot[i];
+                        break;
+                    }
+                }
+
+                if (winner == null)
+                {
+                    return null;
+                }
+
+                lock (_getProxyLocker)
+                {
+                    for (int i = 0; i < Proxies.Count; i++)
+                    {
+                        if (ReferenceEquals(Proxies[i], winner))
                         {
-                            Proxies[i].UseConnectionCount++;
-                            return Proxies[i].GetWebProxy();
+                            winner.UseConnectionCount++;
+                            return winner.GetWebProxy();
                         }
                     }
                     return null;
