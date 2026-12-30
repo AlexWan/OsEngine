@@ -198,5 +198,13 @@ namespace OsEngine.Language
         public string Label35 => OsLocalization.ConvertToLocString(
            "Eng:Check User IDs. Only numbers separated by comma, semicolon or space are acceptable_" +
            "Ru:Проверьте ID пользователя. Допускаются только цифры, разделённые запятой_");
+
+        public string Label36 => OsLocalization.ConvertToLocString(
+            "Eng:Filter_" +
+            "Ru:Фильтр_");
+
+        public string Label37 => OsLocalization.ConvertToLocString(
+            "Eng:Type Trade also covers engine notices about failed position opening and closing_" +
+            "Ru:Тип Trade включает и служебные уведомления движка о неуспешных открытии и закрытии позиций_");
     }
 }
