@@ -23,6 +23,10 @@ namespace OsEngine.Logging
         // Failed-proxy warnings fire once per distinct reason; the set is never cleared by design.
         private readonly HashSet<string> _proxyWarnedReasons = new HashSet<string>();
 
+        // Subscribers run synchronously and can re-enter GetServer mid-ctor. Warn is bounded to one level.
+        [ThreadStatic]
+        private static bool _proxyWarnInProgress;
+
         /// <summary>
         /// Proxy type. None/Auto/Manual
         /// - Тип прокси
@@ -176,10 +180,25 @@ namespace OsEngine.Logging
         {
             void WarnNotResolved(string reason)
             {
+                if (_proxyWarnInProgress)
+                {
+                    return;
+                }
+
                 string message = $"Telegram. Proxy requested (ProxyType={ProxyType}) but not resolved, working direct. Reason: {reason}";
-                if (_proxyWarnedReasons.Add(message))
+                if (!_proxyWarnedReasons.Add(message))
+                {
+                    return;
+                }
+
+                _proxyWarnInProgress = true;
+                try
                 {
                     ServerMaster.SendNewLogMessage(message, LogMessageType.System);
+                }
+                finally
+                {
+                    _proxyWarnInProgress = false;
                 }
             }
 
