@@ -111,6 +111,7 @@ namespace OsEngine.Market.Proxy
 
         public List<ProxyOsa> Proxies = new List<ProxyOsa>();
 
+        // All structural access to Proxies takes this lock. Pings, file I/O and logging stay outside it.
         private readonly object _getProxyLocker = new object();
 
         public WebProxy GetProxyAutoRegime(ServerType serverType, string serverName)
@@ -268,6 +269,19 @@ namespace OsEngine.Market.Proxy
             {
                 return;
             }
+
+            List<ProxyOsa> loaded = ReadProxiesFromFile();
+
+            lock (_getProxyLocker)
+            {
+                Proxies.AddRange(loaded);
+            }
+        }
+
+        private static List<ProxyOsa> ReadProxiesFromFile()
+        {
+            List<ProxyOsa> loaded = new List<ProxyOsa>();
+
             try
             {
                 using (StreamReader reader = new StreamReader(@"Engine\" + @"ProxyHub.txt"))
@@ -283,7 +297,7 @@ namespace OsEngine.Market.Proxy
 
                         ProxyOsa newProxy = new ProxyOsa();
                         newProxy.LoadFromString(line);
-                        Proxies.Add(newProxy);
+                        loaded.Add(newProxy);
                     }
 
                     reader.Close();
@@ -293,17 +307,31 @@ namespace OsEngine.Market.Proxy
             {
                 // игнор
             }
+
+            return loaded;
         }
 
         public void SaveProxy()
         {
             try
             {
+                ProxyOsa[] snapshot;
+
+                lock (_getProxyLocker)
+                {
+                    if (Proxies == null)
+                    {
+                        return;
+                    }
+
+                    snapshot = Proxies.ToArray();
+                }
+
                 using (StreamWriter writer = new StreamWriter(@"Engine\" + @"ProxyHub.txt", false))
                 {
-                    for (int i = 0; i < Proxies.Count; i++)
+                    for (int i = 0; i < snapshot.Length; i++)
                     {
-                        writer.WriteLine(Proxies[i].GetStringToSave());
+                        writer.WriteLine(snapshot[i].GetStringToSave());
                     }
 
                     writer.Close();
@@ -319,19 +347,23 @@ namespace OsEngine.Market.Proxy
         {
             ProxyOsa newProxy = new ProxyOsa();
 
-            int actualNumber = 0;
-
-            for(int i = 0;i < Proxies.Count;i++)
+            lock (_getProxyLocker)
             {
-                if (Proxies[i].Number >= actualNumber)
+                int actualNumber = 0;
+
+                for(int i = 0;i < Proxies.Count;i++)
                 {
-                    actualNumber = Proxies[i].Number + 1;
+                    if (Proxies[i].Number >= actualNumber)
+                    {
+                        actualNumber = Proxies[i].Number + 1;
+                    }
                 }
+
+                newProxy.Number = actualNumber;
+
+                Proxies.Add(newProxy);
             }
 
-            newProxy.Number = actualNumber;
-
-            Proxies.Add(newProxy);
             SaveProxy();
 
             return newProxy;
@@ -339,16 +371,46 @@ namespace OsEngine.Market.Proxy
 
         public void RemoveProxy(int number)
         {
-            for(int i = 0;i < Proxies.Count;i++)
+            bool removed = false;
+
+            lock (_getProxyLocker)
             {
-                if (Proxies[i].Number == number)
+                for(int i = 0;i < Proxies.Count;i++)
                 {
-                    Proxies.RemoveAt(i);
-                    SaveProxy();
-                    return;
+                    if (Proxies[i].Number == number)
+                    {
+                        Proxies.RemoveAt(i);
+                        removed = true;
+                        break;
+                    }
                 }
             }
 
+            if (removed)
+            {
+                SaveProxy();
+            }
+        }
+
+        public void AddProxy(ProxyOsa proxy)
+        {
+            lock (_getProxyLocker)
+            {
+                Proxies.Add(proxy);
+            }
+        }
+
+        public ProxyOsa[] GetProxiesSnapshot()
+        {
+            lock (_getProxyLocker)
+            {
+                if (Proxies == null)
+                {
+                    return new ProxyOsa[0];
+                }
+
+                return Proxies.ToArray();
+            }
         }
 
         #endregion
@@ -373,8 +435,14 @@ namespace OsEngine.Market.Proxy
                         continue;
                     }
 
-                    if (Proxies == null
-                        || Proxies.Count == 0)
+                    int proxyCount;
+
+                    lock (_getProxyLocker)
+                    {
+                        proxyCount = Proxies == null ? 0 : Proxies.Count;
+                    }
+
+                    if (proxyCount == 0)
                     {
                         continue;
                     }
@@ -422,7 +490,12 @@ namespace OsEngine.Market.Proxy
         {
             try
             {
-                ProxyOsa[] proxies = Proxies.ToArray();
+                ProxyOsa[] proxies;
+
+                lock (_getProxyLocker)
+                {
+                    proxies = Proxies.ToArray();
+                }
 
                 for (int i = 0; i < proxies.Length; i++)
                 {
@@ -563,7 +636,12 @@ namespace OsEngine.Market.Proxy
         {
             try
             {
-                ProxyOsa[] proxies = Proxies.ToArray();
+                ProxyOsa[] proxies;
+
+                lock (_getProxyLocker)
+                {
+                    proxies = Proxies.ToArray();
+                }
 
                 for (int i = 0; i < proxies.Length; i++)
                 {

@@ -1831,7 +1831,7 @@ namespace OsEngine.Market
         {
             try
             {
-                return _proxyMaster.Proxies;
+                return new List<ProxyOsa>(_proxyMaster.GetProxiesSnapshot());
             }
             catch (Exception ex)
             {
@@ -1847,9 +1847,11 @@ namespace OsEngine.Market
         {
             try
             {
-                for (int i = 0; i < _proxyMaster.Proxies.Count; i++)
+                ProxyOsa[] proxies = _proxyMaster.GetProxiesSnapshot();
+
+                for (int i = 0; i < proxies.Length; i++)
                 {
-                    ProxyOsa proxyCurrent = _proxyMaster.Proxies[i];
+                    ProxyOsa proxyCurrent = proxies[i];
 
                     if (proxyCurrent.Ip == ip
                         && proxyCurrent.Port == port
@@ -1904,9 +1906,9 @@ namespace OsEngine.Market
         {
             try
             {
-                List<ProxyOsa> proxies = _proxyMaster.Proxies;
+                ProxyOsa[] proxies = _proxyMaster.GetProxiesSnapshot();
 
-                for (int i = 0; i < proxies.Count; i++)
+                for (int i = 0; i < proxies.Length; i++)
                 {
                     if (proxies[i].Number == number)
                     {
@@ -1927,11 +1929,11 @@ namespace OsEngine.Market
         {
             try
             {
-                List<ProxyOsa> proxies = _proxyMaster.Proxies;
+                ProxyOsa[] proxies = _proxyMaster.GetProxiesSnapshot();
 
                 ProxyOsa proxy = null;
 
-                for (int i = 0; i < proxies.Count; i++)
+                for (int i = 0; i < proxies.Length; i++)
                 {
                     if (proxies[i].Number == number)
                     {
