@@ -207,6 +207,10 @@ namespace OsEngine.Language
             "Eng:Test failed. The robot in the optimizer differs from the report robot._" +
             "Ru:Тест не выполнен. Робот в оптимизаторе отличается от робота отчёта._");
 
+        public string Message50 => OsLocalization.ConvertToLocString(
+            "Eng:Test failed. The robot was not created._" +
+            "Ru:Тест не выполнен. Робот не создан._");
+
         public string Label1 => OsLocalization.ConvertToLocString(
             "Eng:Index securities_" +
             "Ru:Бумаги для индекса_");

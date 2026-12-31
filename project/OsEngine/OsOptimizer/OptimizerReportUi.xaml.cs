@@ -249,6 +249,7 @@ namespace OsEngine.OsOptimizer
                     OptimizerExecutor.TestBotNullReason.NoDataSources => OsLocalization.Optimizer.Message48,
                     OptimizerExecutor.TestBotNullReason.RobotMismatch => OsLocalization.Optimizer.Message49,
                     OptimizerExecutor.TestBotNullReason.ConnectTimeout => OsLocalization.Optimizer.Message10,
+                    OptimizerExecutor.TestBotNullReason.BotCreateTimeout => OsLocalization.Optimizer.Message50,
                     _ => ""
                 };
 

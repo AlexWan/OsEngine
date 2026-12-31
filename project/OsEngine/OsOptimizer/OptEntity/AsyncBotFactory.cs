@@ -28,31 +28,89 @@ namespace OsEngine.OsOptimizer.OptimizerEntity
 
         private readonly object _botLocker = new object();
 
+        public enum BotCreateFailure
+        {
+            None,
+            Timeout,
+            Aborted,
+            RegistrationFailed
+        }
+
+        /// Why the last GetBot refusal happened. Consumer thread writes and reads it around one GetBot call.
+        public BotCreateFailure LastCreateFailure { get; private set; }
+
+        // Cap mirrors the robot connect wait in OptimizerExecutor; a test lowers it to keep the wait short.
+        public int BotCreateTimeoutSeconds { get; set; } = 2000;
+
+        public volatile bool NeedToStop;
+
+        // Names whose registration failed; under _botLocker, cleared per CreateNewBots batch.
+        private readonly Dictionary<string, string> _failedBotNames = new Dictionary<string, string>();
+
         public BotPanel GetBot(string botType, string botName)
         {
-            BotPanel bot = null;
+            LastCreateFailure = BotCreateFailure.None;
+            DateTime deadline = DateTime.Now.AddSeconds(BotCreateTimeoutSeconds);
 
             while (true)
             {
-                for (int i = 0; i < _bots.Count; i++)
+                if (MainWindow.ProccesIsWorked == false || NeedToStop == true)
                 {
-                    if (_bots[i] == null)
+                    LastCreateFailure = BotCreateFailure.Aborted;
+                    SendLogMessage("AsyncBotFactory. Bot " + botName + " of type " + botType +
+                        " was not created. Reason: aborted", LogMessageType.Error);
+                    return null;
+                }
+
+                BotPanel bot = null;
+                bool registrationFailed = false;
+
+                lock (_botLocker)
+                {
+                    if (_failedBotNames.ContainsKey(botName))
                     {
-                        continue;
+                        registrationFailed = true;
                     }
-
-                    if (_bots[i].NameStrategyUniq == botName &&
-                        (botType == _bots[i].GetNameStrategyType() || botType == _bots[i].FileName))
+                    else
                     {
-                        lock (_botLocker)
+                        for (int i = 0; i < _bots.Count; i++)
                         {
-                            bot = _bots[i];
-                            _bots.RemoveAt(i);
-                        }
+                            if (_bots[i] == null)
+                            {
+                                continue;
+                            }
 
-                        return bot;
+                            if (_bots[i].NameStrategyUniq == botName &&
+                                (botType == _bots[i].GetNameStrategyType() || botType == _bots[i].FileName))
+                            {
+                                bot = _bots[i];
+                                _bots.RemoveAt(i);
+                                break;
+                            }
+                        }
                     }
                 }
+
+                if (bot != null)
+                {
+                    return bot;
+                }
+
+                // Load logged the refusal cause once already; repeating it here would duplicate the line.
+                if (registrationFailed)
+                {
+                    LastCreateFailure = BotCreateFailure.RegistrationFailed;
+                    return null;
+                }
+
+                if (DateTime.Now > deadline)
+                {
+                    LastCreateFailure = BotCreateFailure.Timeout;
+                    SendLogMessage("AsyncBotFactory. Bot " + botName + " of type " + botType +
+                        " was not created. Reason: timed out after " + BotCreateTimeoutSeconds + " s", LogMessageType.Error);
+                    return null;
+                }
+
                 Thread.Sleep(1);
             }
         }
@@ -61,6 +119,14 @@ namespace OsEngine.OsOptimizer.OptimizerEntity
         {
             _botType = botType;
             _isActivate = false;
+
+            // Phase names repeat ("N OpT InSample"); a mark from the previous batch must not refuse the new one
+            lock (_botLocker)
+            {
+                _failedBotNames.Clear();
+                NeedToStop = false;
+            }
+
             for (int i = 0; i < _botsToStart.Count; i++)
             {
                 List<string> names = _botsToStart[i];
@@ -124,21 +190,39 @@ namespace OsEngine.OsOptimizer.OptimizerEntity
         {
             while (names.Count != 0)
             {
+                string botName = names[0];
 
-                BotPanel bot = BotFactory.GetStrategyForName(_botType, names[0], _startProgram, _isScript);
+                BotPanel bot = null;
+                string failureReason = "registration failed";
 
                 try
                 {
-                    names.RemoveAt(0);
+                    bot = BotFactory.GetStrategyForName(_botType, botName, _startProgram, _isScript);
                 }
-                catch
+                catch (Exception error)
                 {
-                    // ignore
+                    bot = null;
+                    failureReason = "registration error: " + error.Message;
                 }
 
+                // The name leaves the queue on both arms: a throw must not strand it for a retry loop
                 lock (_botLocker)
                 {
-                    _bots.Add(bot);
+                    names.RemoveAt(0);
+
+                    if (bot == null)
+                    {
+                        if (_failedBotNames.ContainsKey(botName) == false)
+                        {
+                            _failedBotNames[botName] = failureReason;
+                            SendLogMessage("AsyncBotFactory. Bot " + botName + " of type " + _botType +
+                                " was not created. Reason: " + failureReason, LogMessageType.Error);
+                        }
+                    }
+                    else
+                    {
+                        _bots.Add(bot);
+                    }
                 }
             }
         }

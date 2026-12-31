@@ -133,6 +133,7 @@ namespace OsEngine.OsOptimizer
         public void Stop()
         {
             _needToStop = true;
+            _asyncBotFactory.NeedToStop = true;
             SendLogMessage(OsLocalization.Optimizer.Message3, LogMessageType.System);
         }
 
@@ -1406,6 +1407,11 @@ namespace OsEngine.OsOptimizer
             {
                 bot = _asyncBotFactory.GetBot(_master.StrategyName, botName);
 
+                if (bot == null)
+                {
+                    return null;
+                }
+
                 if (bot.Parameters.Count != parameters.Count)
                 {
                     return null;
@@ -1696,7 +1702,8 @@ namespace OsEngine.OsOptimizer
             SingleTestRunning,
             NoDataSources,
             RobotMismatch,
-            ConnectTimeout
+            ConnectTimeout,
+            BotCreateTimeout
         }
 
         // Set by the component reporting the failure. TestBot resets it on entry, so the UI never reads a stale cause
@@ -1740,8 +1747,11 @@ namespace OsEngine.OsOptimizer
 
             if (bot == null)
             {
-                LastTestBotNullReason = TestBotNullReason.RobotMismatch;
-                SendLogMessage("Test over with error. A different robot is selected in the optimizer", LogMessageType.Error);
+                bool notCreated = _asyncBotFactory.LastCreateFailure != AsyncBotFactory.BotCreateFailure.None;
+                LastTestBotNullReason = notCreated ? TestBotNullReason.BotCreateTimeout : TestBotNullReason.RobotMismatch;
+                SendLogMessage(notCreated
+                    ? "Test over with error. Robot was not created"
+                    : "Test over with error. A different robot is selected in the optimizer", LogMessageType.Error);
                 awaitObj.Dispose();
                 return null;
             }
