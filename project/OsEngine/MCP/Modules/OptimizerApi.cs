@@ -2622,6 +2622,7 @@ namespace OsEngine.MCP.Modules
                 _master._optimizerExecutor.TestingProgressChangeEvent += Executor_TestingProgressChangeEvent;
                 _master._optimizerExecutor.TestReadyEvent += Executor_TestReadyEvent;
                 _master.TimeToEndChangeEvent += Master_TimeToEndChangeEvent;
+                _master._optimizerExecutor.ServerLogMessageEvent += Executor_ServerLogMessageEvent;
             }
         }
 
@@ -2632,6 +2633,7 @@ namespace OsEngine.MCP.Modules
                 _master._optimizerExecutor.TestingProgressChangeEvent -= Executor_TestingProgressChangeEvent;
                 _master._optimizerExecutor.TestReadyEvent -= Executor_TestReadyEvent;
                 _master.TimeToEndChangeEvent -= Master_TimeToEndChangeEvent;
+                _master._optimizerExecutor.ServerLogMessageEvent -= Executor_ServerLogMessageEvent;
                 _master = null;
             }
 
@@ -2784,6 +2786,19 @@ namespace OsEngine.MCP.Modules
             catch (Exception error)
             {
                 SendLog(error.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void Executor_ServerLogMessageEvent(string message, LogMessageType type, int serverNumber)
+        {
+            try
+            {
+                SendLog("[OptimizerServer #" + serverNumber.ToString(CultureInfo.InvariantCulture) + "] " + message, type);
+            }
+            catch (Exception error)
+            {
+                // No SendLog in this catch. A throwing sink would escape into the server publisher thread
+                System.Diagnostics.Debug.WriteLine("OptimizerApi server log relay failed: " + error.ToString());
             }
         }
 

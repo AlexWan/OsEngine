@@ -238,6 +238,8 @@
 
 **Важно про отзыв ордеров и неторговые периоды в оптимизаторе.** Поля `clearing` и `non_trade_periods` в `optimizer_trade_settings_set` **заменяют список целиком** (не merge) — как `non_trade_periods` в `tester_execution_set_config`. Чтобы изменить один элемент, нужно прочитать весь список (`optimizer_trade_settings_get`), изменить массив и отправить его целиком. `clearing` — массив `{ time: "HH:mm", is_on }`; `non_trade_periods` — массив `{ date_start, date_end, is_on }` (ISO). `is_on` опционален, по умолчанию `false` (выключено).
 
+**Важно про серверные логи оптимизатора в MCP.** При управлении оптимизатором через MCP (`OptimizerApi.AttachToMaster`) сообщения всех `OptimizerServer` (`OptimizerExecutor.ServerLogMessageEvent`) ретранслируются в лог-файл `Engine\Log\MCPLog_<год>_<месяц>_<день>.txt` с префиксом `[OptimizerServer #<номер сервера>]`. Так видны маркеры окончания прогонов и ошибки фаз, у GUI-оптимизатора для этих сообщений приёмника нет. Ретрансляция подписана только в MCP-контуре. Обратная совместимость: изменение только additive, поведение GUI-оптимизатора (OsOptimizer.exe) и контракты методов не изменены.
+
 **Важно про историю стакана (`MarketDepthHistory`).** В движке «история стакана» — это не отдельный timeframe, а режим `MarketDepth`. Через MCP он задаётся значением `"MarketDepthHistory"` в списке `timeframes` (в `data_create_set` / `data_set_settings_set`, и принимается в `data_get_security_status`). Поддерживает только коннектор `QscalpMarketDepth` (у него `DataFeedTfMarketDepthHistoryCanLoad = true`, а живой `MarketDepth` — `false`). Значения `"MarketDepth"` (живой) и `"MarketDepthHistory"` взаимоисключающие: на сервере без поддержки нужного режима MCP вернёт ошибку.
 
 ---
