@@ -1753,6 +1753,7 @@ namespace OsEngine.OsOptimizer
                     ? "Test over with error. Robot was not created"
                     : "Test over with error. A different robot is selected in the optimizer", LogMessageType.Error);
                 awaitObj.Dispose();
+                RemoveFailedServer(server);
                 return null;
             }
 
