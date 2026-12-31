@@ -2798,7 +2798,8 @@ namespace OsEngine.MCP.Modules
             catch (Exception error)
             {
                 // No SendLog in this catch. A throwing sink would escape into the server publisher thread
-                System.Diagnostics.Debug.WriteLine("OptimizerApi server log relay failed: " + error.ToString());
+                // Trace not Debug: Debug.WriteLine is compiled out in Release and would leave the catch empty
+                System.Diagnostics.Trace.WriteLine("OptimizerApi server log relay failed: " + error.ToString());
             }
         }
 

@@ -67,6 +67,8 @@ namespace OsEngine.OsOptimizer
 
             _needToStop = false;
             _servers = new List<OptimizerServer>();
+            // Start recreates _servers. Servers that never reach a removal point (successful TestBot) must not survive here
+            _serverLogHandlers.Clear();
             _countAllServersMax = 0;
             _countAllServersEndTest = 0;
             _serverNum = 1;
@@ -1254,10 +1256,19 @@ namespace OsEngine.OsOptimizer
             // а не в конструкторе сервера (его создаёт ServerMaster без знания о мастере)
             server.WatchdogTimeoutSeconds = _master.HangingTestTimeoutSeconds;
 
+            int serverNumber = server.NumberServer;
+            Action<string, LogMessageType> serverLogHandler = (message, type) =>
+            {
+                ServerLogMessageEvent?.Invoke(message, type, serverNumber);
+            };
+
+            // Same lock as _servers: removal paths hold it and must see the bridge paired with the server
             lock (_serverRemoveLocker)
             {
                 _serverNum++;
                 _servers.Add(server);
+                _serverLogHandlers[server] = serverLogHandler;
+                server.LogMessageEvent += serverLogHandler;
             }
 
             if (needToDelete)
@@ -1267,18 +1278,6 @@ namespace OsEngine.OsOptimizer
 
             server.TypeTesterData = _master.Storage.TypeTesterData;
             server.TestingProgressChangeEvent += server_TestingProgressChangeEvent;
-
-            // Keep the delegate so server removal can unsubscribe the bridge
-            int serverNumber = server.NumberServer;
-            Action<string, LogMessageType> serverLogHandler = (message, type) =>
-            {
-                ServerLogMessageEvent?.Invoke(message, type, serverNumber);
-            };
-            lock (_serverRemoveLocker)
-            {
-                _serverLogHandlers[server] = serverLogHandler;
-            }
-            server.LogMessageEvent += serverLogHandler;
 
             if (_master.BotToTest == null)
             {
