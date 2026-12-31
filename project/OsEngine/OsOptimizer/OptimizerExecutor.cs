@@ -1299,6 +1299,11 @@ namespace OsEngine.OsOptimizer
 
                         if (secToStart == null)
                         {
+                            secToStart = _master.Storage.Securities.Find(s => TesterServer.SecurityNamesMatch(simple.Connector.SecurityName, s.Name));
+                        }
+
+                        if (secToStart == null)
+                        {
                             server.RegisterNoDataSecurity(simple.Connector.SecurityName, simple.Connector.TimeFrame);
                             SendSkippedSourceOnce("Optimizer. Security not found in storage. Source skipped",
                                 string.IsNullOrEmpty(simple.Connector.SecurityName) ? simple.TabName : simple.Connector.SecurityName);
@@ -1322,6 +1327,11 @@ namespace OsEngine.OsOptimizer
 
                             Security secToStart =
                               _master.Storage.Securities.Find(s => s.Name == index.Tabs[i2].SecurityName);
+
+                            if (secToStart == null)
+                            {
+                                secToStart = _master.Storage.Securities.Find(s => TesterServer.SecurityNamesMatch(index.Tabs[i2].SecurityName, s.Name));
+                            }
 
                             if (secToStart == null)
                             {
@@ -1355,6 +1365,11 @@ namespace OsEngine.OsOptimizer
 
                             Security secToStart =
                               _master.Storage.Securities.Find(s => s.Name == screener.Tabs[i2].Connector.SecurityName);
+
+                            if (secToStart == null)
+                            {
+                                secToStart = _master.Storage.Securities.Find(s => TesterServer.SecurityNamesMatch(screener.Tabs[i2].Connector.SecurityName, s.Name));
+                            }
 
                             if (secToStart == null)
                             {

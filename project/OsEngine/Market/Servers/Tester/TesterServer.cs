@@ -7251,7 +7251,7 @@ namespace OsEngine.Market.Servers.Tester
         public List<SecurityTester> SecuritiesTester;
 
         // Registrations carry the OsData file extension while configs may omit it; the gate must match both forms.
-        private static bool SecurityNamesMatch(string configName, string registeredName)
+        public static bool SecurityNamesMatch(string configName, string registeredName)
         {
             if (configName == registeredName)
             {
@@ -7261,7 +7261,7 @@ namespace OsEngine.Market.Servers.Tester
             return TrimTxtSuffix(configName) == TrimTxtSuffix(registeredName);
         }
 
-        private static string TrimTxtSuffix(string name)
+        public static string TrimTxtSuffix(string name)
         {
             if (name != null && name.Length > 4 && name.EndsWith(".txt", StringComparison.Ordinal))
             {

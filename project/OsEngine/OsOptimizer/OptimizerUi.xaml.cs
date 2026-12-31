@@ -1647,6 +1647,9 @@ namespace OsEngine.OsOptimizer
 
         private DataGridView _gridSources;
 
+        // Programmatic source binding rewrites combo values; writing them back would normalize the connector config.
+        private bool _suppressSourceGridWrite;
+
         private void _master_NewSecurityEvent(List<Security> securities)
         {
             if (_isClosed)
@@ -1763,44 +1766,53 @@ namespace OsEngine.OsOptimizer
                 return;
             }
 
-            int selectedRow = _gridSources.FirstDisplayedScrollingRowIndex;
+            _suppressSourceGridWrite = true;
 
-            _gridSources.Rows.Clear();
-
-            if (sources == null)
+            try
             {
-                return;
-            }
+                int selectedRow = _gridSources.FirstDisplayedScrollingRowIndex;
 
-            for (int i = 0; i < sources.Count; i++)
-            {
-                DataGridViewRow row = null;
+                _gridSources.Rows.Clear();
 
-                if (sources[i].TabType == BotTabType.Simple)
-                {
-                    row = GetBotTabSimpleRow((BotTabSimple)sources[i], i + 1);
-                }
-                else if (sources[i].TabType == BotTabType.Index)
-                {
-                    row = GetBotTabIndexRow((BotTabIndex)sources[i], i + 1);
-                }
-                else if (sources[i].TabType == BotTabType.Screener)
-                {
-                    row = GetBotTabScreenerRow((BotTabScreener)sources[i], i + 1);
-                }
-
-                if (row == null)
+                if (sources == null)
                 {
                     return;
                 }
 
-                _gridSources.Rows.Add(row);
-            }
+                for (int i = 0; i < sources.Count; i++)
+                {
+                    DataGridViewRow row = null;
 
-            if (selectedRow != -1
-                && selectedRow > _gridSources.Rows.Count)
+                    if (sources[i].TabType == BotTabType.Simple)
+                    {
+                        row = GetBotTabSimpleRow((BotTabSimple)sources[i], i + 1);
+                    }
+                    else if (sources[i].TabType == BotTabType.Index)
+                    {
+                        row = GetBotTabIndexRow((BotTabIndex)sources[i], i + 1);
+                    }
+                    else if (sources[i].TabType == BotTabType.Screener)
+                    {
+                        row = GetBotTabScreenerRow((BotTabScreener)sources[i], i + 1);
+                    }
+
+                    if (row == null)
+                    {
+                        return;
+                    }
+
+                    _gridSources.Rows.Add(row);
+                }
+
+                if (selectedRow != -1
+                    && selectedRow > _gridSources.Rows.Count)
+                {
+                    _gridSources.FirstDisplayedScrollingRowIndex = selectedRow;
+                }
+            }
+            finally
             {
-                _gridSources.FirstDisplayedScrollingRowIndex = selectedRow;
+                _suppressSourceGridWrite = false;
             }
         }
 
@@ -1890,21 +1902,24 @@ namespace OsEngine.OsOptimizer
 
             bool isInArray = false;
 
+            string matchedName = null;
+
             DataGridViewComboBoxCell cell = new DataGridViewComboBoxCell();
             for (int i2 = 0; i2 < names.Count; i2++)
             {
                 cell.Items.Add(names[i2]);
 
                 if (string.IsNullOrEmpty(securityInSource) == false
-                     && securityInSource == names[i2])
+                     && TesterServer.SecurityNamesMatch(securityInSource, names[i2]))
                 {
                     isInArray = true;
+                    matchedName = names[i2];
                 }
             }
 
             if (isInArray)
             {
-                cell.Value = securityInSource;
+                cell.Value = matchedName;
             }
 
             // если бумаги нет в списке (сет ещё грузится или её нет в сете) — коннектор не трогаем,
@@ -2038,6 +2053,11 @@ namespace OsEngine.OsOptimizer
 
         private void _grid_CellValueChanged(object sender, DataGridViewCellEventArgs e)
         {
+            if (_suppressSourceGridWrite)
+            {
+                return;
+            }
+
             try
             {
                 // здесь только работа с BotTabIndex!!! Имя + Таймфрейм

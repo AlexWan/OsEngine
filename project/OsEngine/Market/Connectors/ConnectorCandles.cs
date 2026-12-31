@@ -1517,27 +1517,6 @@ namespace OsEngine.Market.Connectors
             }
         }
 
-        // Registrations may carry the OsData .txt tail while configs omit it; match exact first, then cut one literal tail on both sides.
-        private static bool SecurityNamesMatch(string configName, string registeredName)
-        {
-            if (configName == registeredName)
-            {
-                return true;
-            }
-
-            return TrimTxtSuffix(configName) == TrimTxtSuffix(registeredName);
-        }
-
-        private static string TrimTxtSuffix(string name)
-        {
-            if (name != null && name.Length > 4 && name.EndsWith(".txt", StringComparison.Ordinal))
-            {
-                return name.Substring(0, name.Length - 4);
-            }
-
-            return name;
-        }
-
         /// <summary>
         /// incoming best bid with ask
         /// </summary>
@@ -1558,7 +1537,7 @@ namespace OsEngine.Market.Connectors
                 {// Tester or Optimizer
                     Security eventSecurity = security;
 
-                    if (eventSecurity == null || !SecurityNamesMatch(configName, eventSecurity.Name))
+                    if (eventSecurity == null || !TesterServer.SecurityNamesMatch(configName, eventSecurity.Name))
                     {
                         if (!_bidAskFormsMismatchLogged)
                         {

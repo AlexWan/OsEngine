@@ -2021,7 +2021,7 @@ namespace OsEngine.OsOptimizer
 
             for (int j = 0; j < Storage.SecuritiesTester.Count; j++)
             {
-                if (Storage.SecuritiesTester[j].Security.Name == secName
+                if (TesterServer.SecurityNamesMatch(secName, Storage.SecuritiesTester[j].Security.Name)
                     && (Storage.SecuritiesTester[j].TimeFrame == timeFrame
                         || Storage.SecuritiesTester[j].TimeFrame == TimeFrame.Sec1
                         || Storage.SecuritiesTester[j].TimeFrame == TimeFrame.Tick))
@@ -2042,7 +2042,7 @@ namespace OsEngine.OsOptimizer
 
             // The record interval marks registered data coverage, not density. Border touch counts as covered.
             return Storage.SecuritiesTester.Any(record => record.Security != null
-                && record.Security.Name == secName
+                && TesterServer.SecurityNamesMatch(secName, record.Security.Name)
                 && (record.TimeFrame == timeFrame
                     || record.TimeFrame == TimeFrame.Sec1
                     || record.TimeFrame == TimeFrame.Tick)
@@ -2319,7 +2319,7 @@ namespace OsEngine.OsOptimizer
 
             for (int j = 0; j < Storage.SecuritiesTester.Count; j++)
             {
-                if (Storage.SecuritiesTester[j].Security.Name == secName
+                if (TesterServer.SecurityNamesMatch(secName, Storage.SecuritiesTester[j].Security.Name)
                     &&
                     (Storage.SecuritiesTester[j].TimeFrame == timeFrame
                     || Storage.SecuritiesTester[j].TimeFrame == TimeFrame.Sec1
