@@ -859,6 +859,8 @@ namespace OsEngine.MCP.Modules
 
             if (master == null)
             {
+                SendLog("OsData data_set_securities_add rejected: OsData mode is not open.", LogMessageType.Error);
+
                 return new McpJsonRpcError
                 {
                     Code = -32001,
@@ -873,6 +875,8 @@ namespace OsEngine.MCP.Modules
 
                 if (set == null)
                 {
+                    SendLog($"data_set_securities_add rejected: set '{name}' not found.", LogMessageType.Error);
+
                     return new McpJsonRpcError
                     {
                         Code = -32602,
@@ -884,6 +888,8 @@ namespace OsEngine.MCP.Modules
 
                 if (inputs.Count == 0)
                 {
+                    SendLog($"data_set_securities_add rejected: set '{name}' input securities array is empty.", LogMessageType.Error);
+
                     return new McpJsonRpcError
                     {
                         Code = -32602,
@@ -895,6 +901,8 @@ namespace OsEngine.MCP.Modules
 
                 if (server == null)
                 {
+                    SendLog($"data_set_securities_add rejected: set '{set.SetName}' source server '{set.BaseSettings.Source}' not found (requested {inputs.Count} securities).", LogMessageType.Error);
+
                     return new McpJsonRpcError
                     {
                         Code = -32603,
@@ -902,12 +910,26 @@ namespace OsEngine.MCP.Modules
                     };
                 }
 
-                if (server.Securities == null || server.Securities.Count == 0)
+                // -32603 stays for client compatibility: retry guidance is carried by the message text.
+                if (server.Securities == null)
                 {
+                    SendLog($"data_set_securities_add rejected: set '{set.SetName}' server '{server.ServerType}' securities list is null, not initialized (requested {inputs.Count} securities).", LogMessageType.Error);
+
                     return new McpJsonRpcError
                     {
                         Code = -32603,
-                        Message = $"Source server '{server.ServerType}' has no available securities"
+                        Message = $"Source server '{server.ServerType}' securities list is not initialized; retry after the server finishes starting"
+                    };
+                }
+
+                if (server.Securities.Count == 0)
+                {
+                    SendLog($"data_set_securities_add rejected: set '{set.SetName}' server '{server.ServerType}' securities list is empty, possibly still loading (requested {inputs.Count} securities).", LogMessageType.Error);
+
+                    return new McpJsonRpcError
+                    {
+                        Code = -32603,
+                        Message = $"Source server '{server.ServerType}' securities list is empty, possibly still loading; retry after securities download"
                     };
                 }
 
@@ -920,6 +942,8 @@ namespace OsEngine.MCP.Modules
 
                     if (match == null)
                     {
+                        SendLog($"data_set_securities_add rejected: set '{set.SetName}' security '{input.Name}' not found on server '{server.ServerType}' (requested {inputs.Count} securities).", LogMessageType.Error);
+
                         return new McpJsonRpcError
                         {
                             Code = -32602,
