@@ -9001,6 +9001,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
         private void _connector_NewVolume24hChangedEvent(SecurityVolumes data)
         {
+            if (_isDelete) return;
             _securityVolumes.SecurityNameCode = data.SecurityNameCode;
             _securityVolumes.Volume24h = data.Volume24h;
             _securityVolumes.Volume24hUSDT = data.Volume24hUSDT;
@@ -9009,6 +9010,7 @@ namespace OsEngine.OsTrader.Panels.Tab
 
         private void _connector_FundingChangedEvent(Funding data)
         {
+            if (_isDelete) return;
             _funding.SecurityNameCode = data.SecurityNameCode;
             _funding.CurrentValue = data.CurrentValue;
             _funding.NextFundingTime = data.NextFundingTime;
