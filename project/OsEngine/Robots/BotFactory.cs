@@ -101,6 +101,7 @@ namespace OsEngine.Robots
                 {
                     if(isScript == true)
                     {
+                        ServerMaster.SendNewLogMessage($"BotFactory. Script failure for '{nameClass}', instance '{nameInstance}': {e.Message}", LogMessageType.Error);
                        return GetStrategyForName(nameClass, nameInstance, startProgram, false);
                     }
 

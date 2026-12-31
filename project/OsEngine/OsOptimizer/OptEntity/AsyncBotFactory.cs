@@ -127,13 +127,18 @@ namespace OsEngine.OsOptimizer.OptimizerEntity
 
                 BotPanel bot = BotFactory.GetStrategyForName(_botType, names[0], _startProgram, _isScript);
 
+                if (bot == null)
+                {
+                    SendLogMessage("AsyncBotFactory. Bot creation failed. Bot: " + names[0] + ", type: " + _botType + ", script: " + _isScript + ", source: " + _startProgram, LogMessageType.Error);
+                }
+
                 try
                 {
                     names.RemoveAt(0);
                 }
-                catch
+                catch (Exception e)
                 {
-                    // ignore
+                    SendLogMessage("AsyncBotFactory. Can`t remove the bot name from the start queue, the name will be loaded again. Error: " + e.Message, LogMessageType.Error);
                 }
 
                 lock (_botLocker)
