@@ -819,10 +819,16 @@ namespace OsEngine.OsData
 
             if (_myServer.ServerStatus != ServerConnectStatus.Connect)
             {
+                ResetSecuritiesWaitState();
                 return;
             }
 
             if (_myServer.LastStartServerTime.AddSeconds(30) > DateTime.Now)
+            {
+                return;
+            }
+
+            if (!SecuritiesListReady())
             {
                 return;
             }
@@ -935,6 +941,99 @@ namespace OsEngine.OsData
                     Save();
 
                     Updater.IsUpdateProcess = false;
+                }
+            }
+        }
+
+        // Counters in Settings_*.txt survive restart, the connect-cycle log markers below do not:
+        // each connect cycle re-arms them once.
+        private DateTime _securitiesWaitAnchor;
+        private bool _securitiesWaitingLogged;
+        private bool _securitiesWaitBypass;
+
+        private bool SecuritiesListReady()
+        {
+            DateTime anchor = _myServer.LastStartServerTime;
+
+            if (anchor != _securitiesWaitAnchor)
+            {
+                _securitiesWaitAnchor = anchor;
+                _securitiesWaitingLogged = false;
+                _securitiesWaitBypass = false;
+                ResetPiesTriesExhaustionLogged();
+            }
+
+            List<Security> securities = _myServer.Securities;
+
+            if (securities != null && securities.Count > 0)
+            {
+                return true;
+            }
+
+            if (_securitiesWaitBypass)
+            {
+                return true;
+            }
+
+            if (anchor.AddMinutes(15) > DateTime.Now)
+            {
+                if (_securitiesWaitingLogged == false)
+                {
+                    _securitiesWaitingLogged = true;
+                    SendNewLogMessage("Waiting securities list from server. Server: " + _myServer.ServerNameAndPrefix + ", set: " + SetName, LogMessageType.System);
+                }
+
+                return false;
+            }
+
+            _securitiesWaitBypass = true;
+
+            SendNewLogMessage("Securities list wait timed out. Resuming load. Server: " + _myServer.ServerNameAndPrefix, LogMessageType.System);
+
+            return true;
+        }
+
+        private void ResetSecuritiesWaitState()
+        {
+            _securitiesWaitAnchor = DateTime.MinValue;
+            _securitiesWaitingLogged = false;
+            _securitiesWaitBypass = false;
+
+            ResetPiesTriesExhaustionLogged();
+        }
+
+        private void ResetPiesTriesExhaustionLogged()
+        {
+            if (SecuritiesLoad == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < SecuritiesLoad.Count; i++)
+            {
+                List<SecurityTfLoader> loaders = SecuritiesLoad[i].SecLoaders;
+
+                if (loaders == null)
+                {
+                    continue;
+                }
+
+                for (int j = 0; j < loaders.Count; j++)
+                {
+                    List<DataPie> pies = loaders[j].DataPies;
+
+                    if (pies == null)
+                    {
+                        continue;
+                    }
+
+                    for (int k = 0; k < pies.Count; k++)
+                    {
+                        if (pies[k] != null)
+                        {
+                            pies[k].TriesExhaustionLogged = false;
+                        }
+                    }
                 }
             }
         }
@@ -1988,6 +2087,27 @@ namespace OsEngine.OsData
 
         #region Candles
 
+        private void LogTriesExhaustion(DataPie pie, int limit)
+        {
+            if (pie.TriesExhaustionLogged)
+            {
+                return;
+            }
+
+            pie.TriesExhaustionLogged = true;
+
+            string id = SecId;
+
+            if (id == null || id == "")
+            {
+                id = SecName;
+            }
+
+            SendNewLogMessage("Error. Load tries limit reached. sec: " + id + " " + SecName + " , tf: " + TimeFrame +
+                " , start: " + pie.Start.ToShortDateString() + " , end: " + pie.End.ToShortDateString() +
+                " , tries: " + pie.CountTriesToLoadSet + " , limit: " + limit, LogMessageType.Error);
+        }
+
         private void ProcessCandles(IServer server, SettingsToLoadSecurity param)
         {
             if (_isDeleted)
@@ -2034,6 +2154,7 @@ namespace OsEngine.OsData
                 if (DataPies[i].CountTriesToLoadSet >= 3 &&
                     i + 1 != DataPies.Count)
                 {
+                    LogTriesExhaustion(DataPies[i], 3);
                     continue;
                 }
 
@@ -2041,6 +2162,7 @@ namespace OsEngine.OsData
                    i + 1 == DataPies.Count &&
                    param.NeedToUpdate == false)
                 {
+                    LogTriesExhaustion(DataPies[i], 3);
                     continue;
                 }
 
@@ -2132,6 +2254,8 @@ namespace OsEngine.OsData
             SendNewLogMessage("Candles Load Successfully. sec: " + id + " " + SecName + " , tf: " + TimeFrame +
 " , start: " + pie.Start.ToShortDateString() + " , end: " + pie.End.ToString(), LogMessageType.System);
             pie.Status = DataPieStatus.Load;
+            pie.TriesExhaustionLogged = false;
+            pie.CountTriesToLoadSet = 0;
         }
 
         public List<Candle> GetCandlesAllHistory()
@@ -2270,6 +2394,7 @@ namespace OsEngine.OsData
                 if (DataPies[i].CountTriesToLoadSet >= 3 &&
                     i + 1 != DataPies.Count)
                 {
+                    LogTriesExhaustion(DataPies[i], 3);
                     continue;
                 }
 
@@ -2277,6 +2402,7 @@ namespace OsEngine.OsData
                    i + 1 == DataPies.Count &&
                    param.NeedToUpdate == false)
                 {
+                    LogTriesExhaustion(DataPies[i], 3);
                     continue;
                 }
 
@@ -2360,6 +2486,8 @@ namespace OsEngine.OsData
             SendNewLogMessage("Trades Load Successfully. sec: " + id + " " + SecName + " , tf: " + TimeFrame +
 " , start: " + pie.Start.ToShortDateString() + " , end: " + pie.End.ToShortDateString(), LogMessageType.System);
             pie.Status = DataPieStatus.Load;
+            pie.TriesExhaustionLogged = false;
+            pie.CountTriesToLoadSet = 0;
         }
 
         private List<Trade> GetTradesAllHistory()
@@ -2698,6 +2826,7 @@ namespace OsEngine.OsData
                 if (DataPies[i].CountTriesToLoadSet >= 2 &&
                     i + 1 != DataPies.Count)
                 {
+                    LogTriesExhaustion(DataPies[i], 2);
                     continue;
                 }
 
@@ -2705,6 +2834,7 @@ namespace OsEngine.OsData
                    i + 1 == DataPies.Count &&
                    param.NeedToUpdate == false)
                 {
+                    LogTriesExhaustion(DataPies[i], 2);
                     continue;
                 }
 
@@ -2769,6 +2899,8 @@ namespace OsEngine.OsData
             }
 
             pie.Status = DataPieStatus.Load;
+            pie.TriesExhaustionLogged = false;
+            pie.CountTriesToLoadSet = 0;
         }
 
         private void MoveFile(string sourceFilePath, string destinationFolder)
@@ -3950,6 +4082,8 @@ namespace OsEngine.OsData
         }
         private int _countTriesToLoadSet;
 
+        public bool TriesExhaustionLogged;
+
         public void Delete()
         {
 
@@ -3959,6 +4093,7 @@ namespace OsEngine.OsData
         {
             try
             {
+                TriesExhaustionLogged = false;
                 CountTriesToLoadSet = 0;
                 ObjectCount = 0;
                 StartFact = DateTime.MinValue;
