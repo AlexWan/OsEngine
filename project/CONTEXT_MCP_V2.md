@@ -129,10 +129,10 @@
 | `wiki_funding_autoupdate_get_config` | Конфиг автообновления фандинга по биржам: секции `moex`/`bybit`/`binance`, каждая с `exchange`, `enabled`, `interval_minutes`, `is_running`, `last_run_utc`, `last_inserted`, `last_updated`, `last_success` |
 | `wiki_funding_autoupdate_set_config` | Задать автообновление фандинга для одной биржи (`exchange` обязателен: MOEX/Bybit/Binance; `enabled` и `interval_minutes` опциональны, минимум 1 минута). Возвращает полный по-биржевой конфиг |
 | `data_get_sets` | Список существующих сетов данных OsData |
-| `data_create_set` | Создать сет данных (`name`, `source`, `source_name`, `timeframes`, `date_from`, `date_to`). В `timeframes` можно `"MarketDepthHistory"` — история стакана (только `QscalpMarketDepth`) |
+| `data_create_set` | Создать сет данных (`name`, `source`, `source_name`, `timeframes`, `date_from`, `date_to`, необязательный `regime` — `On`/`Off`, по умолчанию `Off`). В `timeframes` можно `"MarketDepthHistory"` — история стакана (только `QscalpMarketDepth`) |
 | `data_delete_set` | Удалить сет данных по имени |
 | `data_set_settings_get` | Настройки сета данных |
-| `data_set_settings_set` | Частично обновить настройки сета (`regime`, `timeframes`, `date_from`, `date_to`, `market_depth_depth`). `timeframes` принимает `"MarketDepthHistory"` |
+| `data_set_settings_set` | Частично обновить настройки сета (`regime`, `timeframes`, `date_from`, `date_to`, `market_depth_depth`). `timeframes` принимает `"MarketDepthHistory"`. Правки применяются сразу. Правка `Settings.txt` на диске при работающем движке применяется после перезапуска — менять нужно через MCP |
 | `data_set_securities_get` | Список бумаг в сете данных |
 | `data_set_securities_add` | Добавить бумаги в сет данных |
 | `data_set_securities_remove` | Удалить бумаги из сета данных |
