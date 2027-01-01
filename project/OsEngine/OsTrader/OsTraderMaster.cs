@@ -29,6 +29,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Forms.Integration;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using Grid = System.Windows.Controls.Grid;
 
 namespace OsEngine.OsTrader
@@ -425,23 +426,31 @@ namespace OsEngine.OsTrader
         {
             try
             {
+                // Snapshot under the locker: the delete path calls Save from the teardown thread
+                BotPanel[] snapshot;
+
+                lock (_panelsArrayLocker)
+                {
+                    snapshot = PanelsArray == null ? new BotPanel[0] : PanelsArray.ToArray();
+                }
+
                 using (StreamWriter writer = new StreamWriter(EnginePaths.Get("Settings" + _typeWorkKeeper + "Keeper.txt"), false))
                 {
-                    for (int i = 0; PanelsArray != null && i < PanelsArray.Count; i++)
+                    for (int i = 0; i < snapshot.Length; i++)
                     {
-                        if(PanelsArray[i].IsScript == false)
+                        if(snapshot[i].IsScript == false)
                         {
-                            writer.WriteLine(PanelsArray[i].NameStrategyUniq + "@" +
-                                             PanelsArray[i].GetNameStrategyType() +
+                            writer.WriteLine(snapshot[i].NameStrategyUniq + "@" +
+                                             snapshot[i].GetNameStrategyType() +
                                               "@" + false
-                                              + "@" + PanelsArray[i].PublicName);
+                                              + "@" + snapshot[i].PublicName);
                         }
                         else
                         {
-                            writer.WriteLine(PanelsArray[i].NameStrategyUniq + "@" +
-                            PanelsArray[i].FileName +
+                            writer.WriteLine(snapshot[i].NameStrategyUniq + "@" +
+                            snapshot[i].FileName +
                             "@" + true
-                             + "@" + PanelsArray[i].PublicName);
+                             + "@" + snapshot[i].PublicName);
                         }
                     }
 
@@ -2334,10 +2343,10 @@ namespace OsEngine.OsTrader
         /// <summary>
         /// Screener Is Active
         /// </summary>
-        private bool TabsScreenerIsActive()
+        private bool TabsScreenerIsActive(BotPanel panel)
         {
             // Each getter call returns a NEW snapshot: use one for null+Count (BUG-0359)
-            List<BotTabScreener> screenerTabs = _activePanel.TabsScreener;
+            List<BotTabScreener> screenerTabs = panel.TabsScreener;
 
             if (screenerTabs == null ||
                 screenerTabs.Count == 0)
@@ -2352,22 +2361,36 @@ namespace OsEngine.OsTrader
         #region Storage Management
 
         /// <summary>
+        /// Hard cap of the synchronous UI segment of a deletion, and of waiting for the heavy teardown
+        /// </summary>
+        private const int DeleteSegmentTimeoutSeconds = 30;
+
+        /// <summary>
         /// Remove active bot
         /// </summary>
         public void DeleteRobotActive()
         {
+            DeleteRobot(_activePanel);
+        }
+
+        /// <summary>
+        /// Delete one robot from any thread. Inbound server feeds are detached first, the UI segment
+        /// is dispatched with a hard timeout, then persistence and the heavy teardown follow
+        /// </summary>
+        public void DeleteRobot(BotPanel panel)
+        {
             try
             {
                 if (PanelsArray == null ||
-               _activePanel == null)
+                    panel == null)
                 {
                     return;
                 }
 
-                if (TabsScreenerIsActive())
+                if (TabsScreenerIsActive(panel))
                 {
                     // One snapshot: re-invoking the getter on Count/[i] is a refetch race (BUG-0359)
-                    List<BotTabScreener> screenerTabs = _activePanel.TabsScreener;
+                    List<BotTabScreener> screenerTabs = panel.TabsScreener;
 
                     for (int i = 0; i < screenerTabs.Count; i++)
                     {
@@ -2378,50 +2401,117 @@ namespace OsEngine.OsTrader
                         }
                     }
                 }
-               
 
-                _activePanel.StopPaint();
+                bool wasActive = panel == _activePanel;
 
-                _activePanel.NewTabCreateEvent -= _bot_NewTabCreateEvent;
+                panel.MarkDeleting();
 
-                _activePanel.Delete();
-
-                SendNewLogMessage(OsLocalization.Trader.Label5 + _activePanel.NameStrategyUniq, LogMessageType.System);
-
-                lock (_panelsArrayLocker)
+                Action uiSegment = () =>
                 {
-                    PanelsArray.Remove(_activePanel);
-                }
+                    panel.StopPaint();
 
-                if (BotDeleteEvent != null)
-                {
-                    BotDeleteEvent(_activePanel);
-                }
+                    panel.NewTabCreateEvent -= _bot_NewTabCreateEvent;
 
-                _activePanel = null;
+                    panel.DeleteUi();
 
-                Save();
+                    BotPanel nextPanel = null;
 
-                if(_tabBotNames != null)
-                {
-                    _tabBotNames.Items.Clear();
-
-                    if (PanelsArray != null && PanelsArray.Count != 0)
+                    lock (_panelsArrayLocker)
                     {
-                        for (int i = 0; i < PanelsArray.Count; i++)
+                        PanelsArray.Remove(panel);
+
+                        if (_tabBotNames != null)
                         {
-                            _tabBotNames.Items.Add(" " + PanelsArray[i].NameStrategyUniq + " ");
+                            _tabBotNames.Items.Clear();
+
+                            for (int i = 0; i < PanelsArray.Count; i++)
+                            {
+                                _tabBotNames.Items.Add(" " + PanelsArray[i].NameStrategyUniq + " ");
+                            }
                         }
 
-                        ReloadActiveBot(PanelsArray[0]);
+                        if (PanelsArray.Count != 0)
+                        {
+                            nextPanel = PanelsArray[0];
+                        }
                     }
+
+                    if (BotDeleteEvent != null)
+                    {
+                        BotDeleteEvent(panel);
+                    }
+
+                    if (wasActive)
+                    {
+                        _activePanel = null;
+
+                        if (nextPanel != null)
+                        {
+                            ReloadActiveBot(nextPanel);
+                        }
+
+                        ReloadRiskJournals();
+                    }
+                };
+
+                Dispatcher uiDispatcher = Application.Current?.Dispatcher;
+
+                if (uiDispatcher != null &&
+                    uiDispatcher.CheckAccess() == false)
+                {
+                    // Segment is finite: blocking feeds were detached above; timeout aborts even a stuck dispatcher
+                    uiDispatcher.Invoke(uiSegment, TimeSpan.FromSeconds(DeleteSegmentTimeoutSeconds));
+                }
+                else
+                {
+                    uiSegment();
                 }
 
-                ReloadRiskJournals();
+                SendNewLogMessage(OsLocalization.Trader.Label5 + panel.NameStrategyUniq, LogMessageType.System);
+
+                // The keeper file is rewritten only after the panel left PanelsArray
+                Save();
+
+                StartHeavyTeardown(panel);
+            }
+            catch (TimeoutException)
+            {
+                // The robot was detached but not removed. The caller must see the failure
+                throw;
             }
             catch (Exception error)
             {
                 SendNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+        }
+
+        /// <summary>
+        /// Run the heavy teardown on its own thread and wait for it with a hard cap. A cap overrun
+        /// only delays resource release, the robot is already removed from the interface
+        /// </summary>
+        private void StartHeavyTeardown(BotPanel panel)
+        {
+            System.Threading.Thread teardownThread = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    panel.TeardownHeavy();
+                }
+                catch (Exception error)
+                {
+                    SendNewLogMessage(error.ToString(), LogMessageType.Error);
+                }
+            });
+
+            teardownThread.IsBackground = true;
+            teardownThread.Name = "BotTeardown-" + panel.NameStrategyUniq;
+            teardownThread.Start();
+
+            if (teardownThread.Join(TimeSpan.FromSeconds(DeleteSegmentTimeoutSeconds)) == false)
+            {
+                SendNewLogMessage("Heavy teardown of robot " + panel.NameStrategyUniq +
+                    " is still running after " + DeleteSegmentTimeoutSeconds + " s. It will finish on its own thread.",
+                    LogMessageType.System);
             }
         }
 
@@ -2433,8 +2523,11 @@ namespace OsEngine.OsTrader
             try
             {
                 BotPanel botToDel = PanelsArray[index];
-                ReloadActiveBot(botToDel);
-                DeleteRobotActive();
+                DeleteRobot(botToDel);
+            }
+            catch (TimeoutException)
+            {
+                throw;
             }
             catch (Exception error)
             {
@@ -2446,18 +2539,31 @@ namespace OsEngine.OsTrader
         {
             try
             {
-                for (int i = 0; i < PanelsArray.Count; i++)
+                if (PanelsArray == null)
                 {
-                    BotPanel currentBot = PanelsArray[i];
+                    return;
+                }
 
-                    if (currentBot.NameStrategyUniq == bot.NameStrategyUniq)
+                BotPanel target = null;
+
+                lock (_panelsArrayLocker)
+                {
+                    for (int i = 0; i < PanelsArray.Count; i++)
                     {
-                        ReloadActiveBot(currentBot);
-                        DeleteRobotActive();
-
-                        return;
+                        if (PanelsArray[i].NameStrategyUniq == bot.NameStrategyUniq)
+                        {
+                            target = PanelsArray[i];
+                            break;
+                        }
                     }
                 }
+
+                // Deleting does not require the robot to be the active one
+                DeleteRobot(target);
+            }
+            catch (TimeoutException)
+            {
+                throw;
             }
             catch (Exception error)
             {
