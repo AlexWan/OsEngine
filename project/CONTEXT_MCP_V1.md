@@ -236,10 +236,10 @@ JSON-RPC endpoint принимает только методы MCP-проток�
 | `wiki_funding_autoupdate_get_config` | Конфиг автообновления фандинга по биржам: секции `moex`/`bybit`/`binance`, каждая с `exchange`, `enabled`, `interval_minutes`, `is_running`, `last_run_utc`, `last_inserted`, `last_updated`, `last_success` |
 | `wiki_funding_autoupdate_set_config` | Задать автообновление фандинга для одной биржи. Параметр `exchange` обязателен (MOEX/Bybit/Binance); поля `enabled` и `interval_minutes` опциональны; интервал — в минутах, минимум 1. Автообновление докачивает (Incremental) все скачанные инструменты заданной биржи |
 | `data_get_sets` | Список существующих сетов данных OsData |
-| `data_create_set` | Создать новый сет данных. Параметры: `name`, `source` (тип сервера), `source_name` (имя активного экземпляра), `timeframes` (массив строк), `date_from`, `date_to`. В ответе возвращает фактически активные таймфреймы сета |
+| `data_create_set` | Создать новый сет данных. Параметры: `name`, `source` (тип сервера), `source_name` (имя активного экземпляра), `timeframes` (массив строк), `date_from`, `date_to`, необязательный `regime` (`On`/`Off`, по умолчанию `Off` — сет создаётся выключенным). В ответе возвращает фактически активные таймфреймы сета |
 | `data_delete_set` | Удалить сет данных по имени |
 | `data_set_settings_get` | Получить настройки сета данных |
-| `data_set_settings_set` | Частично обновить настройки сета. Доступны поля: `regime`, `timeframes`, `date_from`, `date_to`, `market_depth_depth` |
+| `data_set_settings_set` | Частично обновить настройки сета. Доступны поля: `regime`, `timeframes`, `date_from`, `date_to`, `market_depth_depth`. Правки применяются сразу. Правка `Settings.txt` на диске при работающем движке применяется после перезапуска — менять нужно через этот метод |
 | `data_set_securities_get` | Получить список бумаг в сете данных |
 | `data_set_securities_add` | Добавить бумаги в сет данных. Бумаги валидируются по справочнику активного сервера |
 | `data_set_securities_remove` | Удалить бумаги из сета данных по именам |

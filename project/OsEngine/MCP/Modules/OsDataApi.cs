@@ -164,7 +164,8 @@ namespace OsEngine.MCP.Modules
                                 description = "Timeframes to load, e.g. Min5, Hour1, Day. Use 'MarketDepthHistory' for historical market depth (QscalpMarketDepth only)"
                             },
                             date_from = new { type = "string", description = "Load start date in ISO 8601 format" },
-                            date_to = new { type = "string", description = "Load end date in ISO 8601 format" }
+                            date_to = new { type = "string", description = "Load end date in ISO 8601 format" },
+                            regime = new { type = "string", description = "On or Off. Default Off: loading does not start automatically. Use data_set_on / data_set_off later" }
                         },
                         required = new[] { "name", "source", "source_name", "timeframes", "date_from", "date_to" }
                     }
@@ -200,7 +201,7 @@ namespace OsEngine.MCP.Modules
                 new McpTool
                 {
                     Name = "data_set_settings_set",
-                    Description = "Update settings of an OsData set (partial update)",
+                    Description = "Update settings of an OsData set (partial update). Changes apply immediately. Editing the set Settings.txt file on disk while the engine is running has no effect until restart; change settings through this tool or data_set_on / data_set_off",
                     InputSchema = new
                     {
                         type = "object",
@@ -449,6 +450,34 @@ namespace OsEngine.MCP.Modules
                 DateTime dateFrom = ParseDateTime(parameters, "date_from");
                 DateTime dateTo = ParseDateTime(parameters, "date_to");
 
+                DataSetState regime = DataSetState.Off;
+
+                // Create rejects a malformed regime; data_set_settings_set silently skips a non-string regime.
+                if (parameters.TryGetProperty("regime", out JsonElement regimeElement)
+                    && regimeElement.ValueKind != JsonValueKind.Null)
+                {
+                    string regimeRaw = regimeElement.ToString();
+
+                    if (regimeElement.ValueKind != JsonValueKind.String)
+                    {
+                        throw new ArgumentException($"Parameter 'regime' must be a single DataSetState value, got '{regimeRaw}'");
+                    }
+
+                    string regimeStr = regimeElement.GetString();
+
+                    if (!TryParseSingleEnumName<DataSetState>(regimeStr, true, out regime))
+                    {
+                        string trimmedRegime = (regimeStr ?? string.Empty).Trim();
+
+                        if (trimmedRegime.Length > 0 && (!char.IsLetter(trimmedRegime[0]) || trimmedRegime.Contains(',')))
+                        {
+                            throw new ArgumentException($"Parameter 'regime' must be a single DataSetState value, got '{regimeStr}'");
+                        }
+
+                        throw new ArgumentException($"Unknown regime '{regimeStr}'");
+                    }
+                }
+
                 // одиночное определённое имя: Enum.TryParse молча сворачивает списки через запятую и числовые строки
                 string serverTypeName = sourceName.Trim();
 
@@ -469,21 +498,33 @@ namespace OsEngine.MCP.Modules
 
                 OsDataSet set = master.CreateSet(name, source, serverInstanceName, parsed.TimeFrames, dateFrom, dateTo);
 
-                if (parsed.MarketDepthHistory)
+                bool regimeOn = regime == DataSetState.On;
+
+                if (parsed.MarketDepthHistory || regimeOn)
                 {
-                    master.UpdateSetSettings(set.SetName, s => s.TfMarketDepthHistIsOn = true);
+                    bool marketDepthHistoryOn = parsed.MarketDepthHistory;
+
+                    return master.UpdateSetSettings(set.SetName, s =>
+                    {
+                        if (marketDepthHistoryOn)
+                        {
+                            s.TfMarketDepthHistIsOn = true;
+                        }
+
+                        if (regimeOn)
+                        {
+                            s.Regime = DataSetState.On;
+                        }
+                    })
+                        ? BuildCreateSetResult(set)
+                        : new McpJsonRpcError
+                        {
+                            Code = -32603,
+                            Message = $"Created set '{set.SetName}' lost before its settings were applied"
+                        };
                 }
 
-                return new
-                {
-                    name = set.SetName,
-                    regime = set.BaseSettings.Regime.ToString(),
-                    source = set.BaseSettings.Source.ToString(),
-                    source_name = set.BaseSettings.SourceName,
-                    timeframes = ToApiTimeFrames(set.BaseSettings),
-                    date_from = set.BaseSettings.TimeStart,
-                    date_to = set.BaseSettings.TimeEnd
-                };
+                return BuildCreateSetResult(set);
             }
             catch (ArgumentException ex)
             {
@@ -505,6 +546,20 @@ namespace OsEngine.MCP.Modules
                     Message = $"Failed to create OsData set: {ex.Message}"
                 };
             }
+        }
+
+        private object BuildCreateSetResult(OsDataSet set)
+        {
+            return new
+            {
+                name = set.SetName,
+                regime = set.BaseSettings.Regime.ToString(),
+                source = set.BaseSettings.Source.ToString(),
+                source_name = set.BaseSettings.SourceName,
+                timeframes = ToApiTimeFrames(set.BaseSettings),
+                date_from = set.BaseSettings.TimeStart,
+                date_to = set.BaseSettings.TimeEnd
+            };
         }
 
         private object DeleteSet(JsonElement parameters)
