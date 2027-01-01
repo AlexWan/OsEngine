@@ -506,6 +506,14 @@ namespace OsEngine.OsTrader.Panels.Tab
             {
                 DetachServerEvents();
 
+                // Grid detach unsubscribes events on the connector instance: run it while the connector is still held
+                if (GridsMaster != null)
+                {
+                    GridsMaster.Delete();
+                    GridsMaster.LogMessageEvent -= SetNewLogMessage;
+                    GridsMaster = null;
+                }
+
                 if (_connector != null)
                 {
                     // StopSeries lives inside connector.Delete(). The TFB must die only after it:
@@ -541,13 +549,6 @@ namespace OsEngine.OsTrader.Panels.Tab
                     ManualPositionSupport.Delete();
                     ManualPositionSupport.LogMessageEvent -= SetNewLogMessage;
                     ManualPositionSupport = null;
-                }
-
-                if (GridsMaster != null)
-                {
-                    GridsMaster.Delete();
-                    GridsMaster.LogMessageEvent -= SetNewLogMessage;
-                    GridsMaster = null;
                 }
 
                 if (PositionOpenerToStop != null)
