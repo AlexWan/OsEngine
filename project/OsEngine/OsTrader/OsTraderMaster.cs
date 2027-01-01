@@ -2471,7 +2471,7 @@ namespace OsEngine.OsTrader
                 if (uiDispatcher != null &&
                     uiDispatcher.CheckAccess() == false)
                 {
-                    // The timeout caps this wait only. It does not cancel the delegate already queued on the dispatcher
+                    // A timed Invoke may return without running or throwing. The completion flag is the proof
                     uiDispatcher.Invoke(uiSegment, TimeSpan.FromSeconds(DeleteSegmentTimeoutSeconds));
                 }
                 else
@@ -2494,8 +2494,7 @@ namespace OsEngine.OsTrader
             }
             catch (TimeoutException)
             {
-                // The timeout answers an error. The queued segment can still complete later on the UI thread
-                // The delete latch holds until restart. Recovery is a process restart
+                // A timed-out deletion saved nothing and skipped teardown. The latch holds until a process restart
                 throw;
             }
             catch (Exception error)
