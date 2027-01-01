@@ -2402,12 +2402,18 @@ namespace OsEngine.OsTrader
                     }
                 }
 
-                bool wasActive = panel == _activePanel;
+                if (panel.TryBeginDelete() == false)
+                {
+                    return;
+                }
 
                 panel.MarkDeleting();
 
                 Action uiSegment = () =>
                 {
+                    // Active panel is read inside the segment so the answer matches the UI state at removal time
+                    bool wasActive = panel == _activePanel;
+
                     panel.StopPaint();
 
                     panel.NewTabCreateEvent -= _bot_NewTabCreateEvent;
@@ -2476,7 +2482,7 @@ namespace OsEngine.OsTrader
             }
             catch (TimeoutException)
             {
-                // The robot was detached but not removed. The caller must see the failure
+                // Timeout mode: the panel is detached and neither Save nor the heavy teardown ran; recovery is a process restart
                 throw;
             }
             catch (Exception error)

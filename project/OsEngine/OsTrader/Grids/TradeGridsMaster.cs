@@ -257,6 +257,34 @@ namespace OsEngine.OsTrader.Grids
             return false;
         }
 
+        /// <summary>
+        /// Closes every open grid window without the delete confirmation modal. The robot delete path uses it
+        /// inside the UI segment, so a live operator dialog is never involved
+        /// </summary>
+        public void CloseGridWindows()
+        {
+            for (int j = _tradeGridUis.Count - 1; j >= 0; j--)
+            {
+                TradeGridUi uiGrid = _tradeGridUis[j];
+
+                if (uiGrid == null)
+                {
+                    continue;
+                }
+
+                if (uiGrid.Dispatcher.CheckAccess() == false)
+                {
+                    uiGrid.Dispatcher.Invoke(new Action(uiGrid.Close), TimeSpan.FromSeconds(5));
+                }
+                else
+                {
+                    uiGrid.Close();
+                }
+            }
+
+            _tradeGridUis.Clear();
+        }
+
         private List<TradeGridUi> _tradeGridUis = new List<TradeGridUi>();
 
         public void ShowDialog(int num)

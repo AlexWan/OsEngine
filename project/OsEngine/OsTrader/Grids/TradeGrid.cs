@@ -489,14 +489,18 @@ namespace OsEngine.OsTrader.Grids
 
                 _regime = value;
 
-                if (FullRePaintGridEvent != null)
+                // The delete path may run while the UI thread is blocked: repaint must never marshal into it
+                if (_isDeleted == false)
                 {
-                    FullRePaintGridEvent();
-                }
+                    if (FullRePaintGridEvent != null)
+                    {
+                        FullRePaintGridEvent();
+                    }
 
-                if (RePaintSettingsEvent != null)
-                {
-                    RePaintSettingsEvent();
+                    if (RePaintSettingsEvent != null)
+                    {
+                        RePaintSettingsEvent();
+                    }
                 }
             }
         }

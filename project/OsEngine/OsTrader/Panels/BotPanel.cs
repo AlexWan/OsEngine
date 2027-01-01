@@ -174,6 +174,20 @@ namespace OsEngine.OsTrader.Panels
         private List<IIBotTab> _tabsToDelete;
 
         /// <summary>
+        /// Delete-in-progress latch. The second concurrent delete of the same panel must be a no-op: a parallel
+        /// second teardown would double connector, journal and risk-manager disposal
+        /// </summary>
+        private int _deleteStarted;
+
+        /// <summary>
+        /// Latches the delete-in-progress flag. Returns false when deletion of this panel has already started
+        /// </summary>
+        public bool TryBeginDelete()
+        {
+            return System.Threading.Interlocked.CompareExchange(ref _deleteStarted, 1, 0) == 0;
+        }
+
+        /// <summary>
         /// First deletion step from any thread: the flag plus detaching silences inbound feeds
         /// so no handler can re-enter the teardown while the UI segment runs
         /// </summary>
