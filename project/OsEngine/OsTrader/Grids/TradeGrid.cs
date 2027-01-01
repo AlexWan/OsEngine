@@ -40,7 +40,6 @@ namespace OsEngine.OsTrader.Grids
             Tab.PositionClosingFailEvent += Tab_PositionClosingFailEvent;
 
             Tab.MyTradeEvent += Tab_MyTradeEvent;
-            Tab.OrderUpdateEvent += Tab_OrderUpdateEvent;
 
             StartProgram = startProgram;
 
@@ -268,7 +267,6 @@ namespace OsEngine.OsTrader.Grids
                 Tab.PositionOpeningFailEvent -= Tab_PositionOpeningFailEvent;
                 Tab.PositionClosingFailEvent -= Tab_PositionClosingFailEvent;
                 Tab.MyTradeEvent -= Tab_MyTradeEvent;
-                Tab.OrderUpdateEvent -= Tab_OrderUpdateEvent;
 
                 Tab = null;
             }
@@ -369,8 +367,6 @@ namespace OsEngine.OsTrader.Grids
 
         private void Tab_PositionClosingFailEvent(Position position)
         {
-            InvalidateGridState();
-
             try
             {
                 if (Regime != TradeGridRegime.Off)
@@ -773,8 +769,6 @@ namespace OsEngine.OsTrader.Grids
 
         private void Tab_PositionClosingSuccesEvent(Position position)
         {
-            InvalidateGridState();
-
             if (Regime == TradeGridRegime.On)
             {
                 _firstPositionIsOpen = true;
@@ -787,12 +781,58 @@ namespace OsEngine.OsTrader.Grids
 
         private void Tab_MyTradeEvent(MyTrade trade)
         {
-            InvalidateGridState();
+            if (IsGridOpeningTrade(trade))
+            {
+                InvalidateGridState();
+            }
         }
 
+        // Opening-side fills invalidate the average cache, closing-side trades must not.
+        private bool IsGridOpeningTrade(MyTrade trade)
+        {
+            if (trade.Side != GridCreator.GridSide)
+            {
+                return false;
+            }
+
+            List<Position> positions = GetPositionByGrid();
+
+            if (positions.Count == 0)
+            {
+                return true;
+            }
+
+            // Unattributable trades invalidate conservatively: over-invalidation is harmless, stale average is not.
+            if (string.IsNullOrEmpty(trade.NumberOrderParent))
+            {
+                return true;
+            }
+
+            for (int i = 0; i < positions.Count; i++)
+            {
+                List<Order> openOrders = positions[i].OpenOrders;
+
+                if (openOrders == null)
+                {
+                    continue;
+                }
+
+                for (int j = 0; j < openOrders.Count; j++)
+                {
+                    if (openOrders[j] != null
+                        && openOrders[j].NumberMarket == trade.NumberOrderParent)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        // Inert handler: order state changes must not invalidate the average entry cache.
         private void Tab_OrderUpdateEvent(Order order)
         {
-            InvalidateGridState();
         }
 
         private bool _needToSave;
@@ -2374,8 +2414,6 @@ namespace OsEngine.OsTrader.Grids
 
         private void TryDeleteDonePositions()
         {
-            InvalidateGridState();
-
             List<TradeGridLine> lines = GridCreator.Lines;
 
             if (lines == null)
@@ -2389,21 +2427,26 @@ namespace OsEngine.OsTrader.Grids
 
                 if (line.Position != null)
                 {
-                    // Позиция была закрыта
-                    // Открывающий ордер был отозван
-                    if (line.Position.State == PositionStateType.Done
-                        ||
-                        (line.Position.State == PositionStateType.OpeningFail
-                        && line.Position.OpenActive == false))
+                    // Done detach is closing traffic: the average and exit targets stay until the next opening fill.
+                    if (line.Position.State == PositionStateType.Done)
                     {
                         line.Position = null;
                         line.PositionNum = -1;
+                    }
+
+                    else if (line.Position.State == PositionStateType.OpeningFail
+                        && line.Position.OpenActive == false)
+                    {
+                        line.Position = null;
+                        line.PositionNum = -1;
+                        InvalidateGridState();
                     }
 
                     else if (line.Position.State == PositionStateType.Deleted)
                     {
                         line.Position = null;
                         line.PositionNum = -1;
+                        InvalidateGridState();
                     }
                 }
             }
@@ -2849,8 +2892,7 @@ namespace OsEngine.OsTrader.Grids
 
         private bool _middleEntryPriceDirty = true;
 
-        // Кэш средней цены входа сбрасывается при любом изменении состава позиций/линий.
-        // Вызывается из обработчиков событий сделок/заявок и мутаторов линий сетки.
+        // Opening fills, opening failures, line mutations and re-sync invalidate the cache.
         public void InvalidateGridState()
         {
             lock (_middleEntryLock)
