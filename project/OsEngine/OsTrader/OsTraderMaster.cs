@@ -2410,6 +2410,8 @@ namespace OsEngine.OsTrader
 
                 panel.MarkDeleting();
 
+                bool segmentCompleted = false;
+
                 Action uiSegment = () =>
                 {
                     // Active panel is read inside the segment so the answer matches the UI state at removal time
@@ -2460,6 +2462,8 @@ namespace OsEngine.OsTrader
 
                     // Risk journals are rebuilt for every deletion, not only of the active robot
                     ReloadRiskJournals();
+
+                    segmentCompleted = true;
                 };
 
                 Dispatcher uiDispatcher = Application.Current?.Dispatcher;
@@ -2473,6 +2477,12 @@ namespace OsEngine.OsTrader
                 else
                 {
                     uiSegment();
+                }
+
+                // A timed Invoke can return without running the delegate, so the flag is the only completion proof
+                if (segmentCompleted == false)
+                {
+                    throw new TimeoutException("Robot delete UI segment timed out after " + DeleteSegmentTimeoutSeconds + " seconds. The robot may stay in the interface. Restart the process to recover.");
                 }
 
                 SendNewLogMessage(OsLocalization.Trader.Label5 + panel.NameStrategyUniq, LogMessageType.System);
