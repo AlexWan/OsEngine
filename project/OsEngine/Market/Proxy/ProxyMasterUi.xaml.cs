@@ -261,9 +261,11 @@ namespace OsEngine.Market.Proxy
 
                 _grid.Rows.Clear();
 
-                for (int i = 0; i < _master.Proxies.Count; i++)
+                ProxyOsa[] proxies = _master.GetProxiesSnapshot();
+
+                for (int i = 0; i < proxies.Length; i++)
                 {
-                    _grid.Rows.Add(GetProxyRow(_master.Proxies[i]));
+                    _grid.Rows.Add(GetProxyRow(proxies[i]));
                 }
 
                 _grid.Rows.Add(GetLastRow());
@@ -391,9 +393,11 @@ namespace OsEngine.Market.Proxy
         {
             try
             {
-                for(int i = 0;i < _grid.Rows.Count-1 && i < _master.Proxies.Count; i++)
+                ProxyOsa[] proxies = _master.GetProxiesSnapshot();
+
+                for(int i = 0;i < _grid.Rows.Count-1 && i < proxies.Length; i++)
                 {
-                    SaveProxy(_master.Proxies[i], _grid.Rows[i]);
+                    SaveProxy(proxies[i], _grid.Rows[i]);
                 }
                 _master.SaveProxy();
             }
@@ -538,7 +542,7 @@ namespace OsEngine.Market.Proxy
                             ProxyOsa newProxy = new ProxyOsa();
                             newProxy.LoadFromString(fileStr);
 
-                            _master.Proxies.Add(newProxy);
+                            _master.AddProxy(newProxy);
                         }
                     }
 
@@ -589,9 +593,11 @@ namespace OsEngine.Market.Proxy
                 {
                     using (StreamWriter writer = new StreamWriter(filePath))
                     {
-                        for(int i = 0;i <  _master.Proxies.Count; i++)
+                        ProxyOsa[] proxies = _master.GetProxiesSnapshot();
+
+                        for(int i = 0;i <  proxies.Length; i++)
                         {
-                            writer.WriteLine(_master.Proxies[i].GetStringToSave());
+                            writer.WriteLine(proxies[i].GetStringToSave());
                         }
                     }
                 }
