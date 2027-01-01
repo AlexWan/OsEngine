@@ -925,6 +925,11 @@ namespace OsEngine.OsTrader.Grids
                     TryDeleteDonePositions();
                 }
 
+                if (baseRegime == TradeGridRegime.OffAndCancelOrders)
+                {
+                    TryFindPositionsInJournalAfterReconnect();
+                }
+
                 // отзываем ордера с рынка
 
                 if (HaveOrdersTryToCancelLastSecond())
@@ -1159,6 +1164,8 @@ namespace OsEngine.OsTrader.Grids
             }
             else if (baseRegime == TradeGridRegime.OffAndCancelOrders)
             {
+                TryFindPositionsInJournalAfterReconnect();
+
                 int countRejectOrders = TryCancelClosingOrders();
 
                 if (countRejectOrders > 0)
