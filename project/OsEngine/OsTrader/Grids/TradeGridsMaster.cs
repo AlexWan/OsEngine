@@ -258,9 +258,11 @@ namespace OsEngine.OsTrader.Grids
         }
 
         /// <summary>
-        /// Closes every open grid window without the delete confirmation modal. The robot delete path uses it
-        /// inside the UI segment, so a live operator dialog is never involved
+        /// Closes every open grid window without the delete confirmation modal
         /// </summary>
+        /// <remarks>
+        /// The robot delete UI segment is the caller. An off-thread call marshals close with a 5 second cap
+        /// </remarks>
         public void CloseGridWindows()
         {
             for (int j = _tradeGridUis.Count - 1; j >= 0; j--)

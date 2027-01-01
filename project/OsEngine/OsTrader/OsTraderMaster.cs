@@ -2377,14 +2377,17 @@ namespace OsEngine.OsTrader
         /// Delete one robot from any thread. Inbound server feeds are detached first, the UI segment
         /// is dispatched with a timeout, then persistence and the heavy teardown follow
         /// </summary>
-        public void DeleteRobot(BotPanel panel)
+        /// <summary>
+        /// Delete one robot. Returns false when deletion of this panel is already in progress, true otherwise
+        /// </summary>
+        public bool DeleteRobot(BotPanel panel)
         {
             try
             {
                 if (PanelsArray == null ||
                     panel == null)
                 {
-                    return;
+                    return true;
                 }
 
                 if (TabsScreenerIsActive(panel))
@@ -2397,14 +2400,14 @@ namespace OsEngine.OsTrader
                         if (screenerTabs[i].IsLoadTabs == true)
                         {
                             SendNewLogMessage(OsLocalization.Trader.Label183, LogMessageType.Error);
-                            return;
+                            return true;
                         }
                     }
                 }
 
                 if (panel.TryBeginDelete() == false)
                 {
-                    return;
+                    return false;
                 }
 
                 panel.MarkDeleting();
@@ -2455,9 +2458,10 @@ namespace OsEngine.OsTrader
                         {
                             ReloadActiveBot(nextPanel);
                         }
-
-                        ReloadRiskJournals();
                     }
+
+                    // Risk journals are rebuilt for every deletion, not only of the active robot
+                    ReloadRiskJournals();
                 };
 
                 Dispatcher uiDispatcher = Application.Current?.Dispatcher;
@@ -2489,6 +2493,8 @@ namespace OsEngine.OsTrader
             {
                 SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
+
+            return true;
         }
 
         /// <summary>
@@ -2541,13 +2547,13 @@ namespace OsEngine.OsTrader
             }
         }
 
-        public void DeleteRobotByInstance(BotPanel bot)
+        public bool DeleteRobotByInstance(BotPanel bot)
         {
             try
             {
                 if (PanelsArray == null)
                 {
-                    return;
+                    return true;
                 }
 
                 BotPanel target = null;
@@ -2565,7 +2571,7 @@ namespace OsEngine.OsTrader
                 }
 
                 // Deleting does not require the robot to be the active one
-                DeleteRobot(target);
+                return DeleteRobot(target);
             }
             catch (TimeoutException)
             {
@@ -2575,6 +2581,8 @@ namespace OsEngine.OsTrader
             {
                 SendNewLogMessage(error.ToString(), LogMessageType.Error);
             }
+
+            return true;
         }
 
         /// <summary>

@@ -359,7 +359,8 @@ namespace OsEngine.OsTrader.Grids
 
         public void RePaintGrid()
         {
-            if (RePaintSettingsEvent != null)
+            // A deleted grid must never marshal a repaint into a possibly blocked UI thread
+            if (_isDeleted == false && RePaintSettingsEvent != null)
             {
                 RePaintSettingsEvent();
             }
@@ -367,7 +368,7 @@ namespace OsEngine.OsTrader.Grids
 
         public void FullRePaintGrid()
         {
-            if (FullRePaintGridEvent != null)
+            if (_isDeleted == false && FullRePaintGridEvent != null)
             {
                 FullRePaintGridEvent();
             }
