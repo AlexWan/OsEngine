@@ -327,6 +327,28 @@ namespace OsEngine.OsTrader.Grids
             }
         }
 
+        /// <summary>
+        /// Stop the worker loop and cut the tab feeds. Called before the UI segment of robot deletion
+        /// </summary>
+        public void MarkDeleting()
+        {
+            _isDeleted = true;
+
+            Regime = TradeGridRegime.Off;
+
+            if (Tab != null)
+            {
+                Tab.NewTickEvent -= Tab_NewTickEvent;
+                Tab.PositionOpeningSuccesEvent -= Tab_PositionOpeningSuccesEvent;
+                Tab.PositionClosingSuccesEvent -= Tab_PositionClosingSuccesEvent;
+                Tab.PositionStopActivateEvent -= Tab_PositionStopActivateEvent;
+                Tab.PositionOpeningFailEvent -= Tab_PositionOpeningFailEvent;
+                Tab.PositionClosingFailEvent -= Tab_PositionClosingFailEvent;
+                Tab.MyTradeEvent -= Tab_MyTradeEvent;
+                Tab.OrderUpdateEvent -= Tab_OrderUpdateEvent;
+            }
+        }
+
         public void Save()
         {
             if (NeedToSaveEvent != null)

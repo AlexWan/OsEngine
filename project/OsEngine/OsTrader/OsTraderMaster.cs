@@ -2375,7 +2375,7 @@ namespace OsEngine.OsTrader
 
         /// <summary>
         /// Delete one robot from any thread. Inbound server feeds are detached first, the UI segment
-        /// is dispatched with a hard timeout, then persistence and the heavy teardown follow
+        /// is dispatched with a timeout, then persistence and the heavy teardown follow
         /// </summary>
         public void DeleteRobot(BotPanel panel)
         {
@@ -2459,7 +2459,7 @@ namespace OsEngine.OsTrader
                 if (uiDispatcher != null &&
                     uiDispatcher.CheckAccess() == false)
                 {
-                    // Segment is finite: blocking feeds were detached above; timeout aborts even a stuck dispatcher
+                    // Timeout fires only while the dispatcher pumps. A hard-blocked UI thread defeats it
                     uiDispatcher.Invoke(uiSegment, TimeSpan.FromSeconds(DeleteSegmentTimeoutSeconds));
                 }
                 else

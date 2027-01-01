@@ -53,6 +53,24 @@ namespace OsEngine.OsTrader.Grids
             SaveGrids();
         }
 
+        /// <summary>
+        /// Stop every grid worker and cut its tab feeds before robot teardown
+        /// </summary>
+        public void MarkDeleting()
+        {
+            if (TradeGrids == null)
+            {
+                return;
+            }
+
+            TradeGrid[] grids = TradeGrids.ToArray();
+
+            for (int i = 0; i < grids.Length; i++)
+            {
+                grids[i]?.MarkDeleting();
+            }
+        }
+
         public void Delete()
         {
             _tab = null;

@@ -354,7 +354,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     _chartMaster.Clear();
                 }
 
-                if (GridsMaster != null)
+                // DeleteAtNum raises interactive confirmation and live grid worker calls: unbounded on the UI thread.
+                // On deletion GridsMaster.Delete() destroys the grids in the heavy phase on its own thread.
+                if (GridsMaster != null && _isDelete == false)
                 {
                     GridsMaster.Clear();
                 }
@@ -409,6 +411,12 @@ namespace OsEngine.OsTrader.Panels.Tab
                 _chartMaster.IndicatorUpdateEvent -= _chartMaster_IndicatorUpdateEvent;
                 _chartMaster.IndicatorManuallyCreateEvent -= _chartMaster_IndicatorManuallyCreateEvent;
                 _chartMaster.IndicatorManuallyDeleteEvent -= _chartMaster_IndicatorManuallyDeleteEvent;
+            }
+
+            // A running grid worker re-enters the UI through repaint events. It must fall silent first
+            if (GridsMaster != null)
+            {
+                GridsMaster.MarkDeleting();
             }
         }
 
