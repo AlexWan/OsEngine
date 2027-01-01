@@ -124,7 +124,7 @@ namespace OsEngine.OsTrader.Grids
             result += MaxDistanceToOrdersPercent + "@";
             result += OpenOrdersMakerOnly + "@";
             result += CloseForcedRegimeOrderType.ToString() + "@";
-            result += "@";
+            result += MakerHysteresisTicks + "@";
             result += "@";
 
             result += "%";
@@ -222,6 +222,15 @@ namespace OsEngine.OsTrader.Grids
                 catch
                 {
                     CloseForcedRegimeOrderType = OrderPriceType.Market;
+                }
+
+                try
+                {
+                    MakerHysteresisTicks = Convert.ToInt32(values[16]);
+                }
+                catch
+                {
+                    MakerHysteresisTicks = 2;
                 }
 
                 // non trade periods
@@ -492,6 +501,9 @@ namespace OsEngine.OsTrader.Grids
         public decimal MaxDistanceToOrdersPercent = 0;
 
         public bool OpenOrdersMakerOnly = true;
+
+        // Active orders within this band are held in need to stop cancel/re-place churn at the maker boundary.
+        public int MakerHysteresisTicks = 2;
 
         public OrderPriceType CloseForcedRegimeOrderType = OrderPriceType.Market;
 
@@ -3097,7 +3109,8 @@ namespace OsEngine.OsTrader.Grids
                     }
 
                     if (OpenOrdersMakerOnly
-                        && curLine.PriceEnter > lastPrice)
+                        && curLine.PriceEnter > lastPrice
+                        && !IsWithinMakerHysteresis(curLine, lastPrice))
                     {
                         continue;
                     }
@@ -3146,7 +3159,8 @@ namespace OsEngine.OsTrader.Grids
                     }
 
                     if (OpenOrdersMakerOnly
-                        && curLine.PriceEnter < lastPrice)
+                        && curLine.PriceEnter < lastPrice
+                        && !IsWithinMakerHysteresis(curLine, lastPrice))
                     {
                         continue;
                     }
@@ -3160,6 +3174,17 @@ namespace OsEngine.OsTrader.Grids
                 }
             }
             return linesWithOrdersToOpenNeed;
+        }
+
+        private bool IsWithinMakerHysteresis(TradeGridLine curLine, decimal lastPrice)
+        {
+            if (MakerHysteresisTicks <= 0
+                || curLine.Position == null
+                || curLine.Position.OpenActive == false)
+            {
+                return false;
+            }
+            return Math.Abs(curLine.PriceEnter - lastPrice) <= MakerHysteresisTicks * Tab.Security.PriceStep;
         }
 
         public List<TradeGridLine> GetLinesWithOpenOrdersFact()
