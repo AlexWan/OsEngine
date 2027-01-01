@@ -228,6 +228,15 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
         private bool _marginMigratedWarned;
 
+        // The same fill reaches MyTradeEvent from the stream and from the GetOrderStatus re-load; the triple key dedups it
+        private readonly HashSet<string> _myTradeKeys = new HashSet<string>(StringComparer.Ordinal);
+
+        private readonly Queue<string> _myTradeKeyOrder = new Queue<string>();
+
+        private readonly object _myTradeKeysLocker = new object();
+
+        private const int MyTradeKeysFifoBound = 10000;
+
         private bool _extendedMarketData;
 
         #endregion
@@ -2161,7 +2170,7 @@ namespace OsEngine.Market.Servers.Binance.Spot
                                 }
                                 case BinanceUserDataFrame.ExecutionReport:
                                 {
-                                    UpdateOrderAndMyTrade(mes);
+                                    UpdateOrderAndMyTrade(mes, messsage.ExchangeType);
                                     break;
                                 }
                                 case BinanceUserDataFrame.OutboundAccountPosition:
@@ -2391,13 +2400,52 @@ namespace OsEngine.Market.Servers.Binance.Spot
             return null;
         }
 
-        private void UpdateOrderAndMyTrade(string mes)
+        // WS-API user data streams are account-wide; the Margin subscription mirrors reports cross-session
+        private bool ShouldTransitExecutionReport(BinanceExchangeType origin)
+        {
+            return origin != BinanceExchangeType.MarginExchange || !_marginUdsMigrated;
+        }
+
+        // WS-API payloads carry no portfolio marker; the stream point derives the dedup prefix from the frame origin
+        private static string GetPortfolioPrefix(BinanceExchangeType exchangeType)
+        {
+            return exchangeType == BinanceExchangeType.MarginExchange ? "BinanceMargin" : "BinanceSpot";
+        }
+
+        private bool TryRegisterMyTradeKey(string key)
+        {
+            lock (_myTradeKeysLocker)
+            {
+                if (_myTradeKeys.Contains(key))
+                {
+                    return false;
+                }
+
+                _myTradeKeys.Add(key);
+                _myTradeKeyOrder.Enqueue(key);
+
+                if (_myTradeKeyOrder.Count > MyTradeKeysFifoBound)
+                {
+                    _myTradeKeys.Remove(_myTradeKeyOrder.Dequeue());
+                }
+
+                return true;
+            }
+        }
+
+        private void UpdateOrderAndMyTrade(string mes, BinanceExchangeType origin)
         {
             try
             {
                 ExecutionReportEvent orders = JsonConvert.DeserializeAnonymousType(mes, new ExecutionReportEvent());
 
                 ExecutionReport order = orders.@event;
+
+                if (!ShouldTransitExecutionReport(origin))
+                {
+                    SendLogMessage("executionReport mirrored from " + origin + " UDS dropped on migrated account. Symbol: " + order.s + " i=" + order.i + " x=" + order.x + " t=" + order.t + " T=" + order.T, LogMessageType.System);
+                    return;
+                }
 
                 string orderNumUserInString = order.C.Replace("x-RKXTQ2AK", "");
 
@@ -2580,7 +2628,14 @@ namespace OsEngine.Market.Servers.Binance.Spot
                         }
                     }
 
-                    MyTradeEvent?.Invoke(trade);
+                    string tradeId = order.t;
+                    bool emitTrade = string.IsNullOrEmpty(tradeId) || tradeId == "-1" || tradeId == "0"
+                        || TryRegisterMyTradeKey(GetPortfolioPrefix(origin) + ":" + order.s + ":" + tradeId);
+
+                    if (emitTrade)
+                    {
+                        MyTradeEvent?.Invoke(trade);
+                    }
                 }
                 else if (order.x == "EXPIRED")
                 {
@@ -3395,9 +3450,18 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
                 if (tradesSpot != null)
                 {
+                    string portfolioPrefix = myOrderActualOnBoard.PortfolioNumber;
+
                     for (int i = 0; i < tradesSpot.Count; i++)
                     {
-                        MyTradeEvent?.Invoke(tradesSpot[i]);
+                        string tradeId = tradesSpot[i].NumberTrade;
+                        bool emitTrade = string.IsNullOrEmpty(portfolioPrefix) || string.IsNullOrEmpty(tradeId) || tradeId == "-1" || tradeId == "0"
+                            || TryRegisterMyTradeKey(portfolioPrefix + ":" + tradesSpot[i].SecurityNameCode + ":" + tradeId);
+
+                        if (emitTrade)
+                        {
+                            MyTradeEvent?.Invoke(tradesSpot[i]);
+                        }
                     }
                 }
             }
