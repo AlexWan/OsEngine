@@ -67,6 +67,8 @@ namespace OsEngine.OsOptimizer
 
             _needToStop = false;
             _servers = new List<OptimizerServer>();
+            // Start recreates _servers. Servers that never reach a removal point (successful TestBot) must not survive here
+            _serverLogHandlers.Clear();
             _countAllServersMax = 0;
             _countAllServersEndTest = 0;
             _serverNum = 1;
@@ -1135,6 +1137,14 @@ namespace OsEngine.OsOptimizer
             {
                 server.TestingEndEvent -= server_TestingEndEvent;
                 server.TestingProgressChangeEvent -= server_TestingProgressChangeEvent;
+
+                Action<string, LogMessageType> serverLogHandler;
+                if (_serverLogHandlers.TryGetValue(server, out serverLogHandler))
+                {
+                    server.LogMessageEvent -= serverLogHandler;
+                    _serverLogHandlers.Remove(server);
+                }
+
                 _servers.Remove(server);
             }
 
@@ -1246,10 +1256,19 @@ namespace OsEngine.OsOptimizer
             // а не в конструкторе сервера (его создаёт ServerMaster без знания о мастере)
             server.WatchdogTimeoutSeconds = _master.HangingTestTimeoutSeconds;
 
+            int serverNumber = server.NumberServer;
+            Action<string, LogMessageType> serverLogHandler = (message, type) =>
+            {
+                ServerLogMessageEvent?.Invoke(message, type, serverNumber);
+            };
+
+            // Same lock as _servers: removal paths hold it and must see the bridge paired with the server
             lock (_serverRemoveLocker)
             {
                 _serverNum++;
                 _servers.Add(server);
+                _serverLogHandlers[server] = serverLogHandler;
+                server.LogMessageEvent += serverLogHandler;
             }
 
             if (needToDelete)
@@ -1822,6 +1841,8 @@ namespace OsEngine.OsOptimizer
 
         private object _serverRemoveLocker = new object();
 
+        private Dictionary<OptimizerServer, Action<string, LogMessageType>> _serverLogHandlers = new Dictionary<OptimizerServer, Action<string, LogMessageType>>();
+
         private List<TimeSpan> _testBotsTime = new List<TimeSpan>();
 
         private void server_TestingEndEvent(int serverNum, TimeSpan testTime)
@@ -1884,6 +1905,14 @@ namespace OsEngine.OsOptimizer
                         {
                             _servers[i].TestingEndEvent -= server_TestingEndEvent;
                             _servers[i].TestingProgressChangeEvent -= server_TestingProgressChangeEvent;
+
+                            Action<string, LogMessageType> serverLogHandler;
+                            if (_serverLogHandlers.TryGetValue(_servers[i], out serverLogHandler))
+                            {
+                                _servers[i].LogMessageEvent -= serverLogHandler;
+                                _serverLogHandlers.Remove(_servers[i]);
+                            }
+
                             server = _servers[i];
                             _servers.RemoveAt(i);
                             break;
@@ -1982,6 +2011,9 @@ namespace OsEngine.OsOptimizer
         }
 
         public event Action<string, LogMessageType> LogMessageEvent;
+
+        // Relayed server-side messages. The last argument is NumberServer of the emitting OptimizerServer
+        public event Action<string, LogMessageType, int> ServerLogMessageEvent;
 
         #endregion
     }
