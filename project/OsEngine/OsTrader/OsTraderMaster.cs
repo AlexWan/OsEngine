@@ -2375,10 +2375,8 @@ namespace OsEngine.OsTrader
 
         /// <summary>
         /// Delete one robot from any thread. Inbound server feeds are detached first, the UI segment
-        /// is dispatched with a timeout, then persistence and the heavy teardown follow
-        /// </summary>
-        /// <summary>
-        /// Delete one robot. Returns false when deletion of this panel is already in progress, true otherwise
+        /// is dispatched with a timeout, then persistence and the heavy teardown follow.
+        /// Returns false when deletion of this panel is already in progress, true otherwise
         /// </summary>
         public bool DeleteRobot(BotPanel panel)
         {
