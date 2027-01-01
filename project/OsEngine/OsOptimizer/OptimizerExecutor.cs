@@ -1408,6 +1408,7 @@ namespace OsEngine.OsOptimizer
 
                 if (bot.Parameters.Count != parameters.Count)
                 {
+                    SendLogMessage("Optimizer. Bot parameter count mismatch. Bot: " + botName + ", expected " + parameters.Count + ", got " + bot.Parameters.Count, LogMessageType.Error);
                     return null;
                 }
             }
