@@ -168,7 +168,76 @@ namespace OsEngine.OsTrader.Panels
             }
         }
 
+        /// <summary>
+        /// Tabs captured by MarkDeleting or DeleteUi and replayed in TeardownHeavy
+        /// </summary>
+        private List<IIBotTab> _tabsToDelete;
+
+        /// <summary>
+        /// Delete-in-progress latch. The second concurrent delete of the same panel must be a no-op: a parallel
+        /// second teardown would double connector, journal and risk-manager disposal
+        /// </summary>
+        private int _deleteStarted;
+
+        /// <summary>
+        /// Latches the delete-in-progress flag. Returns false when deletion of this panel has already started
+        /// </summary>
+        public bool TryBeginDelete()
+        {
+            return System.Threading.Interlocked.CompareExchange(ref _deleteStarted, 1, 0) == 0;
+        }
+
+        /// <summary>
+        /// First deletion step from any thread: the flag plus detaching silences inbound feeds
+        /// so no handler can re-enter the teardown while the UI segment runs
+        /// </summary>
+        public void MarkDeleting()
+        {
+            try
+            {
+                OsTraderMaster.CriticalErrorEvent -= OsTraderMaster_CriticalErrorEvent;
+
+                if (_riskManager != null)
+                {
+                    _riskManager.RiskManagerAlarmEvent -= _riskManager_RiskManagerAlarmEvent;
+                }
+
+                List<IIBotTab> tabsSnapshot = GetBotTabsSnapshot();
+
+                for (int i = 0; i < tabsSnapshot.Count; i++)
+                {
+                    try
+                    {
+                        if (tabsSnapshot[i] is BotTabSimple simpleTab)
+                        {
+                            simpleTab.DetachServerEvents();
+                        }
+                    }
+                    catch (Exception error)
+                    {
+                        SafeLogError("BotPanel " + NameStrategyUniq + " MarkDeleting detach failed on tab[" + i + "] "
+                            + tabsSnapshot[i].TabType + " " + tabsSnapshot[i].TabName + ": " + error.ToString());
+                    }
+                }
+
+                _tabsToDelete = tabsSnapshot;
+            }
+            catch (Exception error)
+            {
+                SafeLogError(error.ToString());
+            }
+        }
+
         public void Delete()
+        {
+            DeleteUi();
+            TeardownHeavy();
+        }
+
+        /// <summary>
+        /// UI-thread segment of deletion: window close, paint stop, Clear and interop teardown of the tabs
+        /// </summary>
+        public void DeleteUi()
         {
             try
             {
@@ -192,16 +261,8 @@ namespace OsEngine.OsTrader.Panels
 
                 OsTraderMaster.CriticalErrorEvent -= OsTraderMaster_CriticalErrorEvent;
 
-                if (_riskManager != null)
-                {
-                    _riskManager.RiskManagerAlarmEvent -= _riskManager_RiskManagerAlarmEvent;
-                    _riskManager.Delete();
-                    _riskManager = null;
-                }
-
-                // Snapshot first, then teardown of each tab outside the locker,
-                // then the list reset under the locker (sequential, BUG-0359)
-                List<IIBotTab> tabsSnapshot = GetBotTabsSnapshot();
+                List<IIBotTab> tabsSnapshot = _tabsToDelete ?? GetBotTabsSnapshot();
+                _tabsToDelete = tabsSnapshot;
 
                 for (int i = 0; i < tabsSnapshot.Count; i++)
                 {
@@ -231,7 +292,15 @@ namespace OsEngine.OsTrader.Panels
 
                         try
                         {
-                            tabsSnapshot[i].Delete();
+                            // simple tabs split UI and heavy teardown; screener tabs keep the single-pass Delete
+                            if (tabsSnapshot[i] is BotTabSimple simpleTab)
+                            {
+                                simpleTab.DeleteUi();
+                            }
+                            else
+                            {
+                                tabsSnapshot[i].Delete();
+                            }
                         }
                         catch (Exception error)
                         {
@@ -259,6 +328,63 @@ namespace OsEngine.OsTrader.Panels
                     }
 
                     _botTabs = null;
+                }
+
+                if (_tabBotTab != null)
+                {
+                    _tabBotTab.SelectionChanged -= _tabBotTab_SelectionChanged;
+                    _tabBotTab = null;
+                }
+
+                _gridChart = null;
+                _hostChart = null;
+                _hostGlass = null;
+                _hostOpenDeals = null;
+                _hostCloseDeals = null;
+                _rectangle = null;
+                _hostAlerts = null;
+                _textBoxLimitPrice = null;
+                _gridChartControlPanel = null;
+                _tabControlControl = null;
+            }
+            catch (Exception error)
+            {
+                SafeLogError(error.ToString());
+            }
+        }
+
+        /// <summary>
+        /// Worker-thread segment of deletion: tab heavy parts, risk manager, files and the final event
+        /// </summary>
+        public void TeardownHeavy()
+        {
+            try
+            {
+                List<IIBotTab> tabsSnapshot = _tabsToDelete ?? GetBotTabsSnapshot();
+
+                for (int i = 0; i < tabsSnapshot.Count; i++)
+                {
+                    if (tabsSnapshot[i] is BotTabSimple simpleTab)
+                    {
+                        try
+                        {
+                            simpleTab.TeardownHeavy();
+                        }
+                        catch (Exception error)
+                        {
+                            SafeLogError("BotPanel " + NameStrategyUniq + " Delete TeardownHeavy failed on tab[" + i + "] "
+                                + simpleTab.TabType + " " + simpleTab.TabName + ": " + error.ToString());
+                        }
+                    }
+                }
+
+                _tabsToDelete = null;
+
+                if (_riskManager != null)
+                {
+                    _riskManager.RiskManagerAlarmEvent -= _riskManager_RiskManagerAlarmEvent;
+                    _riskManager.Delete();
+                    _riskManager = null;
                 }
 
                 // BUG-0696: guard on the WHOLE block — a throw in File.Delete must not
@@ -311,23 +437,6 @@ namespace OsEngine.OsTrader.Panels
                     SafeLogError(error.ToString());
                 }
                 Parameters = null;
-
-                if (_tabBotTab != null)
-                {
-                    _tabBotTab.SelectionChanged -= _tabBotTab_SelectionChanged;
-                    _tabBotTab = null;
-                }
-
-                _gridChart = null;
-                _hostChart = null;
-                _hostGlass = null;
-                _hostOpenDeals = null;
-                _hostCloseDeals = null;
-                _rectangle = null;
-                _hostAlerts = null;
-                _textBoxLimitPrice = null;
-                _gridChartControlPanel = null;
-                _tabControlControl = null;
 
                 if (DeleteEvent != null)
                 {

@@ -327,6 +327,28 @@ namespace OsEngine.OsTrader.Grids
             }
         }
 
+        /// <summary>
+        /// Stop the worker loop and cut the tab feeds. Called before the UI segment of robot deletion
+        /// </summary>
+        public void MarkDeleting()
+        {
+            _isDeleted = true;
+
+            Regime = TradeGridRegime.Off;
+
+            if (Tab != null)
+            {
+                Tab.NewTickEvent -= Tab_NewTickEvent;
+                Tab.PositionOpeningSuccesEvent -= Tab_PositionOpeningSuccesEvent;
+                Tab.PositionClosingSuccesEvent -= Tab_PositionClosingSuccesEvent;
+                Tab.PositionStopActivateEvent -= Tab_PositionStopActivateEvent;
+                Tab.PositionOpeningFailEvent -= Tab_PositionOpeningFailEvent;
+                Tab.PositionClosingFailEvent -= Tab_PositionClosingFailEvent;
+                Tab.MyTradeEvent -= Tab_MyTradeEvent;
+                Tab.OrderUpdateEvent -= Tab_OrderUpdateEvent;
+            }
+        }
+
         public void Save()
         {
             if (NeedToSaveEvent != null)
@@ -337,7 +359,8 @@ namespace OsEngine.OsTrader.Grids
 
         public void RePaintGrid()
         {
-            if (RePaintSettingsEvent != null)
+            // A deleted grid must never marshal a repaint into a possibly blocked UI thread
+            if (_isDeleted == false && RePaintSettingsEvent != null)
             {
                 RePaintSettingsEvent();
             }
@@ -345,7 +368,7 @@ namespace OsEngine.OsTrader.Grids
 
         public void FullRePaintGrid()
         {
-            if (FullRePaintGridEvent != null)
+            if (_isDeleted == false && FullRePaintGridEvent != null)
             {
                 FullRePaintGridEvent();
             }
@@ -467,14 +490,18 @@ namespace OsEngine.OsTrader.Grids
 
                 _regime = value;
 
-                if (FullRePaintGridEvent != null)
+                // The delete path may run while the UI thread is blocked: repaint must never marshal into it
+                if (_isDeleted == false)
                 {
-                    FullRePaintGridEvent();
-                }
+                    if (FullRePaintGridEvent != null)
+                    {
+                        FullRePaintGridEvent();
+                    }
 
-                if (RePaintSettingsEvent != null)
-                {
-                    RePaintSettingsEvent();
+                    if (RePaintSettingsEvent != null)
+                    {
+                        RePaintSettingsEvent();
+                    }
                 }
             }
         }

@@ -53,6 +53,24 @@ namespace OsEngine.OsTrader.Grids
             SaveGrids();
         }
 
+        /// <summary>
+        /// Stop every grid worker and cut its tab feeds before robot teardown
+        /// </summary>
+        public void MarkDeleting()
+        {
+            if (TradeGrids == null)
+            {
+                return;
+            }
+
+            TradeGrid[] grids = TradeGrids.ToArray();
+
+            for (int i = 0; i < grids.Length; i++)
+            {
+                grids[i]?.MarkDeleting();
+            }
+        }
+
         public void Delete()
         {
             _tab = null;
@@ -237,6 +255,36 @@ namespace OsEngine.OsTrader.Grids
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Closes every open grid window without the delete confirmation modal
+        /// </summary>
+        /// <remarks>
+        /// The robot delete UI segment is the caller. An off-thread call marshals close with a 5 second cap
+        /// </remarks>
+        public void CloseGridWindows()
+        {
+            for (int j = _tradeGridUis.Count - 1; j >= 0; j--)
+            {
+                TradeGridUi uiGrid = _tradeGridUis[j];
+
+                if (uiGrid == null)
+                {
+                    continue;
+                }
+
+                if (uiGrid.Dispatcher.CheckAccess() == false)
+                {
+                    uiGrid.Dispatcher.Invoke(new Action(uiGrid.Close), TimeSpan.FromSeconds(5));
+                }
+                else
+                {
+                    uiGrid.Close();
+                }
+            }
+
+            _tradeGridUis.Clear();
         }
 
         private List<TradeGridUi> _tradeGridUis = new List<TradeGridUi>();

@@ -1303,7 +1303,11 @@ namespace OsEngine.MCP.Modules
 
             DetachBotLog(botToDelete);
 
-            InvokeOnUiThread(() => master.DeleteRobotByInstance(botToDelete), "bot_delete");
+            // DeleteRobotByInstance dispatches a time-capped UI segment itself and caps the teardown wait
+            if (master.DeleteRobotByInstance(botToDelete) == false)
+            {
+                throw new ArgumentException($"Deletion in progress for robot '{deletedName}'");
+            }
 
             return new
             {

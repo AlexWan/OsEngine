@@ -354,7 +354,9 @@ namespace OsEngine.OsTrader.Panels.Tab
                     _chartMaster.Clear();
                 }
 
-                if (GridsMaster != null)
+                // DeleteAtNum raises interactive confirmation and live grid worker calls: unbounded on the UI thread.
+                // On deletion GridsMaster.Delete() destroys the grids in the heavy phase on its own thread.
+                if (GridsMaster != null && _isDelete == false)
                 {
                     GridsMaster.Clear();
                 }
@@ -371,32 +373,154 @@ namespace OsEngine.OsTrader.Panels.Tab
         private volatile bool _isDelete;
 
         /// <summary>
+        /// Silence every inbound feed before teardown: the flag turns guarded handlers into no-ops
+        /// and the unsubscriptions cut connector, journal and chart streams from any thread
+        /// </summary>
+        public void DetachServerEvents()
+        {
+            _isDelete = true;
+
+            if (_connector != null)
+            {
+                _connector.OrderChangeEvent -= _connector_OrderChangeEvent;
+                _connector.CancelOrderFailEvent -= _connector_CancelOrderFailEvent;
+                _connector.MyTradeEvent -= _connector_MyTradeEvent;
+                _connector.BestBidAskChangeEvent -= _connector_BestBidAskChangeEvent;
+                _connector.GlassChangeEvent -= _connector_GlassChangeEvent;
+                _connector.TimeChangeEvent -= _connector_TimeServerChangeEvent;
+                _connector.NewCandlesChangeEvent -= LogicToEndCandle;
+                _connector.LastCandlesChangeEvent -= LogicToUpdateLastCandle;
+                _connector.TickChangeEvent -= _connector_TickChangeEvent;
+                _connector.ConnectorStartedReconnectEvent -= _connector_ConnectorStartedReconnectEvent;
+                _connector.PortfolioOnExchangeChangedEvent -= _connector_PortfolioOnExchangeChangedEvent;
+                _connector.SecuritySubscribeEvent -= _connector_SecuritySubscribeEvent;
+                _connector.DialogClosed -= _connector_DialogClosed;
+                _connector.FundingChangedEvent -= _connector_FundingChangedEvent;
+                _connector.NewVolume24hChangedEvent -= _connector_NewVolume24hChangedEvent;
+            }
+
+            if (_journal != null)
+            {
+                _journal.PositionStateChangeEvent -= _journal_PositionStateChangeEvent;
+                _journal.PositionNetVolumeChangeEvent -= _journal_PositionNetVolumeChangeEvent;
+                _journal.UserSelectActionEvent -= _journal_UserSelectActionEvent;
+            }
+
+            if (_chartMaster != null)
+            {
+                _chartMaster.IndicatorUpdateEvent -= _chartMaster_IndicatorUpdateEvent;
+                _chartMaster.IndicatorManuallyCreateEvent -= _chartMaster_IndicatorManuallyCreateEvent;
+                _chartMaster.IndicatorManuallyDeleteEvent -= _chartMaster_IndicatorManuallyDeleteEvent;
+            }
+
+            // A running grid worker re-enters the UI through repaint events. It must fall silent first
+            if (GridsMaster != null)
+            {
+                GridsMaster.MarkDeleting();
+            }
+        }
+
+        /// <summary>
         /// Remove tab and all child structures
         /// </summary>
         public void Delete()
         {
             try
             {
-                _isDelete = true;
+                DeleteUi();
+            }
+            catch (Exception error)
+            {
+                SetNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+
+            try
+            {
+                TeardownHeavy();
+            }
+            catch (Exception error)
+            {
+                SetNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+        }
+
+        /// <summary>
+        /// UI-side teardown of the tab. Interop destruction of controls stays on the UI thread
+        /// </summary>
+        public void DeleteUi()
+        {
+            try
+            {
+                if (GridsMaster != null)
+                {
+                    GridsMaster.CloseGridWindows();
+                }
+
+                if (_alerts != null)
+                {
+                    _alerts.Delete();
+                    _alerts.LogMessageEvent -= SetNewLogMessage;
+                    _alerts = null;
+                }
+
+                if (_chartMaster != null)
+                {
+                    _chartMaster.IndicatorUpdateEvent -= _chartMaster_IndicatorUpdateEvent;
+                    _chartMaster.IndicatorManuallyCreateEvent -= _chartMaster_IndicatorManuallyCreateEvent;
+                    _chartMaster.IndicatorManuallyDeleteEvent -= _chartMaster_IndicatorManuallyDeleteEvent;
+                    _chartMaster.Delete();
+                    _chartMaster.LogMessageEvent -= SetNewLogMessage;
+                    _chartMaster = null;
+                }
+
+                if (_marketDepthPainter != null)
+                {
+                    _marketDepthPainter.Delete();
+                    _marketDepthPainter.LogMessageEvent -= SetNewLogMessage;
+                    _marketDepthPainter = null;
+                }
+
+                if (_marketDepthIndicatorsMaster != null)
+                {
+                    _marketDepthIndicatorsMaster.Delete();
+                    _marketDepthIndicatorsMaster = null;
+                }
+
+                if (DeleteBotEvent != null)
+                {
+                    DeleteBotEvent(TabNum);
+                }
+
+                if (TabDeletedEvent != null)
+                {
+                    TabDeletedEvent();
+                }
+            }
+            catch (Exception error)
+            {
+                SetNewLogMessage(error.ToString(), LogMessageType.Error);
+            }
+        }
+
+        /// <summary>
+        /// Network, thread and file teardown of the tab. Run it only after DetachServerEvents silenced the feeds
+        /// </summary>
+        public void TeardownHeavy()
+        {
+            try
+            {
+                DetachServerEvents();
+
+                // Grid detach unsubscribes events on the connector instance: run it while the connector is still held
+                if (GridsMaster != null)
+                {
+                    GridsMaster.Delete();
+                    GridsMaster.LogMessageEvent -= SetNewLogMessage;
+                    GridsMaster = null;
+                }
 
                 if (_connector != null)
                 {
-                    _connector.OrderChangeEvent -= _connector_OrderChangeEvent;
-                    _connector.CancelOrderFailEvent -= _connector_CancelOrderFailEvent;
-                    _connector.MyTradeEvent -= _connector_MyTradeEvent;
-                    _connector.BestBidAskChangeEvent -= _connector_BestBidAskChangeEvent;
-                    _connector.GlassChangeEvent -= _connector_GlassChangeEvent;
-                    _connector.TimeChangeEvent -= _connector_TimeServerChangeEvent;
-                    _connector.NewCandlesChangeEvent -= LogicToEndCandle;
-                    _connector.LastCandlesChangeEvent -= LogicToUpdateLastCandle;
-                    _connector.TickChangeEvent -= _connector_TickChangeEvent;
-                    _connector.ConnectorStartedReconnectEvent -= _connector_ConnectorStartedReconnectEvent;
-                    _connector.PortfolioOnExchangeChangedEvent -= _connector_PortfolioOnExchangeChangedEvent;
-                    _connector.SecuritySubscribeEvent -= _connector_SecuritySubscribeEvent;
-                    _connector.DialogClosed -= _connector_DialogClosed;
-                    _connector.FundingChangedEvent -= _connector_FundingChangedEvent;
-                    _connector.NewVolume24hChangedEvent -= _connector_NewVolume24hChangedEvent;
-
                     // StopSeries lives inside connector.Delete(). The TFB must die only after it:
                     // otherwise the async candle starter sitting in PreLoad dereferences a deleted realization (NRE)
                     TimeFrameBuilder tfb = _connector.TimeFrameBuilder;
@@ -412,19 +536,9 @@ namespace OsEngine.OsTrader.Panels.Tab
 
                 if (_journal != null)
                 {
-                    _journal.PositionStateChangeEvent -= _journal_PositionStateChangeEvent;
-                    _journal.PositionNetVolumeChangeEvent -= _journal_PositionNetVolumeChangeEvent;
-                    _journal.UserSelectActionEvent -= _journal_UserSelectActionEvent;
                     _journal.Delete();
                     _journal.LogMessageEvent -= SetNewLogMessage;
                     _journal = null;
-                }
-
-                if (_alerts != null)
-                {
-                    _alerts.Delete();
-                    _alerts.LogMessageEvent -= SetNewLogMessage;
-                    _alerts = null;
                 }
 
                 if (_icebergMaker != null)
@@ -440,36 +554,6 @@ namespace OsEngine.OsTrader.Panels.Tab
                     ManualPositionSupport.Delete();
                     ManualPositionSupport.LogMessageEvent -= SetNewLogMessage;
                     ManualPositionSupport = null;
-                }
-
-                if (_chartMaster != null)
-                {
-                    _chartMaster.IndicatorUpdateEvent -= _chartMaster_IndicatorUpdateEvent;
-                    _chartMaster.IndicatorManuallyCreateEvent -= _chartMaster_IndicatorManuallyCreateEvent;
-                    _chartMaster.IndicatorManuallyDeleteEvent -= _chartMaster_IndicatorManuallyDeleteEvent;
-                    _chartMaster.Delete();
-                    _chartMaster.LogMessageEvent -= SetNewLogMessage;
-                    _chartMaster = null;
-                }
-
-                if (GridsMaster != null)
-                {
-                    GridsMaster.Delete();
-                    GridsMaster.LogMessageEvent -= SetNewLogMessage;
-                    GridsMaster = null;
-                }
-
-                if (_marketDepthPainter != null)
-                {
-                    _marketDepthPainter.Delete();
-                    _marketDepthPainter.LogMessageEvent -= SetNewLogMessage;
-                    _marketDepthPainter = null;
-                }
-
-                if (_marketDepthIndicatorsMaster != null)
-                {
-                    _marketDepthIndicatorsMaster.Delete();
-                    _marketDepthIndicatorsMaster = null;
                 }
 
                 if (PositionOpenerToStop != null)
@@ -489,16 +573,6 @@ namespace OsEngine.OsTrader.Panels.Tab
                     {
                         File.Delete(EnginePaths.Get(TabName + @"SettingsBot.txt"));
                     }
-                }
-
-                if (DeleteBotEvent != null)
-                {
-                    DeleteBotEvent(TabNum);
-                }
-
-                if (TabDeletedEvent != null)
-                {
-                    TabDeletedEvent();
                 }
 
                 if (StartProgram == StartProgram.IsOsTrader)
@@ -7882,6 +7956,8 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         void _icebergMaker_NewOrderNeedToCancel(Order order)
         {
+            if (_isDelete) return;
+
             _connector.OrderCancel(order);
         }
 
@@ -7890,6 +7966,8 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         void _icebergMaker_NewOrderNeedToExecute(Order order)
         {
+            if (_isDelete) return;
+
             if (StartProgram == StartProgram.IsOsTrader
                 && Connector.EmulatorIsOn == false
                 && order.TypeOrder == OrderPriceType.Market)
@@ -8022,6 +8100,8 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         private void _dealOpeningWatcher_DontOpenOrderDetectedEvent(Order order, Position deal)
         {
+            if (_isDelete) return;
+
             try
             {
                 _connector.OrderCancel(order);
@@ -8045,6 +8125,8 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         private void _journal_PositionStateChangeEvent(Position position)
         {
+            if (_isDelete) return;
+
             try
             {
                 if (position.State == PositionStateType.Deleted)
@@ -8224,6 +8306,8 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         private void _journal_PositionNetVolumeChangeEvent(Position position)
         {
+            if (_isDelete) return;
+
             if (PositionNetVolumeChangeEvent != null)
             {
                 PositionNetVolumeChangeEvent(position);
@@ -8357,6 +8441,8 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         private void _journal_UserSelectActionEvent(Position position, SignalType signalType)
         {
+            if (_isDelete) return;
+
             try
             {
                 if (signalType == SignalType.CloseAll)
@@ -8832,6 +8918,8 @@ namespace OsEngine.OsTrader.Panels.Tab
         /// </summary>
         private void _chartMaster_IndicatorUpdateEvent()
         {
+            if (_isDelete) return;
+
             if (IndicatorUpdateEvent != null)
             {
                 IndicatorUpdateEvent();
@@ -8840,6 +8928,8 @@ namespace OsEngine.OsTrader.Panels.Tab
 
         private void _chartMaster_IndicatorManuallyCreateEvent(IIndicator newIndicator)
         {
+            if (_isDelete) return;
+
             if (IndicatorManuallyCreateEvent != null)
             {
                 IndicatorManuallyCreateEvent(newIndicator, this);
@@ -8848,6 +8938,8 @@ namespace OsEngine.OsTrader.Panels.Tab
 
         private void _chartMaster_IndicatorManuallyDeleteEvent(IIndicator indicator)
         {
+            if (_isDelete) return;
+
             if (IndicatorManuallyDeleteEvent != null)
             {
                 IndicatorManuallyDeleteEvent(indicator, this);
