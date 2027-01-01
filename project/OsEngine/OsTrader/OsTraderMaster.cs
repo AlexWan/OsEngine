@@ -2467,7 +2467,7 @@ namespace OsEngine.OsTrader
                 if (uiDispatcher != null &&
                     uiDispatcher.CheckAccess() == false)
                 {
-                    // Timeout fires only while the dispatcher pumps. A hard-blocked UI thread defeats it
+                    // The timeout caps this wait only. It does not cancel the delegate already queued on the dispatcher
                     uiDispatcher.Invoke(uiSegment, TimeSpan.FromSeconds(DeleteSegmentTimeoutSeconds));
                 }
                 else
@@ -2484,7 +2484,8 @@ namespace OsEngine.OsTrader
             }
             catch (TimeoutException)
             {
-                // Timeout mode: the panel is detached and neither Save nor the heavy teardown ran; recovery is a process restart
+                // The timeout answers an error. The queued segment can still complete later on the UI thread
+                // The delete latch holds until restart. Recovery is a process restart
                 throw;
             }
             catch (Exception error)
