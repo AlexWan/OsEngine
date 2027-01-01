@@ -196,6 +196,9 @@ namespace OsEngine.Market.Servers.Bybit
             if (ServerStatus != ServerConnectStatus.Disconnect)
             {
                 ServerStatus = ServerConnectStatus.Disconnect;
+                _lastMessageTimeByTopic.Clear();
+                _topicResubscribeCount.Clear();
+                _topicNextResubscribeAllowedUtc.Clear();
                 DisconnectEvent?.Invoke();
             }
         }
@@ -2033,6 +2036,9 @@ namespace OsEngine.Market.Servers.Bybit
                 return;
             }
 
+            // stamping here keeps topic liveness independent from parser-queue congestion
+            StampTopic(Category.spot, GetTopicFromMessageHeader(e.Data));
+
             if (concurrentQueueMessagePublicWebSocket != null)
             {
                 concurrentQueueMessagePublicWebSocket?.Enqueue(e.Data + ".SPOT");
@@ -2050,6 +2056,8 @@ namespace OsEngine.Market.Servers.Bybit
             {
                 return;
             }
+
+            StampTopic(Category.linear, GetTopicFromMessageHeader(e.Data));
 
             if (concurrentQueueMessagePublicWebSocket != null)
             {
@@ -2069,6 +2077,8 @@ namespace OsEngine.Market.Servers.Bybit
                 return;
             }
 
+            StampTopic(Category.inverse, GetTopicFromMessageHeader(e.Data));
+
             if (concurrentQueueMessagePublicWebSocket != null)
             {
                 concurrentQueueMessagePublicWebSocket?.Enqueue(e.Data + ".INVERSE");
@@ -2086,6 +2096,8 @@ namespace OsEngine.Market.Servers.Bybit
             {
                 return;
             }
+
+            StampTopic(Category.option, GetTopicFromMessageHeader(e.Data));
 
             if (concurrentQueueMessagePublicWebSocket != null)
             {
@@ -2241,6 +2253,8 @@ namespace OsEngine.Market.Servers.Bybit
                     }
 
                     CheckSocketsAliveByLastMessage();
+
+                    CheckTopicsAlive(DateTime.UtcNow);
                 }
                 catch (Exception ex)
                 {
@@ -2342,6 +2356,217 @@ namespace OsEngine.Market.Servers.Bybit
             return false;
         }
 
+        #region Topic silence watchdog
+
+        // Silence thresholds by topic kind: depth-1 re-pushes every 3s; trades and tickers push only on change
+        private const double TopicSilenceSecondsPublicTrade = 300;
+        private const double TopicSilenceSecondsOrderBookDepth1 = 30;
+        private const double TopicSilenceSecondsOrderBookDefault = 300;
+        private const double TopicSilenceSecondsTickers = 120;
+        private const double TopicResubscribeMinIntervalSeconds = 60;
+        private const int TopicResubscribeFailuresLimit = 3;
+
+        private readonly ConcurrentDictionary<string, DateTime> _lastMessageTimeByTopic = new ConcurrentDictionary<string, DateTime>();
+        private readonly ConcurrentDictionary<string, int> _topicResubscribeCount = new ConcurrentDictionary<string, int>();
+        private readonly ConcurrentDictionary<string, DateTime> _topicNextResubscribeAllowedUtc = new ConcurrentDictionary<string, DateTime>();
+
+        private void CheckTopicsAlive(DateTime timeNow)
+        {
+            try
+            {
+                if (ServerStatus != ServerConnectStatus.Connect)
+                {
+                    return;
+                }
+
+                CheckPoolTopicsAlive(_webSocketPublicSpot, Category.spot, timeNow);
+                CheckPoolTopicsAlive(_webSocketPublicLinear, Category.linear, timeNow);
+                CheckPoolTopicsAlive(_webSocketPublicInverse, Category.inverse, timeNow);
+                CheckPoolTopicsAlive(_webSocketPublicOption, Category.option, timeNow);
+            }
+            catch (Exception ex)
+            {
+                SendLogMessage(ex.ToString(), LogMessageType.Error);
+            }
+        }
+
+        private void CheckPoolTopicsAlive(List<BybitSocketWrapper> pool, Category category, DateTime timeNow)
+        {
+            for (int i = 0; i < pool.Count; i++)
+            {
+                BybitSocketWrapper wrapper = pool[i];
+                WebSocket socket = wrapper.Socket;
+
+                if (socket == null
+                    || socket.ReadyState != WebSocketState.Open)
+                {
+                    continue;
+                }
+
+                // Subscriptions is a plain List mutated by Subscribe(); the watchdog works on a locked snapshot only
+                List<string> snapshot;
+                lock (wrapper.SubscriptionsLocker)
+                {
+                    snapshot = new List<string>(wrapper.Subscriptions);
+                }
+
+                for (int t = 0; t < snapshot.Count; t++)
+                {
+                    CheckTopicAlive(wrapper, category, snapshot[t], timeNow);
+                }
+            }
+        }
+
+        private void CheckTopicAlive(BybitSocketWrapper wrapper, Category category, string topic, DateTime timeNow)
+        {
+            string key = category + "." + topic;
+
+            DateTime last;
+            if (!_lastMessageTimeByTopic.TryGetValue(key, out last))
+            {
+                // first observation gives the topic the full silence timeout window
+                _lastMessageTimeByTopic[key] = timeNow;
+                return;
+            }
+
+            // give-up ends only with renewed traffic or socket replacement, never with a short silence
+            int count;
+            _topicResubscribeCount.TryGetValue(key, out count);
+
+            if (count >= TopicResubscribeFailuresLimit)
+            {
+                return;
+            }
+
+            double silenceSeconds = (timeNow - last).TotalSeconds;
+
+            if (silenceSeconds <= GetTopicSilenceThresholdSeconds(topic))
+            {
+                return;
+            }
+
+            DateTime nextAllowed;
+            if (_topicNextResubscribeAllowedUtc.TryGetValue(key, out nextAllowed)
+                && timeNow < nextAllowed)
+            {
+                return;
+            }
+
+            count++;
+            _topicResubscribeCount[key] = count;
+            _topicNextResubscribeAllowedUtc[key] = timeNow.AddSeconds(TopicResubscribeMinIntervalSeconds);
+
+            List<string> singleTopic = new List<string>();
+            singleTopic.Add(topic);
+
+            // the locker makes the socket re-read atomic against a seamless replacement
+            bool sent = false;
+            lock (_seamlessReconnectLocker)
+            {
+                WebSocket liveSocket = wrapper.Socket;
+
+                if (liveSocket != null
+                    && liveSocket.ReadyState == WebSocketState.Open)
+                {
+                    SendSubscriptionsBatched(liveSocket, singleTopic, "unsubscribe");
+                    SendSubscriptionsBatched(liveSocket, singleTopic, "subscribe");
+                    sent = true;
+                }
+            }
+
+            if (!sent)
+            {
+                // the attempt is charged only when the pair actually went out
+                _topicResubscribeCount[key] = count - 1;
+                _topicNextResubscribeAllowedUtc.TryRemove(key, out _);
+                return;
+            }
+
+            // the pair starts the silence window for this topic, reader stamps move it forward on real messages
+            _lastMessageTimeByTopic[key] = timeNow;
+
+            SendLogMessage($"Bybit public topic dead by silence, re-subscribed: {topic}, silence={silenceSeconds:F0}s", LogMessageType.System);
+
+            if (count == TopicResubscribeFailuresLimit)
+            {
+                SendLogMessage($"Bybit public topic still dead after {TopicResubscribeFailuresLimit} re-subscribes: {topic}. Socket is alive, full reconnect is not triggered", LogMessageType.Error);
+            }
+        }
+
+        private static double GetTopicSilenceThresholdSeconds(string topic)
+        {
+            if (topic.StartsWith("publicTrade."))
+            {
+                return TopicSilenceSecondsPublicTrade;
+            }
+
+            if (topic.StartsWith("orderbook.1."))
+            {
+                return TopicSilenceSecondsOrderBookDepth1;
+            }
+
+            if (topic.StartsWith("orderbook."))
+            {
+                return TopicSilenceSecondsOrderBookDefault;
+            }
+
+            if (topic.StartsWith("tickers."))
+            {
+                return TopicSilenceSecondsTickers;
+            }
+
+            return TopicSilenceSecondsOrderBookDefault;
+        }
+
+        private void StampTopic(Category category, string topic)
+        {
+            if (string.IsNullOrEmpty(topic))
+            {
+                return;
+            }
+
+            string key = category + "." + topic;
+            _lastMessageTimeByTopic[key] = DateTime.UtcNow;
+
+            int count;
+            if (_topicResubscribeCount.TryGetValue(key, out count)
+                && count > 0)
+            {
+                // the topic returned, the escalation resets only here, silence below the threshold never resets it
+                _topicResubscribeCount[key] = 0;
+                _topicNextResubscribeAllowedUtc.TryRemove(key, out _);
+            }
+        }
+
+        private void SeedTopicStampsAfterSocketReplacement(BybitSocketWrapper wrapper, Category category)
+        {
+            lock (wrapper.SubscriptionsLocker)
+            {
+                for (int t = 0; t < wrapper.Subscriptions.Count; t++)
+                {
+                    string key = category + "." + wrapper.Subscriptions[t];
+                    _lastMessageTimeByTopic[key] = DateTime.UtcNow;
+                    _topicResubscribeCount.TryRemove(key, out _);
+                    _topicNextResubscribeAllowedUtc.TryRemove(key, out _);
+                }
+            }
+        }
+
+        private static string GetTopicFromMessageHeader(string message)
+        {
+            if (message == null
+                || message.StartsWith("{\"topic\":\"") == false)
+            {
+                return null;
+            }
+
+            int end = message.IndexOf('"', 10);
+
+            return end < 0 ? null : message.Substring(10, end - 10);
+        }
+
+        #endregion Topic silence watchdog
+
         private bool TrySeamlessReconnectPublic(WebSocket deadSocket)
         {
             lock (_seamlessReconnectLocker)
@@ -2418,6 +2643,8 @@ namespace OsEngine.Market.Servers.Bybit
                     wrapper.ReconnectAttempts = 0;
 
                     SendLogMessage($"Bybit WebSocket {category} reconnected seamlessly, {wrapper.Subscriptions.Count} subscriptions restored", LogMessageType.System);
+
+                    SeedTopicStampsAfterSocketReplacement(wrapper, category);
 
                     return true;
                 }
@@ -2723,14 +2950,23 @@ namespace OsEngine.Market.Servers.Bybit
                         wrapperSpot.Socket?.SendAsync($"{{\"req_id\": \"trade0001\",  \"op\": \"subscribe\", \"args\": [\"{tradeTopic}\" ] }}");
                         wrapperSpot.Socket?.SendAsync($"{{\"req_id\": \"trade0001\",  \"op\": \"subscribe\", \"args\": [\"{depthTopic}\" ] }}");
 
-                        wrapperSpot.Subscriptions.Add(tradeTopic);
-                        wrapperSpot.Subscriptions.Add(depthTopic);
+                        lock (wrapperSpot.SubscriptionsLocker)
+                        {
+                            wrapperSpot.Subscriptions.Add(tradeTopic);
+                            wrapperSpot.Subscriptions.Add(depthTopic);
+                        }
+                        StampTopic(Category.spot, tradeTopic);
+                        StampTopic(Category.spot, depthTopic);
 
                         if (_extendedMarketData)
                         {
                             string tickerTopic = $"tickers.{security.Name}";
                             wrapperSpot.Socket?.SendAsync($"{{\"req_id\": \"trade0001\",  \"op\": \"subscribe\", \"args\": [\"{tickerTopic}\" ] }}");
-                            wrapperSpot.Subscriptions.Add(tickerTopic);
+                            lock (wrapperSpot.SubscriptionsLocker)
+                            {
+                                wrapperSpot.Subscriptions.Add(tickerTopic);
+                            }
+                            StampTopic(Category.spot, tickerTopic);
                         }
                     }
                 }
@@ -2791,8 +3027,13 @@ namespace OsEngine.Market.Servers.Bybit
 
                         // топики фиксируем до отправки: если сокет умрёт в момент подписки,
                         // seamless-реконнект восстановит подписки по этому списку
-                        wrapperLinear.Subscriptions.Add(tradeTopic);
-                        wrapperLinear.Subscriptions.Add(depthTopic);
+                        lock (wrapperLinear.SubscriptionsLocker)
+                        {
+                            wrapperLinear.Subscriptions.Add(tradeTopic);
+                            wrapperLinear.Subscriptions.Add(depthTopic);
+                        }
+                        StampTopic(Category.linear, tradeTopic);
+                        StampTopic(Category.linear, depthTopic);
 
                         if (wrapperLinear.Socket?.ReadyState == WebSocketState.Open)
                         {
@@ -2803,7 +3044,11 @@ namespace OsEngine.Market.Servers.Bybit
                         if (_extendedMarketData)
                         {
                             string tickerTopic = $"tickers.{symbolName}";
-                            wrapperLinear.Subscriptions.Add(tickerTopic);
+                            lock (wrapperLinear.SubscriptionsLocker)
+                            {
+                                wrapperLinear.Subscriptions.Add(tickerTopic);
+                            }
+                            StampTopic(Category.linear, tickerTopic);
 
                             if (wrapperLinear.Socket?.ReadyState == WebSocketState.Open)
                             {
@@ -2871,8 +3116,13 @@ namespace OsEngine.Market.Servers.Bybit
 
                         // топики фиксируем до отправки: если сокет умрёт в момент подписки,
                         // seamless-реконнект восстановит подписки по этому списку
-                        wrapperInverse.Subscriptions.Add(tradeTopic);
-                        wrapperInverse.Subscriptions.Add(depthTopic);
+                        lock (wrapperInverse.SubscriptionsLocker)
+                        {
+                            wrapperInverse.Subscriptions.Add(tradeTopic);
+                            wrapperInverse.Subscriptions.Add(depthTopic);
+                        }
+                        StampTopic(Category.inverse, tradeTopic);
+                        StampTopic(Category.inverse, depthTopic);
 
                         if (wrapperInverse.Socket?.ReadyState == WebSocketState.Open)
                         {
@@ -2883,7 +3133,11 @@ namespace OsEngine.Market.Servers.Bybit
                         if (_extendedMarketData)
                         {
                             string tickerTopic = $"tickers.{symbolName}";
-                            wrapperInverse.Subscriptions.Add(tickerTopic);
+                            lock (wrapperInverse.SubscriptionsLocker)
+                            {
+                                wrapperInverse.Subscriptions.Add(tickerTopic);
+                            }
+                            StampTopic(Category.inverse, tickerTopic);
 
                             if (wrapperInverse.Socket?.ReadyState == WebSocketState.Open)
                             {
@@ -2952,19 +3206,31 @@ namespace OsEngine.Market.Servers.Bybit
                     {
                         string optionTradeTopic = $"publicTrade.{baseCoin}";
                         wrapperOption.Socket.SendAsync($"{{\"req_id\": \"trade0001\",  \"op\": \"subscribe\", \"args\": [\"{optionTradeTopic}\" ] }}");
-                        wrapperOption.Subscriptions.Add(optionTradeTopic);
+                        lock (wrapperOption.SubscriptionsLocker)
+                        {
+                            wrapperOption.Subscriptions.Add(optionTradeTopic);
+                        }
+                        StampTopic(Category.option, optionTradeTopic);
                         _subscribedOptionTradeBaseCoins.Add(baseCoin);
                     }
 
                     string optionDepthTopic = $"orderbook.{marketDepthDeepOption}.{security.NameId}";
                     wrapperOption.Socket.SendAsync($"{{\"req_id\": \"trade0001\",  \"op\": \"subscribe\", \"args\": [\"{optionDepthTopic}\" ] }}"); // only 25 or 100 for options
-                    wrapperOption.Subscriptions.Add(optionDepthTopic);
+                    lock (wrapperOption.SubscriptionsLocker)
+                    {
+                        wrapperOption.Subscriptions.Add(optionDepthTopic);
+                    }
+                    StampTopic(Category.option, optionDepthTopic);
 
                     if (_extendedMarketData)
                     {
                         string optionTickerTopic = $"tickers.{security.NameId}";
                         wrapperOption.Socket.SendAsync($"{{\"req_id\": \"trade0001\",  \"op\": \"subscribe\", \"args\": [\"{optionTickerTopic}\" ] }}");
-                        wrapperOption.Subscriptions.Add(optionTickerTopic);
+                        lock (wrapperOption.SubscriptionsLocker)
+                        {
+                            wrapperOption.Subscriptions.Add(optionTickerTopic);
+                        }
+                        StampTopic(Category.option, optionTickerTopic);
                     }
                 }
             }

@@ -15,6 +15,9 @@ namespace OsEngine.Market.Servers.Bybit.Entities
 
         public List<string> Subscriptions = new List<string>();
 
+        // Enumerated by the topic watchdog while Subscribe() adds from engine threads; mutation and snapshots take this lock
+        public readonly object SubscriptionsLocker = new object();
+
         public DateTime LastReconnectTime = DateTime.MinValue;
 
         public int ReconnectAttempts;
