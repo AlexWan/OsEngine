@@ -1347,8 +1347,6 @@ namespace OsEngine.OsTrader.Grids
 
         private void TryDeleteOpeningFailPositions()
         {
-            InvalidateGridState();
-
             List<TradeGridLine> lines = GridCreator.Lines;
 
             if (lines == null)
@@ -1368,6 +1366,9 @@ namespace OsEngine.OsTrader.Grids
                     {
                         line.Position = null;
                         line.PositionNum = -1;
+
+                        // Opening volume dropped here, so the cached middle price is no longer valid.
+                        InvalidateGridState();
                     }
                 }
             }
@@ -2454,11 +2455,11 @@ namespace OsEngine.OsTrader.Grids
 
         private void TryFindPositionsInJournalAfterReconnect()
         {
-            InvalidateGridState();
-
             List<TradeGridLine> lines = GridCreator.Lines;
 
             List<Position> positions = Tab.PositionsAll;
+
+            bool changed = false;
 
             for (int i = 0; i < lines.Count; i++)
             {
@@ -2477,6 +2478,7 @@ namespace OsEngine.OsTrader.Grids
                         {
                             isInArray = true;
                             line.Position = positions[j];
+                            changed = true;
                             break;
                         }
                     }
@@ -2485,8 +2487,14 @@ namespace OsEngine.OsTrader.Grids
                     {
                         line.Position = null;
                         line.PositionNum = -1;
+                        changed = true;
                     }
                 }
+            }
+
+            if (changed)
+            {
+                InvalidateGridState();
             }
         }
 
