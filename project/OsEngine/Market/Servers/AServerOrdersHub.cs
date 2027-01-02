@@ -952,9 +952,10 @@ namespace OsEngine.Market.Servers
                     {
                         _myTrades.Add(newMyTrade);
                     }
-                    else if (_myTrades[duplicateIndex].Volume < newMyTrade.Volume)
+                    else if (_myTrades[duplicateIndex].Volume < newMyTrade.Volume
+                        && string.Equals(_myTrades[duplicateIndex].NumberOrderParent, newMyTrade.NumberOrderParent, StringComparison.Ordinal))
                     {
-                        // Larger incoming Volume replaces the list slot: aliased MyTrade instances are never mutated.
+                        // Upgrade applies to the same parent order only; aliased instances are replaced, never mutated.
                         _myTrades[duplicateIndex] = newMyTrade;
                     }
 
@@ -998,11 +999,19 @@ namespace OsEngine.Market.Servers
                     && order.LastTryGetStatusTime.AddSeconds(5 * order.CountTriesToGetOrderStatus) < DateTime.Now)
                 { // проблема 1. Ордер частично исполнен по статусу, но трейдов нет вообще
 
-                    SendLogMessage("Error. No MyTrades by order." 
-                        + " Order NumMarket: " + order.Order.NumberMarket
-                        + " Status: " + order.Order.State
-                        + " Try: " + order.CountTriesToGetOrderStatus
-                        , LogMessageType.System);
+                    try
+                    {
+                        SendLogMessage("Error. No MyTrades by order." 
+                            + " Order NumMarket: " + order.Order.NumberMarket
+                            + " Status: " + order.Order.State
+                            + " Try: " + order.CountTriesToGetOrderStatus
+                            , LogMessageType.System);
+                    }
+                    catch (Exception error)
+                    {
+                        // bug-0809 F1 pattern: a throwing subscriber must not skip the tries++ and escalation below.
+                        System.Diagnostics.Trace.WriteLine("bug-1435 hub P1 status log skipped. " + error.ToString());
+                    }
 
                     order.CountTriesToGetOrderStatus++;
                     ActiveStateOrderCheckStatusEvent?.Invoke(order.Order);
@@ -1014,12 +1023,20 @@ namespace OsEngine.Market.Servers
                     && order.LastTryGetStatusTime.AddSeconds(5 * order.CountTriesToGetOrderStatus) < DateTime.Now)
                 {// проблема 2. Объёмов меньше чем заявлено в исполненном ордере
 
-                    SendLogMessage("Error in MyTrades volume to order." 
-                        + " Order NumMarket: " + order.Order.NumberMarket
-                        + " Status: " + order.Order.State
-                        + " Try: " + order.CountTriesToGetOrderStatus
-                        + " VolumeInMyTrades: " + volumeInMyTrades
-                        , LogMessageType.System);
+                    try
+                    {
+                        SendLogMessage("Error in MyTrades volume to order." 
+                            + " Order NumMarket: " + order.Order.NumberMarket
+                            + " Status: " + order.Order.State
+                            + " Try: " + order.CountTriesToGetOrderStatus
+                            + " VolumeInMyTrades: " + volumeInMyTrades
+                            , LogMessageType.System);
+                    }
+                    catch (Exception error)
+                    {
+                        // bug-0809 F1 pattern: a throwing subscriber must not skip the tries++ and escalation below.
+                        System.Diagnostics.Trace.WriteLine("bug-1435 hub P2 status log skipped. " + error.ToString());
+                    }
 
                     order.CountTriesToGetOrderStatus++;
                     ActiveStateOrderCheckStatusEvent?.Invoke(order.Order);
@@ -1030,13 +1047,21 @@ namespace OsEngine.Market.Servers
                     && volumeInMyTrades != 0
                     && volumeInMyTrades == order.Order.VolumeExecute)
                 {
-                    SendLogMessage("Success. MyTrades volume to order."
-                        + " Order NumMarket: " + order.Order.NumberMarket
-                        + " Status: " + order.Order.State
-                        + " Try: " + order.CountTriesToGetOrderStatus
-                        + " VolumeInMyTrades: " + volumeInMyTrades
-                        + " VolumeInOrder: " + order.Order.VolumeExecute
-                        , LogMessageType.System);
+                    try
+                    {
+                        SendLogMessage("Success. MyTrades volume to order."
+                            + " Order NumMarket: " + order.Order.NumberMarket
+                            + " Status: " + order.Order.State
+                            + " Try: " + order.CountTriesToGetOrderStatus
+                            + " VolumeInMyTrades: " + volumeInMyTrades
+                            + " VolumeInOrder: " + order.Order.VolumeExecute
+                            , LogMessageType.System);
+                    }
+                    catch (Exception error)
+                    {
+                        // bug-0809 F1 pattern: a throwing subscriber must not skip the cleanup and removal below.
+                        System.Diagnostics.Trace.WriteLine("bug-1435 hub P3 status log skipped. " + error.ToString());
+                    }
 
                     RemoveTradesByOrder(order.Order.NumberMarket);
                     _ordersWithVolume.RemoveAt(i);
