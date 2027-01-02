@@ -1009,7 +1009,7 @@ namespace OsEngine.Market.Servers
                     }
                     catch (Exception error)
                     {
-                        // bug-0809 F1 pattern: a throwing subscriber must not skip the tries++ and escalation below.
+                        // a throwing subscriber must not skip the tries++ and escalation below.
                         System.Diagnostics.Trace.WriteLine("bug-1435 hub P1 status log skipped. " + error.ToString());
                     }
 
@@ -1034,7 +1034,7 @@ namespace OsEngine.Market.Servers
                     }
                     catch (Exception error)
                     {
-                        // bug-0809 F1 pattern: a throwing subscriber must not skip the tries++ and escalation below.
+                        // a throwing subscriber must not skip the tries++ and escalation below.
                         System.Diagnostics.Trace.WriteLine("bug-1435 hub P2 status log skipped. " + error.ToString());
                     }
 
@@ -1059,7 +1059,7 @@ namespace OsEngine.Market.Servers
                     }
                     catch (Exception error)
                     {
-                        // bug-0809 F1 pattern: a throwing subscriber must not skip the cleanup and removal below.
+                        // a throwing subscriber must not skip the cleanup and removal below.
                         System.Diagnostics.Trace.WriteLine("bug-1435 hub P3 status log skipped. " + error.ToString());
                     }
 
