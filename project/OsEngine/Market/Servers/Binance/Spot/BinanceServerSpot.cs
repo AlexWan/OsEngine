@@ -3427,13 +3427,17 @@ namespace OsEngine.Market.Servers.Binance.Spot
             {
                 var param = new Dictionary<string, string>();
                 param.Add("symbol=", order.SecurityNameCode.ToUpper());
-                //param.Add("orderId=", order.NumberMarket);
                 param.Add("&limit=", "500");
 
                 string res = null;
 
                 if (order.PortfolioNumber == "BinanceSpot")
                 {
+                    if (!string.IsNullOrEmpty(order.NumberMarket))
+                    {
+                        param.Add("&orderId=", order.NumberMarket);
+                    }
+
                     res = CreateQuery(BinanceExchangeType.SpotExchange, Method.GET, "/api/v3/myTrades", param, true);
                 }
                 else if (order.PortfolioNumber == "BinanceMargin")
