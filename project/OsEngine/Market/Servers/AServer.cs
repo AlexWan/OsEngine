@@ -4920,7 +4920,6 @@ namespace OsEngine.Market.Servers
             message += "Class: " + order.SecurityClassCode + "\n";
             message += "NumberUser: " + order.NumberUser + "\n";
             message += "NumberMarket: " + order.NumberMarket + "\n";
-            message += "If you are trading on the cryptocurrency spot market, ignore message. That's because MyTrades doesn't have the same volume after commission deduction.";
 
             SendLogMessage(message, LogMessageType.System);
         }

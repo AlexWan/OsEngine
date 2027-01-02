@@ -58,8 +58,6 @@ namespace OsEngine.Market.Servers
 
         bool _canQueryOrderStatus;
 
-        bool _fullLogIsOn = false;
-
         // Invariant: SaveOrdersInFile is called only from the hub thread (ThreadWorkerArea). If a second caller appears, guard these two fields with a lock.
         DateTime _lastSaveErrorMessageTime;
 
@@ -78,12 +76,6 @@ namespace OsEngine.Market.Servers
 
             _ordersFromOsEngineQueue.Enqueue(order);
 
-            if (_fullLogIsOn)
-            {
-                SendLogMessage("New order in OsEngine. NumUser: " + order.NumberUser
-                     + " State: " + order.State
-                    , LogMessageType.System);
-            }
         }
 
         public void SetOrderFromApi(Order order)
@@ -95,13 +87,6 @@ namespace OsEngine.Market.Servers
 
             _orderFromApiQueue.Enqueue(order);
 
-            if (_fullLogIsOn)
-            {
-                SendLogMessage("New order in Api. NumUser: " + order.NumberUser
-                    + " NumMarket: " + order.NumberMarket
-                    + " State: " + order.State
-                    , LogMessageType.System);
-            }
         }
 
         public void SetMyTradeFromApi(MyTrade myTrade)
@@ -113,12 +98,6 @@ namespace OsEngine.Market.Servers
 
             _myTradesFromApiQueue.Enqueue(myTrade);
 
-            if (_fullLogIsOn)
-            {
-                SendLogMessage("New my Trade in Api. Number: " + myTrade.NumberTrade
-                    + " Order number: " + myTrade.NumberOrderParent
-                    , LogMessageType.System);
-            }
         }
 
         ConcurrentQueue<Order> _ordersFromOsEngineQueue = new ConcurrentQueue<Order>();
@@ -220,18 +199,10 @@ namespace OsEngine.Market.Servers
                 {
                     handler();
 
-                    if (_fullLogIsOn)
-                    {
-                        SendLogMessage("Event: GetAllActiveOrdersOnReconnectEvent", LogMessageType.System);
-                    }
                 }
 
                 if(_canQueryOrderStatus == true)
                 {
-                    if (_fullLogIsOn)
-                    {
-                        SendLogMessage("We start requesting the status of our orders at the start. Number of: " + _ordersActive.Count, LogMessageType.System);
-                    }
 
                     for (int i = 0; i < _ordersActive.Count; i++)
                     {
@@ -242,10 +213,6 @@ namespace OsEngine.Market.Servers
                         }
                     }
 
-                    if (_fullLogIsOn)
-                    {
-                        SendLogMessage("Completed requesting the status of their orders at the start. ", LogMessageType.System);
-                    }
                 }
             }
         }
@@ -422,12 +389,6 @@ namespace OsEngine.Market.Servers
                     // a live broker status outranks the local TTL suspicion
                     _ordersActive[i].TtlExpired = false;
 
-                    if (_fullLogIsOn)
-                    {
-                        SendLogMessage("New order alive status. NumUser: " + orderFromApi.NumberUser
-                           + " NumMarket: " + orderFromApi.NumberMarket
-                           + " Status: " + orderFromApi.State, LogMessageType.System);
-                    }
 
                     break;
                 }
@@ -438,12 +399,6 @@ namespace OsEngine.Market.Servers
                 {
                     _ordersActive.RemoveAt(i);
 
-                    if (_fullLogIsOn)
-                    {
-                        SendLogMessage("New order dead status. NumUser: " + orderFromApi.NumberUser
-                             + " NumMarket: " + orderFromApi.NumberMarket
-                             + " Status: " + orderFromApi.State, LogMessageType.System);
-                    }
 
                     break;
                 }
@@ -499,12 +454,6 @@ namespace OsEngine.Market.Servers
                                     || newOrder.State == OrderStateType.Done
                                     || newOrder.State == OrderStateType.LostAfterActive)
                                 {
-                                    if (_fullLogIsOn)
-                                    {
-                                        SendLogMessage("Bad State order LOAD. Ignore. NumUser: " + newOrder.NumberUser
-                                            + " NumMarket: " + newOrder.NumberMarket
-                                            + " Status: " + newOrder.State, LogMessageType.System);
-                                    }
                                     continue;
                                 }
                                 OrderToWatch orderToWatch = new OrderToWatch();
@@ -512,12 +461,6 @@ namespace OsEngine.Market.Servers
 
                                 _ordersActive.Add(orderToWatch);
 
-                                if (_fullLogIsOn)
-                                {
-                                    SendLogMessage("New alive order LOAD. NumUser: " + newOrder.NumberUser
-                                        + " NumMarket: " + newOrder.NumberMarket
-                                        + " Status: " + newOrder.State, LogMessageType.System);
-                                }
                             }
                         }
                         catch (Exception e)
@@ -880,14 +823,6 @@ namespace OsEngine.Market.Servers
                 && order.LastTryGetStatusTime.AddSeconds(5) < DateTime.Now)
             { // не пришло ни одного отклика от АПИ. Запрашиваем статус ордера в первый раз
 
-                if (_fullLogIsOn)
-                {
-                    SendLogMessage("Ask order status. Market. No response from API after 5 sec NumUser: " + order.Order.NumberUser
-                        + " NumMarket: " + order.Order.NumberMarket
-                        + " Status: " + order.Order.State
-                        + " Try: " + order.CountTriesToGetOrderStatus
-                        , LogMessageType.System);
-                }
 
                 order.CountTriesToGetOrderStatus++;
                 ActiveStateOrderCheckStatusEvent?.Invoke(order.Order);
@@ -902,14 +837,6 @@ namespace OsEngine.Market.Servers
             { // не пришёл статус Activ. Всё ещё NONE
               // периоды запросов: через 5 сек. через 5 сек. через 10 сек. через 15 сек. через 20 сек. Всё.
 
-                if (_fullLogIsOn)
-                {
-                    SendLogMessage("Ask order status. Market. No response from API. sec NumUser: " + order.Order.NumberUser
-                        + " NumMarket: " + order.Order.NumberMarket
-                        + " Status: " + order.Order.State
-                        + " Try: " + order.CountTriesToGetOrderStatus
-                        , LogMessageType.System);
-                }
 
                 order.CountTriesToGetOrderStatus++;
                 ActiveStateOrderCheckStatusEvent?.Invoke(order.Order);
@@ -925,14 +852,6 @@ namespace OsEngine.Market.Servers
                && order.LastTryGetStatusTime.AddSeconds(5) < DateTime.Now)
             { // не пришло ни одного отклика от АПИ. Запрашиваем статус ордера в первый раз
 
-                if (_fullLogIsOn)
-                {
-                    SendLogMessage("Ask order status. Limit. No response from API after 5 sec NumUser: " + order.Order.NumberUser
-                        + " NumMarket: " + order.Order.NumberMarket
-                        + " Status: " + order.Order.State
-                        + " Try: " + order.CountTriesToGetOrderStatus
-                        , LogMessageType.System);
-                }
 
                 order.CountTriesToGetOrderStatus++;
                 ActiveStateOrderCheckStatusEvent?.Invoke(order.Order);
@@ -947,14 +866,6 @@ namespace OsEngine.Market.Servers
             {   // не пришёл статус Activ. Всё ещё NONE
                 // периоды запросов: через 5 сек. через 5 сек. через 10 сек. через 15 сек. через 20 сек. Всё.
 
-                if (_fullLogIsOn)
-                {
-                    SendLogMessage("Ask order status. Limit. No response from API. sec NumUser: " + order.Order.NumberUser
-                        + " NumMarket: " + order.Order.NumberMarket
-                        + " Status: " + order.Order.State
-                        + " Try: " + order.CountTriesToGetOrderStatus
-                        , LogMessageType.System);
-                }
 
                 order.CountTriesToGetOrderStatus++;
                 ActiveStateOrderCheckStatusEvent?.Invoke(order.Order);
@@ -966,13 +877,6 @@ namespace OsEngine.Market.Servers
             if (order.LastTryGetStatusTime.AddSeconds(300) < DateTime.Now)
             {   // статусы лимиток дополнительно проверяем раз в 5ть минут. 
 
-                if (_fullLogIsOn)
-                {
-                    SendLogMessage("Ask order status. Limit. Standart ask in five minutes. NumUser: " + order.Order.NumberUser
-                        + " NumMarket: " + order.Order.NumberMarket
-                        + " Status: " + order.Order.State
-                        , LogMessageType.System);
-                }
 
                 ActiveStateOrderCheckStatusEvent?.Invoke(order.Order);
                 order.LastTryGetStatusTime = DateTime.Now;
@@ -1023,14 +927,6 @@ namespace OsEngine.Market.Servers
 
                 _ordersWithVolume.Add(newOrder);
 
-                if (_fullLogIsOn)
-                {
-                    SendLogMessage("New order have volume.: "
-                        + " NumMarket: " + orderFromApi.NumberMarket
-                        + " Status: " + orderFromApi.State
-                        + " Volume: " + orderFromApi.VolumeExecute
-                        , LogMessageType.System);
-                }
             }
         }
 
@@ -1042,29 +938,26 @@ namespace OsEngine.Market.Servers
 
                 if (_myTradesFromApiQueue.TryDequeue(out newMyTrade))
                 {
-                    bool isInArray = false;
+                    int duplicateIndex = -1;
 
                     for (int i = 0; i < _myTrades.Count; i++)
                     {
                         if (_myTrades[i].NumberTrade == newMyTrade.NumberTrade)
                         {
-                            isInArray = true;
+                            duplicateIndex = i;
                         }
                     }
 
-                    if(isInArray == false)
+                    if (duplicateIndex == -1)
                     {
-                        if (_fullLogIsOn)
-                        {
-                            SendLogMessage("New MyTrade"
-                                + " NumMarket: " + newMyTrade.NumberTrade
-                                + " NumOrder: " + newMyTrade.NumberOrderParent
-                                , LogMessageType.System);
-                        }
-
                         _myTrades.Add(newMyTrade);
                     }
-                    
+                    else if (_myTrades[duplicateIndex].Volume < newMyTrade.Volume)
+                    {
+                        // Larger incoming Volume replaces the list slot: aliased MyTrade instances are never mutated.
+                        _myTrades[duplicateIndex] = newMyTrade;
+                    }
+
                     if(_myTrades.Count > 500)
                     {
                         _myTrades.RemoveAt(0);
@@ -1105,14 +998,11 @@ namespace OsEngine.Market.Servers
                     && order.LastTryGetStatusTime.AddSeconds(5 * order.CountTriesToGetOrderStatus) < DateTime.Now)
                 { // проблема 1. Ордер частично исполнен по статусу, но трейдов нет вообще
 
-                    if (_fullLogIsOn)
-                    {
-                        SendLogMessage("Error. No MyTrades by order." 
-                            + " Order NumMarket: " + order.Order.NumberMarket
-                            + " Status: " + order.Order.State
-                            + " Try: " + order.CountTriesToGetOrderStatus
-                            , LogMessageType.System);
-                    }
+                    SendLogMessage("Error. No MyTrades by order." 
+                        + " Order NumMarket: " + order.Order.NumberMarket
+                        + " Status: " + order.Order.State
+                        + " Try: " + order.CountTriesToGetOrderStatus
+                        , LogMessageType.System);
 
                     order.CountTriesToGetOrderStatus++;
                     ActiveStateOrderCheckStatusEvent?.Invoke(order.Order);
@@ -1124,15 +1014,12 @@ namespace OsEngine.Market.Servers
                     && order.LastTryGetStatusTime.AddSeconds(5 * order.CountTriesToGetOrderStatus) < DateTime.Now)
                 {// проблема 2. Объёмов меньше чем заявлено в исполненном ордере
 
-                    if (_fullLogIsOn)
-                    {
-                        SendLogMessage("Error in MyTrades volume to order." 
-                            + " Order NumMarket: " + order.Order.NumberMarket
-                            + " Status: " + order.Order.State
-                            + " Try: " + order.CountTriesToGetOrderStatus
-                            + " VolumeInMyTrades: " + volumeInMyTrades
-                            , LogMessageType.System);
-                    }
+                    SendLogMessage("Error in MyTrades volume to order." 
+                        + " Order NumMarket: " + order.Order.NumberMarket
+                        + " Status: " + order.Order.State
+                        + " Try: " + order.CountTriesToGetOrderStatus
+                        + " VolumeInMyTrades: " + volumeInMyTrades
+                        , LogMessageType.System);
 
                     order.CountTriesToGetOrderStatus++;
                     ActiveStateOrderCheckStatusEvent?.Invoke(order.Order);
@@ -1143,16 +1030,13 @@ namespace OsEngine.Market.Servers
                     && volumeInMyTrades != 0
                     && volumeInMyTrades == order.Order.VolumeExecute)
                 {
-                    if (_fullLogIsOn)
-                    {
-                        SendLogMessage("Success. MyTrades volume to order."
-                            + " Order NumMarket: " + order.Order.NumberMarket
-                            + " Status: " + order.Order.State
-                            + " Try: " + order.CountTriesToGetOrderStatus
-                            + " VolumeInMyTrades: " + volumeInMyTrades
-                            + " VolumeInOrder: " + order.Order.VolumeExecute
-                            , LogMessageType.System);
-                    }
+                    SendLogMessage("Success. MyTrades volume to order."
+                        + " Order NumMarket: " + order.Order.NumberMarket
+                        + " Status: " + order.Order.State
+                        + " Try: " + order.CountTriesToGetOrderStatus
+                        + " VolumeInMyTrades: " + volumeInMyTrades
+                        + " VolumeInOrder: " + order.Order.VolumeExecute
+                        , LogMessageType.System);
 
                     RemoveTradesByOrder(order.Order.NumberMarket);
                     _ordersWithVolume.RemoveAt(i);
