@@ -943,6 +943,7 @@ namespace OsEngine.OsTrader.Panels.Tab
             var buildChartButton = new Button()
             {
                 Text = "Build PNL Chart",
+                AutoSize = true,
                 Margin = new Padding(25, 3, 0, 0),
                 ForeColor = Color.FromArgb(154, 156, 158),
             };
