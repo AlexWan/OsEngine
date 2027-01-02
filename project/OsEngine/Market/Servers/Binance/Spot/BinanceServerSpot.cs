@@ -3360,25 +3360,48 @@ namespace OsEngine.Market.Servers.Binance.Spot
 
             Order myOrderActualOnBoard = null;
 
-            for (int i = 0; i < allSecurityOrders.Count; i++)
+            // NumberMarket is authoritative; NumberUser is unique only among open orders on the exchange
+            if (string.IsNullOrEmpty(order.NumberMarket) == false)
             {
-                Order curOrder = allSecurityOrders[i];
-
-                if (curOrder.NumberUser != 0 &&
-                    order.NumberUser != 0 &&
-                    curOrder.NumberUser == order.NumberUser)
+                for (int i = 0; i < allSecurityOrders.Count; i++)
                 {
-                    myOrderActualOnBoard = curOrder;
-                    break;
+                    Order curOrder = allSecurityOrders[i];
+
+                    if (string.IsNullOrEmpty(curOrder.NumberMarket) == false
+                        && curOrder.NumberMarket == order.NumberMarket)
+                    {
+                        myOrderActualOnBoard = curOrder;
+                        break;
+                    }
+                }
+            }
+
+            if (myOrderActualOnBoard == null)
+            {
+                Order bestUserMatch = null;
+
+                for (int i = 0; i < allSecurityOrders.Count; i++)
+                {
+                    Order curOrder = allSecurityOrders[i];
+
+                    if (curOrder.NumberUser == 0 ||
+                        order.NumberUser == 0 ||
+                        curOrder.NumberUser != order.NumberUser)
+                    {
+                        continue;
+                    }
+
+                    // merged spot and margin blocks lack global chronology; immutable TimeCreate picks newest
+                    if (bestUserMatch == null ||
+                        curOrder.TimeCreate > bestUserMatch.TimeCreate ||
+                        (curOrder.TimeCreate == bestUserMatch.TimeCreate &&
+                            curOrder.TimeCallBack >= bestUserMatch.TimeCallBack))
+                    {
+                        bestUserMatch = curOrder;
+                    }
                 }
 
-                if (string.IsNullOrEmpty(curOrder.NumberMarket) == false &&
-                    string.IsNullOrEmpty(order.NumberMarket) == false
-                    && curOrder.NumberMarket == order.NumberMarket)
-                {
-                    myOrderActualOnBoard = curOrder;
-                    break;
-                }
+                myOrderActualOnBoard = bestUserMatch;
             }
 
             if (myOrderActualOnBoard == null)
