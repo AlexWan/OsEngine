@@ -1922,13 +1922,6 @@ namespace OsEngine.Market.Servers
 
                                 _ordersHub.SetOrderFromApi(order);
 
-                                for (int i = 0; i < _myTrades.Count; i++)
-                                {
-                                    if (_myTrades[i].NumberOrderParent == order.NumberMarket)
-                                    {
-                                        _myTradesToSend.Enqueue(_myTrades[i]);
-                                    }
-                                }
                             }
                         }
                     }
